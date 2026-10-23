@@ -35,6 +35,15 @@ export class App {
   watchdogExpectedPrice: number | null = null;
   watchdogPlatform: string = 'Amazon';
   priceWatchdogResults: any[] = [];
+  enviarPrecioAlBot() {
+    if (this.watchdogUrl && this.watchdogExpectedPrice) {
+      console.log('Enviando datos al Price Watchdog:', {
+        url: this.watchdogUrl,
+        price: this.watchdogExpectedPrice,
+        platform: this.watchdogPlatform
+      });
+    }
+  }
 
 
   async iniciarAuditoria(): Promise<void> {
