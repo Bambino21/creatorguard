@@ -468,18 +468,18 @@
     <div class="form-container">
       <div class="input-group">
         <label for="productUrl">Enlace del Producto Afiliado:</label>
-        <input type="text" id="productUrl" placeholder="Pega aquí el link de Amazon, MercadoLibre, Walmart, etc." />
+        <input type="text" id="productUrl" [(ngModel)]="watchdogUrl" placeholder="Pega aquí el link de Amazon, MercadoLibre, Walmart, etc." />
       </div>
 
       <div class="input-row">
         <div class="input-group">
           <label for="expectedPrice">Precio que debería costar:</label>
-          <input type="number" id="expectedPrice" placeholder="Ej: 299.00" />
+          <input type="number" id="expectedPrice" [(ngModel)]="watchdogExpectedPrice" placeholder="Ej: 299.00" />
         </div>
 
         <div class="input-group">
           <label for="platformSelect">Tienda / Origen:</label>
-          <select id="platformSelect">
+          <select id="platformSelect" [(ngModel)]="watchdogPlatform">
             <option value="Amazon">Amazon</option>
             <option value="MercadoLibre">Mercado Libre</option>
             <option value="Walmart">Walmart</option>
