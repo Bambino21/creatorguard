@@ -111,12 +111,23 @@ async function main(): Promise<void> {
     await browser.close();
   }
 }
+// Función de Seguridad Avanzada: Emula pausas humanas totalmente aleatorias entre 5 y 15 segundos
+const esperarTiempoHumanoAleatorio = () => {
+  const tiempoMinimo = 5000;  // 5 segundos
+  const tiempoMaximo = 15000; // 15 segundos
+  const tiempoAlAzar = Math.floor(Math.random() * (tiempoMaximo - tiempoMinimo + 1)) + tiempoMinimo;
+  console.log(`[Seguridad Bot] Simulando pausa humana por ${tiempoAlAzar / 1000} segundos...`);
+  return new Promise(resolve => setTimeout(resolve, tiempoAlAzar));
+};
+
 
 async function procesarPrecios(): Promise<void> {
   const { getFirestore, collection, query, where, getDocs } = await import('firebase/firestore');
   const { db: baseDatos } = await import('./firebase-config');
 
   console.log('Buscando solicitudes de monitoreo de precios pendientes...');
+
+  await esperarTiempoHumanoAleatorio();
 
   const solicitudesQuery = query(
     collection(baseDatos, 'solicitudes_precios'),

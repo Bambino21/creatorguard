@@ -1,0 +1,42 @@
+.plan-alert {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid #f1cf78;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #fff3cf, #fff9e9);
+  color: #765000;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.plan-alert p {
+  margin: 0;
+}
+
+.plan-alert-button {
+  justify-self: start;
+  min-height: 36px;
+  padding: 0 13px;
+  border: 1px solid #d5a832;
+  border-radius: 9px;
+  background: #fff;
+  color: #765000;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  transition:
+    background 150ms ease,
+    border-color 150ms ease;
+}
+
+.plan-alert-button:hover {
+  border-color: #bd8c17;
+  background: #fffdf6;
+}
+
+.plan-alert-button:focus-visible {
+  outline: 3px solid #e7c35e;
+  outline-offset: 2px;
+}

@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "playwright": {
+      "command": "npm",
+      "args": [
+        "exec",
+        "--yes",
+        "--registry=https://registry.npmjs.org",
+        "--package=@playwright/mcp@latest",
+        "playwright-mcp",
+        "--",
+        "--browser=msedge"
+      ]
+    }
+  }
+}

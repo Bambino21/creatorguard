@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">mi-primera-app</string>
+    <string name="title_activity_main">mi-primera-app</string>
+    <string name="package_name">com.example.miprimeraapp</string>
+    <string name="custom_url_scheme">com.example.miprimeraapp</string>
+</resources>

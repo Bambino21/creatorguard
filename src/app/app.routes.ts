@@ -5,4 +5,4 @@ import { Productos } from './pages/productos/productos';
 export const routes: Routes = [
   { path: '', component: Inicio },
   { path: 'productos', component: Productos },
-]
+];
