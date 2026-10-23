@@ -1,0 +1,146 @@
+import { chromium } from '@playwright/test';
+import {
+  addDoc,
+  collection,
+  getDocs,
+  query,
+  Timestamp,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import { hasLegalDisclosureRisk } from './disclosures';
+import { db } from './firebase-config';
+import { auditLink } from './link-checker';
+
+async function main(): Promise<void> {
+  console.log('Buscando solicitudes de auditoría pendientes en Firestore...');
+  const solicitudesQuery = query(
+    collection(db, 'solicitudes_auditoria'),
+    where('status', '==', 'pendiente'),
+  );
+  const solicitudesSnapshot = await getDocs(solicitudesQuery);
+  const solicitudPendiente = solicitudesSnapshot.docs[0];
+
+  if (!solicitudPendiente) {
+    console.log('No hay solicitudes pendientes para procesar.');
+    return;
+  }
+
+  const urlVideo = solicitudPendiente.data()['urlVideo'];
+  if (typeof urlVideo !== 'string' || !urlVideo.trim()) {
+    throw new Error(
+      `La solicitud pendiente ${solicitudPendiente.id} no contiene una URL de video válida.`,
+    );
+  }
+
+  console.log(`Procesando la solicitud ${solicitudPendiente.id}: ${urlVideo}`);
+  const browser = await chromium.launch({ channel: 'chrome', headless: false });
+
+  try {
+    const page = await browser.newPage();
+    await page.goto(urlVideo);
+    await page.waitForTimeout(3000);
+
+    await page
+      .locator('tp-yt-paper-button#expand, ytd-text-inline-expander #expand')
+      .first()
+      .click();
+
+    const description = page.locator('ytd-text-inline-expander').first();
+    const descriptionText = await description.innerText();
+    const links = await description
+      .locator('a[href]')
+      .evaluateAll((anchors) =>
+        anchors
+          .map((anchor) => anchor.getAttribute('href'))
+          .filter((href): href is string => href !== null && /^https?:\/\//i.test(href)),
+      );
+
+    const videoId = new URL(urlVideo).searchParams.get('v');
+    if (!videoId) {
+      throw new Error('No se pudo obtener el ID del video desde la URL.');
+    }
+
+    const channelHref = await page
+      .locator('ytd-video-owner-renderer a[href]')
+      .first()
+      .getAttribute('href');
+    if (!channelHref) {
+      throw new Error('No se pudo obtener el enlace del canal del video.');
+    }
+
+    const channelUrl = new URL(channelHref, page.url()).href;
+    const auditedLinks = await Promise.all(links.map((link) => auditLink(link)));
+    const brokenLinks = auditedLinks.filter((link) => link.status === 'roto').length;
+    const legalRisk = hasLegalDisclosureRisk(descriptionText, links);
+    const warnings = [];
+    if (brokenLinks > 0) {
+      warnings.push(
+        `Se detectaron ${brokenLinks} enlace${brokenLinks === 1 ? '' : 's'} roto${brokenLinks === 1 ? '' : 's'}.`,
+      );
+    }
+    if (legalRisk) {
+      warnings.push(
+        'Riesgo de multa: se detectaron enlaces externos a marcas comerciales sin una etiqueta de divulgación publicitaria obligatoria.',
+      );
+    }
+    const scanRecord = {
+      videoId,
+      channelUrl,
+      links: auditedLinks,
+      brokenLinks,
+      timestamp: Timestamp.now(),
+      hasErrors: brokenLinks > 0 || legalRisk,
+      legalRisk,
+      warningMessage: warnings.length > 0 ? warnings.join(' ') : null,
+    };
+    console.log('Enlaces encontrados en la descripción:');
+    for (const link of auditedLinks) {
+      console.log(`${link.url} — ${link.status}`);
+    }
+    const reportReference = await addDoc(collection(db, 'scans_history'), scanRecord);
+    console.log(`Reporte guardado en Firestore. ID del documento: ${reportReference.id}`);
+    await updateDoc(solicitudPendiente.ref, {
+      status: 'completado',
+      reportId: reportReference.id,
+    });
+    console.log(
+      `Solicitud ${solicitudPendiente.id} marcada como completada con el reporte ${reportReference.id}.`,
+    );
+  } finally {
+    await browser.close();
+  }
+}
+
+async function procesarPrecios(): Promise<void> {
+  const { getFirestore, collection, query, where, getDocs } = await import('firebase/firestore');
+  const { db: baseDatos } = await import('./firebase-config');
+
+  console.log('Buscando solicitudes de monitoreo de precios pendientes...');
+
+  const solicitudesQuery = query(
+    collection(baseDatos, 'solicitudes_precios'),
+    where('status', '==', 'pendiente')
+  );
+
+  const solicitudesSnapshot = await getDocs(solicitudesQuery);
+  
+  if (solicitudesSnapshot.empty) {
+    console.log('No hay solicitudes de precios pendientes para procesar.');
+    return;
+  }
+
+  const primerDocumento = solicitudesSnapshot.docs[0];
+  const datosPrecio: any = primerDocumento.data();
+  const urlProducto = datosPrecio.urlVideo;
+  const precioEsperado = datosPrecio.precioEsperado;
+  const plataforma = datosPrecio.tiendaPlataforma;
+
+  console.log(`Procesando precio para el enlace: ${urlProducto} de la tienda: ${plataforma}`);
+}
+
+
+main().catch((error: unknown) => {
+  console.error('No se pudieron extraer los enlaces del video:', error);
+  process.exitCode = 1;
+});
