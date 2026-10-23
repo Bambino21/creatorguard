@@ -1,1 +1,504 @@
-<router-outlet />
+<style>
+  :host {
+    display: block;
+    min-height: 100vh;
+    background: #f5f7fb;
+    color: #17233d;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  .dashboard {
+    width: min(1180px, calc(100% - 48px));
+    margin: 0 auto;
+    padding: 28px 0 56px;
+  }
+
+  .topbar,
+  .brand,
+  .account,
+  .section-heading,
+  .risk-card-top,
+  .card-footer,
+  .metric-row {
+    display: flex;
+    align-items: center;
+  }
+
+  .topbar {
+    justify-content: space-between;
+    padding-bottom: 30px;
+    border-bottom: 1px solid #e5eaf2;
+  }
+
+  .brand {
+    gap: 12px;
+  }
+
+  .brand-mark {
+    display: grid;
+    width: 42px;
+    height: 42px;
+    place-items: center;
+    border-radius: 13px;
+    background: #4f46e5;
+    color: #fff;
+    box-shadow: 0 8px 18px #4f46e533;
+  }
+
+  .brand-name {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 750;
+    letter-spacing: -0.4px;
+  }
+
+  .brand-caption {
+    margin: 3px 0 0;
+    color: #8490a5;
+    font-size: 12px;
+  }
+
+  .account {
+    gap: 11px;
+    color: #536078;
+    font-size: 13px;
+  }
+
+  .avatar {
+    display: grid;
+    width: 36px;
+    height: 36px;
+    place-items: center;
+    border-radius: 50%;
+    background: #e9e7ff;
+    color: #5046c7;
+    font-size: 12px;
+    font-weight: 750;
+  }
+
+  .welcome {
+    padding: 38px 0 32px;
+  }
+
+  .eyebrow {
+    margin: 0 0 10px;
+    color: #6c63d8;
+    font-size: 11px;
+    font-weight: 750;
+    letter-spacing: 1.4px;
+    text-transform: uppercase;
+  }
+
+  .welcome h2 {
+    margin: 0;
+    font-size: clamp(27px, 4vw, 36px);
+    font-weight: 750;
+    letter-spacing: -1.4px;
+  }
+
+  .welcome-copy {
+    margin: 10px 0 0;
+    color: #758198;
+    font-size: 15px;
+    line-height: 1.6;
+  }
+
+  .risk-panel {
+    padding: 25px;
+    border: 1px solid #e7ebf3;
+    border-radius: 18px;
+    background: #fff;
+    box-shadow: 0 8px 28px #26334d08;
+  }
+
+  .section-heading {
+    justify-content: space-between;
+    gap: 18px;
+    margin-bottom: 21px;
+  }
+
+  .section-heading h3 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 720;
+    letter-spacing: -0.3px;
+  }
+
+  .section-heading p {
+    margin: 6px 0 0;
+    color: #8994a8;
+    font-size: 13px;
+  }
+
+  .updated {
+    flex: 0 0 auto;
+    color: #919caf;
+    font-size: 12px;
+  }
+
+  .risk-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 15px;
+  }
+
+  .risk-card {
+    min-height: 174px;
+    padding: 19px;
+    border-radius: 14px;
+  }
+
+  .risk-card-top {
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .risk-icon {
+    display: grid;
+    width: 38px;
+    height: 38px;
+    place-items: center;
+    border-radius: 11px;
+  }
+
+  .risk-count {
+    font-size: 26px;
+    font-weight: 760;
+    letter-spacing: -1px;
+  }
+
+  .risk-card h4 {
+    margin: 17px 0 5px;
+    font-size: 14px;
+    font-weight: 720;
+  }
+
+  .risk-card p {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .card-footer {
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 15px;
+    padding-top: 12px;
+    border-top: 1px solid currentColor;
+    font-size: 11px;
+    font-weight: 650;
+    opacity: 0.82;
+  }
+
+  .summary-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 24px;
+    margin-top: 23px;
+    padding: 24px 26px;
+    border: 1px solid #e8eaf6;
+    border-radius: 16px;
+    background: linear-gradient(110deg, #f0efff 0%, #f8f8ff 60%, #fff 100%);
+  }
+
+  .summary-text {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+  }
+
+  .summary-icon {
+    display: grid;
+    width: 40px;
+    height: 40px;
+    flex: 0 0 auto;
+    place-items: center;
+    border-radius: 12px;
+    background: #fff;
+    color: #554bd1;
+    box-shadow: 0 3px 10px #3229a20d;
+  }
+
+  .summary-row h3 {
+    margin: 1px 0 5px;
+    font-size: 15px;
+    font-weight: 720;
+  }
+
+  .summary-row p {
+    margin: 0;
+    color: #727d94;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .audit-button {
+    display: inline-flex;
+    min-height: 48px;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 0 19px;
+    border: 0;
+    border-radius: 11px;
+    background: #5146d8;
+    color: white;
+    box-shadow: 0 7px 16px #5146d833;
+    cursor: pointer;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    transition: background 150ms ease, transform 150ms ease, box-shadow 150ms ease;
+  }
+
+  .audit-actions {
+    display: grid;
+    width: min(100%, 360px);
+    gap: 10px;
+  }
+
+  .audit-button:hover {
+    transform: translateY(-1px);
+    background: #4338c4;
+    box-shadow: 0 9px 20px #5146d844;
+  }
+
+  .audit-button:focus-visible {
+    outline: 3px solid #a5a0ff;
+    outline-offset: 3px;
+  }
+
+  .bottom-note {
+    margin: 19px 0 0;
+    color: #9aa4b6;
+    font-size: 11px;
+    text-align: center;
+  }
+
+  @media (max-width: 760px) {
+    .dashboard {
+      width: min(100% - 32px, 560px);
+      padding-top: 18px;
+    }
+
+    .risk-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .risk-card {
+      min-height: auto;
+    }
+
+    .risk-card h4 {
+      margin-top: 12px;
+    }
+
+    .summary-row {
+      grid-template-columns: 1fr;
+    }
+
+    .audit-button {
+      width: 100%;
+    }
+  }
+
+  @media (max-width: 440px) {
+    .account-label,
+    .brand-caption {
+      display: none;
+    }
+
+    .risk-panel {
+      padding: 18px;
+    }
+
+    .section-heading {
+      align-items: flex-start;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .summary-row {
+      padding: 20px;
+    }
+  }
+</style>
+
+<main class="dashboard">
+  <header class="topbar">
+    <div class="brand" aria-label="CreatorGuard Suite">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+          <path d="M12 3.5 19 6v5.3c0 4.3-2.8 7.6-7 9.2-4.2-1.6-7-4.9-7-9.2V6l7-2.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+          <path d="m9 12 2 2 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </span>
+      <div>
+        <h1 class="brand-name">CreatorGuard Suite</h1>
+        <p class="brand-caption">Tu espacio de cumplimiento para creadores</p>
+      </div>
+    </div>
+    <div class="account">
+      <span class="account-label">Panel de creador</span>
+      <span class="avatar" aria-label="Perfil de creador">CG</span>
+    </div>
+  </header>
+
+  <section class="welcome" aria-labelledby="welcome-title">
+    <p class="eyebrow">Resumen de canales</p>
+    <h2 id="welcome-title">Todo en orden, creador.</h2>
+    <p class="welcome-copy">Revisa el estado legal de tus contenidos y mantén tus colaboraciones al día.</p>
+  </section>
+
+  <section class="risk-panel" aria-labelledby="risk-title">
+    <div class="section-heading">
+      <div>
+        <h3 id="risk-title">Semáforo de Riesgo Legal</h3>
+        <p>Una vista rápida del estado de tus canales</p>
+      </div>
+      <span class="updated">Estado general · actualizado ahora</span>
+    </div>
+
+    <div class="risk-grid">
+      <article
+        class="risk-card"
+        style="background: #effaf4; border: 1px solid #d4f0df; color: #18794e;"
+        aria-labelledby="risk-safe-title"
+      >
+        <div class="risk-card-top">
+          <span class="risk-icon" style="background: #d9f4e4; color: #18804f;" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+              <path d="m5 12 4.2 4.2L19 6.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </span>
+          <span class="risk-count" [attr.aria-label]="enlacesCorrectos + ' enlaces'">{{ enlacesCorrectos }}</span>
+        </div>
+        <h4 id="risk-safe-title">Enlaces correctos</h4>
+        <p>Enlaces revisados y en cumplimiento.</p>
+        <div class="card-footer"><span>Todo en orden</span><span>Ver detalles&nbsp; →</span></div>
+      </article>
+
+      <article
+        class="risk-card"
+        style="background: #fff9e9; border: 1px solid #f5e6b8; color: #9a6700;"
+        aria-labelledby="risk-warning-title"
+      >
+        <div class="risk-card-top">
+          <span class="risk-icon" style="background: #fff0c2; color: #a66b00;" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8" />
+              <path d="M12 7.5v5l3 1.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+            </svg>
+          </span>
+          <span class="risk-count" [attr.aria-label]="patrociniosVencer + ' patrocinios'">{{ patrociniosVencer }}</span>
+        </div>
+        <h4 id="risk-warning-title">Patrocinios por vencer</h4>
+        <p>Revisa las fechas de tus acuerdos próximos.</p>
+        <div class="card-footer"><span>Requiere atención</span><span>Revisar&nbsp; →</span></div>
+      </article>
+
+      <article
+        class="risk-card"
+        style="background: #fff1f1; border: 1px solid #f4d5d5; color: #b4232c;"
+        aria-labelledby="risk-danger-title"
+      >
+        <div class="risk-card-top">
+          <span class="risk-icon" style="background: #ffe0e0; color: #bc2932;" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+              <path d="M12 3.5 21 19H3l9-15.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+              <path d="M12 9v4.5m0 2.8v.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+            </svg>
+          </span>
+          <span class="risk-count" [attr.aria-label]="riesgoMulta + ' videos'">{{ riesgoMulta }}</span>
+        </div>
+        <h4 id="risk-danger-title">Riesgo de multa</h4>
+        <p>Videos sin etiquetas de patrocinio obligatorias.</p>
+        <div class="card-footer"><span>Acción urgente</span><span>Corregir&nbsp; →</span></div>
+      </article>
+    </div>
+  </section>
+
+  <section class="summary-row" aria-label="Iniciar una auditoría">
+    <div class="summary-text">
+      <span class="summary-icon" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+          <path d="M4 19.5h16M6.5 16V9m5.5 7V4.5m5.5 11.5v-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+        </svg>
+      </span>
+      <div>
+        <h3>¿Listo para revisar otro canal?</h3>
+        <p>Analiza enlaces, patrocinios y etiquetas en un solo lugar.</p>
+      </div>
+    </div>
+    <div class="audit-actions">
+      <div *ngIf="mostrarAlertaUpgrade" class="plan-alert" role="alert">
+        <p>Mejora tu plan a Pro o Agencia para desbloquear más videos y seguir auditando.</p>
+        <button class="plan-alert-button" type="button">Ver Planes de Suscripción</button>
+      </div>
+      <input
+        type="text"
+        aria-label="URL del video de YouTube o TikTok"
+        placeholder="Pega aquí la URL del video de YouTube o TikTok..."
+        [(ngModel)]="urlVideo"
+        style="width: 100%; min-height: 48px; padding: 0 15px; border: 1px solid #dbe3f0; border-radius: 11px; background: #fff; color: #17233d; font: inherit; font-size: 14px; outline: none;"
+      />
+      <button class="audit-button" type="button" (click)="iniciarAuditoria()">
+        Iniciar Nueva Auditoría de Canales
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M5 12h14m-6-6 6 6-6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+    </div>
+  </section>
+
+  <p class="bottom-note">CreatorGuard Suite · Protegiendo tu contenido y tus colaboraciones</p>
+  <!-- ======================================================== -->
+  <!-- HERRAMIENTA 2: PRICE WATCHDOG (MONITOR DE PRECIOS)       -->
+  <!-- ======================================================== -->
+  <section class="tool-section price-watchdog-box">
+    <h2>🔍 Herramienta 2: Price Watchdog</h2>
+    <p class="tool-description">Monitoreo automático de precios de afiliados a través de tu Canal Chrome.</p>
+
+    <!-- Formulario para ingresar el producto a vigilar -->
+    <div class="form-container">
+      <div class="input-group">
+        <label for="productUrl">Enlace del Producto Afiliado:</label>
+        <input type="text" id="productUrl" placeholder="Pega aquí el link de Amazon, MercadoLibre, Walmart, etc." />
+      </div>
+
+      <div class="input-row">
+        <div class="input-group">
+          <label for="expectedPrice">Precio que debería costar:</label>
+          <input type="number" id="expectedPrice" placeholder="Ej: 299.00" />
+        </div>
+
+        <div class="input-group">
+          <label for="platformSelect">Tienda / Origen:</label>
+          <select id="platformSelect">
+            <option value="Amazon">Amazon</option>
+            <option value="MercadoLibre">Mercado Libre</option>
+            <option value="Walmart">Walmart</option>
+            <option value="Liverpool">Liverpool</option>
+            <option value="Otro">Otro / Enlace Directo</option>
+          </select>
+        </div>
+      </div>
+
+      <button class="btn-activate">Activar Vigilancia en Playwright</button>
+    </div>
+
+    <!-- SEMÁFORO EN TIEMPO REAL PARA PRECIOS -->
+    <div class="price-semaphore">
+      <h3>Semáforo del Monitor de Precios</h3>
+      <div class="semaphore-placeholder">
+        <p>Esperando que indiques un producto para activar el canal Chrome...</p>
+      </div>
+    </div>
+  </section>
+
+</main>
