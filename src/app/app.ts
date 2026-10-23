@@ -35,15 +35,37 @@ export class App {
   watchdogExpectedPrice: number | null = null;
   watchdogPlatform: string = 'Amazon';
   priceWatchdogResults: any[] = [];
-  enviarPrecioAlBot() {
+   async enviarPrecioAlBot() {
     if (this.watchdogUrl && this.watchdogExpectedPrice) {
-      console.log('Enviando datos al Price Watchdog:', {
-        url: this.watchdogUrl,
-        price: this.watchdogExpectedPrice,
-        platform: this.watchdogPlatform
-      });
+      try {
+        // 1. Importar las herramientas necesarias de Firebase en tiempo real
+        const { addDoc, collection, getFirestore } = await import('firebase/firestore');
+        const db = getFirestore();
+
+        console.log('Enviando datos al Price Watchdog de Firebase...');
+
+        // 2. Guardar la nueva solicitud en la base de datos para que el bot la lea
+        await addDoc(collection(db, 'solicitudes_precios'), {
+          urlVideo: this.watchdogUrl, // Guardamos la URL que puso el creador
+          precioEsperado: this.watchdogExpectedPrice, // Guardamos el precio esperado
+          tiendaPlataforma: this.watchdogPlatform, // Guardamos la tienda elegida
+          fecha: new Date(),
+          status: 'pendiente' // El bot buscará los que digan 'pendiente'
+        });
+
+        console.log('¡Solicitud de Price Watchdog guardada con éxito en Firebase!');
+        
+        // 3. Limpiar los campos de la pantalla para que queden listos para otra auditoría
+        this.watchdogUrl = '';
+        this.watchdogExpectedPrice = null;
+
+      } catch (error) {
+        console.error('Error al enviar la solicitud de precio a Firebase:', error);
+        alert('No se pudo activar el monitor de precios. Inténtalo de nuevo.');
+      }
     }
   }
+
 
 
   async iniciarAuditoria(): Promise<void> {
