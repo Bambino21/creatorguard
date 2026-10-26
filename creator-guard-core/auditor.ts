@@ -121,7 +121,7 @@ const esperarTiempoHumanoAleatorio = () => {
 };
 
 
-async function procesarPrecios(): Promise<void> {
+async function procesarPrecios(contexto: any): Promise<void> {
   const { getFirestore, collection, query, where, getDocs } = await import('firebase/firestore');
   const { db: baseDatos } = await import('./firebase-config');
 
@@ -148,8 +148,17 @@ async function procesarPrecios(): Promise<void> {
   const plataforma = datosPrecio.tiendaPlataforma;
 
   console.log(`Procesando precio para el enlace: ${urlProducto} de la tienda: ${plataforma}`);
-}
 
+ 
+  console.log('[Playwright] Abriendo pestaña del navegador Chrome...');
+  const pagina = await contexto.newPage();
+
+  await pagina.setExtraHTTPHeaders({
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    'Accept-Language': 'es-MX,es;q=0.9'
+  });
+
+}
 
 main().catch((error: unknown) => {
   console.error('No se pudieron extraer los enlaces del video:', error);
