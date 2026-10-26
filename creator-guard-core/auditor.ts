@@ -157,6 +157,10 @@ async function procesarPrecios(contexto: any): Promise<void> {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
     'Accept-Language': 'es-MX,es;q=0.9'
   });
+    // 3. Navegar a la URL del producto de forma sigilosa
+  console.log(`[Playwright] Navegando a la URL: ${urlProducto}`);
+  await pagina.goto(urlProducto, { waitUntil: 'networkidle', timeout: 60000 });
+
 
 }
 
