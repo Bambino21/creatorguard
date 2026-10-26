@@ -189,6 +189,31 @@ async function procesarPrecios(contexto: any): Promise<void> {
 
   // 7. Cerrar la pestaña de Chrome para proteger la memoria RAM del servidor
   await pagina.close();
+    // 8. Comparar precios para determinar el estado del Semáforo
+  let estadoSemaforo: 'match' | 'changed' | 'error' = 'match';
+  let mensajeSemaforo = 'El precio coincide perfectamente con lo esperado.';
+
+  if (precioActual === 0) {
+    estadoSemaforo = 'error';
+    mensajeSemaforo = 'Error: No se pudo extraer el precio de la página.';
+  } else if (precioActual !== precioEsperado) {
+    estadoSemaforo = 'changed';
+    mensajeSemaforo = `Alerta: El precio cambió. Esperado: ${precioEsperado}, Encontrado: ${precioActual}`;
+  }
+
+  // 9. Actualizar el documento en Firestore para cambiar el estado a 'procesado'
+  const { doc, updateDoc } = await import('firebase/firestore');
+  const solicitudRef = doc(baseDatos, 'solicitudes_precios', solicitudesSnapshot.docs[0].id);
+
+  console.log(`[Firebase] Actualizando semáforo en tiempo real con estado: ${estadoSemaforo}`);
+  await updateDoc(solicitudRef, {
+    status: 'procesado',
+    precioEncontrado: precioActual,
+    resultadoSemaforo: estadoSemaforo,
+    mensajeSemaforo: mensajeSemaforo,
+    fechaActualizacion: new Date()
+  });
+
 
 
 main().catch((error: unknown) => {
