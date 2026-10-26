@@ -35,36 +35,40 @@ export class App {
   watchdogExpectedPrice: number | null = null;
   watchdogPlatform: string = 'Amazon';
   priceWatchdogResults: any[] = [];
-   async enviarPrecioAlBot() {
+     async enviarPrecioAlBot() {
     if (this.watchdogUrl && this.watchdogExpectedPrice) {
       try {
-        // 1. Importar las herramientas necesarias de Firebase en tiempo real
+        // 1. Mensaje inicial en consola
+        console.log('Enviando datos al Price Watchdog de Firebase...');
+
+        // 2. Importar las herramientas oficiales de Firestore
         const { addDoc, collection, getFirestore } = await import('firebase/firestore');
         const db = getFirestore();
 
-        console.log('Enviando datos al Price Watchdog de Firebase...');
-
-        // 2. Guardar la nueva solicitud en la base de datos para que el bot la lea
+        // 3. Guardar la solicitud en la colección correspondiente
         await addDoc(collection(db, 'solicitudes_precios'), {
-          urlVideo: this.watchdogUrl, // Guardamos la URL que puso el creador
-          precioEsperado: this.watchdogExpectedPrice, // Guardamos el precio esperado
-          tiendaPlataforma: this.watchdogPlatform, // Guardamos la tienda elegida
+          urlVideo: this.watchdogUrl,
+          precioEsperado: Number(this.watchdogExpectedPrice), // Aseguramos que se guarde como número
+          tiendaPlataforma: this.watchdogPlatform,
           fecha: new Date(),
-          status: 'pendiente' // El bot buscará los que digan 'pendiente'
+          status: 'pendiente'
         });
 
+        // 4. Mensaje de éxito si Firebase aceptó el registro
         console.log('¡Solicitud de Price Watchdog guardada con éxito en Firebase!');
+        alert('¡Vigilancia activada con éxito!');
         
-        // 3. Limpiar los campos de la pantalla para que queden listos para otra auditoría
+        // 5. Limpiar los cuadros de texto automáticamente
         this.watchdogUrl = '';
         this.watchdogExpectedPrice = null;
 
       } catch (error) {
-        console.error('Error al enviar la solicitud de precio a Firebase:', error);
-        alert('No se pudo activar el monitor de precios. Inténtalo de nuevo.');
+        console.error('Error crítico al conectar con Firestore:', error);
+        alert('Hubo un problema con la base de datos de Firebase.');
       }
     }
   }
+
 
 
 
