@@ -160,9 +160,36 @@ async function procesarPrecios(contexto: any): Promise<void> {
     // 3. Navegar a la URL del producto de forma sigilosa
   console.log(`[Playwright] Navegando a la URL: ${urlProducto}`);
   await pagina.goto(urlProducto, { waitUntil: 'networkidle', timeout: 60000 });
+  // 4. Extraer el texto del precio usando el selector de la plataforma y limpiarlo
+  let precioActual: number | null = null;
+  // 5. Leer el selector CSS dinámico enviado desde la base de datos de Firebase
+  const selectorPrecio = datosPrecio.cssSelector || '.a-price-whole'; 
+  console.log(`[Playwright] Conectando a ${plataforma}. Buscando precio con selector universal: ${selectorPrecio}`);
 
+  try {
+    // Esperar a que el selector de la tienda aparezca en la pantalla de Chrome
+    await pagina.waitForSelector(selectorPrecio, { timeout: 15000 });
+    
+    // 6. Extraer el texto interno del precio sin importar la tienda
+    const textoPrecioRaw = await pagina.$eval(selectorPrecio, el => el.textContent);
+    console.log(`[Playwright] Texto crudo extraído de la página: ${textoPrecioRaw}`);
 
-}
+    if (textoPrecioRaw) {
+      // Limpiador Universal: Elimina letras, espacios y símbolos ($, €, MXN), dejando solo el número
+      let textoLimpio = textoPrecioRaw.replace(/[^\d.,]/g, '').trim();
+      
+      // Convertir el texto limpio a un número real operativo
+      precioActual = parseFloat(textoLimpio.replace(',', '')) || 0;
+      console.log(`[Playwright] -> Precio procesado con éxito: ${precioActual}`);
+    }
+  } catch (error: any) {
+    console.error(`[Playwright] Error de extracción en ${plataforma}: ${error.message}`);
+    precioActual = 0;
+  }
+
+  // 7. Cerrar la pestaña de Chrome para proteger la memoria RAM del servidor
+  await pagina.close();
+
 
 main().catch((error: unknown) => {
   console.error('No se pudieron extraer los enlaces del video:', error);
