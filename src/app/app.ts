@@ -12,6 +12,13 @@ const firebaseConfig: FirebaseOptions = {
 
 const firebaseAppName = 'creator-guard-dashboard';
 
+function getCreatorGuardApp() {
+  return (
+    getApps().find((app) => app.name === firebaseAppName) ??
+    initializeApp(firebaseConfig, firebaseAppName)
+  );
+}
+
 @Component({
   selector: 'app-root',
   imports: [FormsModule, NgIf],
@@ -35,28 +42,25 @@ export class App {
   watchdogExpectedPrice: any = null;
   watchdogPlatform: string = 'Amazon';
   priceWatchdogResults: any[] = [];
-      async enviarPrecioAlBot() {
+  async enviarPrecioAlBot() {
     if (this.watchdogUrl && this.watchdogExpectedPrice !== null) {
       try {
         console.log('Enviando datos al Price Watchdog de Firebase...');
 
-        // Importamos directamente las herramientas que le funcionan a tu proyecto
-        const { addDoc, collection, getFirestore } = await import('@angular/fire/firestore');
-        const db = getFirestore();
+        const { addDoc, collection, getFirestore } = await import('firebase/firestore');
+        const db = getFirestore(getCreatorGuardApp());
 
-        // Guardamos la nueva tarea en la base de datos en tiempo real
         await addDoc(collection(db, 'solicitudes_precios'), {
           urlVideo: this.watchdogUrl,
           precioEsperado: Number(this.watchdogExpectedPrice),
           tiendaPlataforma: this.watchdogPlatform,
           fecha: new Date(),
-          status: 'pendiente'
+          status: 'pendiente',
         });
 
         console.log('¡Solicitud de Price Watchdog guardada con éxito en Firebase!');
         alert('¡Monitoreo de precio activado con éxito!');
-        
-        // Limpiamos los campos del formulario automáticamente
+
         this.watchdogUrl = '';
         this.watchdogExpectedPrice = null;
 
@@ -90,10 +94,7 @@ export class App {
     try {
       const { addDoc, collection, getDocs, getFirestore, limit, orderBy, query } =
         await import('firebase/firestore');
-      const firebaseApp =
-        getApps().find((app) => app.name === firebaseAppName) ??
-        initializeApp(firebaseConfig, firebaseAppName);
-      const db = getFirestore(firebaseApp);
+      const db = getFirestore(getCreatorGuardApp());
       console.log('Auditando el video: ', this.urlVideo);
       const solicitudGuardada = await addDoc(collection(db, 'solicitudes_auditoria'), {
         urlVideo: this.urlVideo,
