@@ -36,7 +36,7 @@ export class App {
   watchdogPlatform: string = 'Amazon';
   priceWatchdogResults: any[] = [];
      async enviarPrecioAlBot() {
-    if (this.watchdogUrl && this.watchdogExpectedPrice) {
+    if (this.watchdogUrl && this.watchdogExpectedPrice !== null) {
       try {
         // 1. Mensaje inicial en consola
         console.log('Enviando datos al Price Watchdog de Firebase...');
