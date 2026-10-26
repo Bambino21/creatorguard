@@ -35,39 +35,38 @@ export class App {
   watchdogExpectedPrice: any = null;
   watchdogPlatform: string = 'Amazon';
   priceWatchdogResults: any[] = [];
-     async enviarPrecioAlBot() {
+      async enviarPrecioAlBot() {
     if (this.watchdogUrl && this.watchdogExpectedPrice !== null) {
       try {
-        // 1. Mensaje inicial en consola
         console.log('Enviando datos al Price Watchdog de Firebase...');
 
-        // 2. Importar las herramientas oficiales de Firestore
-        const { addDoc, collection, getFirestore } = await import('firebase/firestore');
+        // Importamos directamente las herramientas que le funcionan a tu proyecto
+        const { addDoc, collection, getFirestore } = await import('@angular/fire/firestore');
         const db = getFirestore();
 
-        // 3. Guardar la solicitud en la colección correspondiente
+        // Guardamos la nueva tarea en la base de datos en tiempo real
         await addDoc(collection(db, 'solicitudes_precios'), {
           urlVideo: this.watchdogUrl,
-          precioEsperado: Number(this.watchdogExpectedPrice), // Aseguramos que se guarde como número
+          precioEsperado: Number(this.watchdogExpectedPrice),
           tiendaPlataforma: this.watchdogPlatform,
           fecha: new Date(),
           status: 'pendiente'
         });
 
-        // 4. Mensaje de éxito si Firebase aceptó el registro
         console.log('¡Solicitud de Price Watchdog guardada con éxito en Firebase!');
-        alert('¡Vigilancia activada con éxito!');
+        alert('¡Monitoreo de precio activado con éxito!');
         
-        // 5. Limpiar los cuadros de texto automáticamente
+        // Limpiamos los campos del formulario automáticamente
         this.watchdogUrl = '';
         this.watchdogExpectedPrice = null;
 
-      } catch (error) {
-        console.error('Error crítico al conectar con Firestore:', error);
-        alert('Hubo un problema con la base de datos de Firebase.');
+      } catch (error: any) {
+        console.error('Error al conectar con la coleccion en Firebase:', error.message);
+        alert('No se pudo guardar la tarea. Revisa tu conexion a Firebase.');
       }
     }
   }
+
 
 
 
