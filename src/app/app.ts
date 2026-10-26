@@ -32,7 +32,7 @@ export class App {
   riesgoMulta = 0;
     // Variables para la Herramienta 2: Price Watchdog
   watchdogUrl: string = '';
-  watchdogExpectedPrice: number | null = null;
+  watchdogExpectedPrice: any = null;
   watchdogPlatform: string = 'Amazon';
   priceWatchdogResults: any[] = [];
      async enviarPrecioAlBot() {
