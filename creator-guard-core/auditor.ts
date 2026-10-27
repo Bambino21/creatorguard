@@ -219,8 +219,18 @@ async function ejecutar(): Promise<void> {
   const context = await browser.newContext();
 
   try {
-    await main(context);
-    await procesarPrecios(context);
+    while (true) {
+      try {
+        console.log('Iniciando un nuevo ciclo de revisión...');
+        await main(context);
+        await procesarPrecios(context);
+      } catch (error: unknown) {
+        console.error('Error durante el ciclo de auditoría y revisión de precios:', error);
+      }
+
+      console.log('Ciclo finalizado. Próxima revisión en 10 segundos...');
+      await new Promise((resolve) => setTimeout(resolve, 10_000));
+    }
   } finally {
     await browser.close();
   }
