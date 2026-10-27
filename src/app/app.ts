@@ -21,6 +21,24 @@ function getCreatorGuardApp() {
 
 @Component({
   selector: 'app-root',
+  async escucharPreciosEnTiempoReal(): Promise<void> {
+    const { collection, getFirestore, onSnapshot, orderBy, query } =
+      await import('firebase/firestore');
+    const db = getFirestore(getCreatorGuardApp());
+    const preciosQuery = query(
+      collection(db, 'solicitudes_precios'),
+      orderBy('fecha', 'desc'),
+    );
+
+    onSnapshot(preciosQuery, (snapshot) => {
+      this.priceWatchdogResults = snapshot.docs.map((documento) => ({
+        id: documento.id,
+        ...documento.data(),
+      }));
+      this.changeDetector.markForCheck();
+    });
+  }
+
   imports: [FormsModule, NgIf],
   styleUrl: './app.css',
   templateUrl: './app.html',
@@ -75,6 +93,7 @@ export class App {
 
 
 
+  
   async iniciarAuditoria(): Promise<void> {
     if (this.videosMonitoreados >= this.limiteVideos) {
       this.mostrarAlertaUpgrade = true;
