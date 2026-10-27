@@ -1,4 +1,4 @@
-import { chromium } from '@playwright/test';
+import { chromium, type BrowserContext } from '@playwright/test';
 import {
   addDoc,
   collection,
@@ -12,7 +12,7 @@ import { hasLegalDisclosureRisk } from './disclosures';
 import { db } from './firebase-config';
 import { auditLink } from './link-checker';
 
-async function main(): Promise<void> {
+async function main(context: BrowserContext): Promise<void> {
   console.log('Buscando solicitudes de auditoría pendientes en Firestore...');
   const solicitudesQuery = query(
     collection(db, 'solicitudes_auditoria'),
@@ -34,10 +34,9 @@ async function main(): Promise<void> {
   }
 
   console.log(`Procesando la solicitud ${solicitudPendiente.id}: ${urlVideo}`);
-  const browser = await chromium.launch({ channel: 'chrome', headless: false });
+  const page = await context.newPage();
 
   try {
-    const page = await browser.newPage();
     await page.goto(urlVideo);
     await page.waitForTimeout(3000);
 
@@ -108,7 +107,7 @@ async function main(): Promise<void> {
       `Solicitud ${solicitudPendiente.id} marcada como completada con el reporte ${reportReference.id}.`,
     );
   } finally {
-    await browser.close();
+    await page.close();
   }
 }
 // Función de Seguridad Avanzada: Emula pausas humanas totalmente aleatorias entre 5 y 15 segundos
@@ -121,7 +120,7 @@ const esperarTiempoHumanoAleatorio = () => {
 };
 
 
-async function procesarPrecios(contexto: any): Promise<void> {
+async function procesarPrecios(contexto: BrowserContext): Promise<void> {
   const { getFirestore, collection, query, where, getDocs } = await import('firebase/firestore');
   const { db: baseDatos } = await import('./firebase-config');
 
@@ -213,10 +212,21 @@ async function procesarPrecios(contexto: any): Promise<void> {
     mensajeSemaforo: mensajeSemaforo,
     fechaActualizacion: new Date()
   });
+}
 
+async function ejecutar(): Promise<void> {
+  const browser = await chromium.launch({ channel: 'chrome', headless: false });
+  const context = await browser.newContext();
 
+  try {
+    await main(context);
+    await procesarPrecios(context);
+  } finally {
+    await browser.close();
+  }
+}
 
-main().catch((error: unknown) => {
-  console.error('No se pudieron extraer los enlaces del video:', error);
+ejecutar().catch((error: unknown) => {
+  console.error('Error al ejecutar la auditoría y procesar los precios:', error);
   process.exitCode = 1;
 });
