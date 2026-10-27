@@ -1,24 +1,24 @@
 import { chromium, type BrowserContext } from '@playwright/test';
-import {
-  addDoc,
-  collection,
-  getDocs,
-  query,
-  Timestamp,
-  updateDoc,
-  where,
-} from 'firebase/firestore';
+import { cert, getApps, initializeApp } from 'firebase-admin/app';
+import { getFirestore, Timestamp } from 'firebase-admin/firestore';
+import path from 'node:path';
 import { hasLegalDisclosureRisk } from './disclosures';
-import { db } from './firebase-config';
 import { auditLink } from './link-checker';
+
+const serviceAccount = require(
+  path.resolve(process.cwd(), 'creatorguard-2f508-firebase-adminsdk-fbsvc-51bdaa5fa7.json'),
+);
+const adminApp =
+  getApps().find((app) => app.name === 'creatorGuardBot') ??
+  initializeApp({ credential: cert(serviceAccount) }, 'creatorGuardBot');
+const db = getFirestore(adminApp);
 
 async function main(context: BrowserContext): Promise<void> {
   console.log('Buscando solicitudes de auditoría pendientes en Firestore...');
-  const solicitudesQuery = query(
-    collection(db, 'solicitudes_auditoria'),
-    where('status', '==', 'pendiente'),
-  );
-  const solicitudesSnapshot = await getDocs(solicitudesQuery);
+  const solicitudesSnapshot = await db
+    .collection('solicitudes_auditoria')
+    .where('status', '==', 'pendiente')
+    .get();
   const solicitudPendiente = solicitudesSnapshot.docs[0];
 
   if (!solicitudPendiente) {
@@ -97,9 +97,9 @@ async function main(context: BrowserContext): Promise<void> {
     for (const link of auditedLinks) {
       console.log(`${link.url} — ${link.status}`);
     }
-    const reportReference = await addDoc(collection(db, 'scans_history'), scanRecord);
+    const reportReference = await db.collection('scans_history').add(scanRecord);
     console.log(`Reporte guardado en Firestore. ID del documento: ${reportReference.id}`);
-    await updateDoc(solicitudPendiente.ref, {
+    await solicitudPendiente.ref.update({
       status: 'completado',
       reportId: reportReference.id,
     });
@@ -121,97 +121,105 @@ const esperarTiempoHumanoAleatorio = () => {
 
 
 async function procesarPrecios(contexto: BrowserContext): Promise<void> {
-  const { getFirestore, collection, query, where, getDocs } = await import('firebase/firestore');
-  const { db: baseDatos } = await import('./firebase-config');
-
   console.log('Buscando solicitudes de monitoreo de precios pendientes...');
 
   await esperarTiempoHumanoAleatorio();
 
-  const solicitudesQuery = query(
-    collection(baseDatos, 'solicitudes_precios'),
-    where('status', '==', 'pendiente')
-  );
+  const solicitudesSnapshot = await db
+    .collection('solicitudes_precios')
+    .where('status', '==', 'pendiente')
+    .get();
 
-  const solicitudesSnapshot = await getDocs(solicitudesQuery);
-  
   if (solicitudesSnapshot.empty) {
     console.log('No hay solicitudes de precios pendientes para procesar.');
     return;
   }
 
-  const primerDocumento = solicitudesSnapshot.docs[0];
-  const datosPrecio: any = primerDocumento.data();
-  const urlProducto = datosPrecio.urlVideo;
-  const precioEsperado = datosPrecio.precioEsperado;
-  const plataforma = datosPrecio.tiendaPlataforma;
+  console.log(`Se procesarán ${solicitudesSnapshot.size} solicitudes de precios.`);
 
-  console.log(`Procesando precio para el enlace: ${urlProducto} de la tienda: ${plataforma}`);
+  for (const solicitud of solicitudesSnapshot.docs) {
+    const datosPrecio = solicitud.data();
+    const urlProducto = datosPrecio['urlVideo'];
+    const precioEsperado = datosPrecio['precioEsperado'];
+    const plataforma = datosPrecio['tiendaPlataforma'];
+    let precioReal: number | null = null;
+    let resultadoSemaforo: 'match' | 'changed' | 'error' = 'error';
+    let mensajeSemaforo = 'No se pudo extraer el precio de la página.';
+    let pagina: Awaited<ReturnType<BrowserContext['newPage']>> | undefined;
 
- 
-  console.log('[Playwright] Abriendo pestaña del navegador Chrome...');
-  const pagina = await contexto.newPage();
+    console.log(`Procesando ${solicitud.id}: ${urlProducto} (${plataforma}).`);
 
-  await pagina.setExtraHTTPHeaders({
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-    'Accept-Language': 'es-MX,es;q=0.9'
-  });
-    // 3. Navegar a la URL del producto de forma sigilosa
-  console.log(`[Playwright] Navegando a la URL: ${urlProducto}`);
-  await pagina.goto(urlProducto, { waitUntil: 'networkidle', timeout: 60000 });
-  // 4. Extraer el texto del precio usando el selector de la plataforma y limpiarlo
-  let precioActual: number | null = null;
-  // 5. Leer el selector CSS dinámico enviado desde la base de datos de Firebase
-  const selectorPrecio = datosPrecio.cssSelector || '.a-price-whole'; 
-  console.log(`[Playwright] Conectando a ${plataforma}. Buscando precio con selector universal: ${selectorPrecio}`);
+    try {
+      if (typeof urlProducto !== 'string' || !urlProducto.trim()) {
+        throw new Error('La solicitud no contiene una URL de producto válida.');
+      }
+      if (typeof precioEsperado !== 'number' || !Number.isFinite(precioEsperado)) {
+        throw new Error('La solicitud no contiene un precio esperado válido.');
+      }
 
-  try {
-    // Esperar a que el selector de la tienda aparezca en la pantalla de Chrome
-    await pagina.waitForSelector(selectorPrecio, { timeout: 15000 });
-    
-    // 6. Extraer el texto interno del precio sin importar la tienda
-    const textoPrecioRaw = await pagina.$eval(selectorPrecio, el => el.textContent);
-    console.log(`[Playwright] Texto crudo extraído de la página: ${textoPrecioRaw}`);
+      console.log('[Playwright] Abriendo pestaña para consultar el precio...');
+      pagina = await contexto.newPage();
+      await pagina.setExtraHTTPHeaders({
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Accept-Language': 'es-MX,es;q=0.9',
+      });
+      await pagina.goto(urlProducto, { waitUntil: 'networkidle', timeout: 60_000 });
 
-    if (textoPrecioRaw) {
-      // Limpiador Universal: Elimina letras, espacios y símbolos ($, €, MXN), dejando solo el número
-      let textoLimpio = textoPrecioRaw.replace(/[^\d.,]/g, '').trim();
-      
-      // Convertir el texto limpio a un número real operativo
-      precioActual = parseFloat(textoLimpio.replace(',', '')) || 0;
-      console.log(`[Playwright] -> Precio procesado con éxito: ${precioActual}`);
+      const selectorPrecio =
+        typeof datosPrecio['cssSelector'] === 'string'
+          ? datosPrecio['cssSelector']
+          : '.a-price-whole';
+      console.log(`[Playwright] Buscando precio con selector: ${selectorPrecio}`);
+      await pagina.waitForSelector(selectorPrecio, { timeout: 15_000 });
+
+      const textoPrecioRaw = await pagina.$eval(selectorPrecio, (element) => element.textContent);
+      if (!textoPrecioRaw?.trim()) {
+        throw new Error('El selector de precio no devolvió texto.');
+      }
+
+      const textoLimpio = textoPrecioRaw.replace(/[^\d.,]/g, '').trim();
+      const precioExtraido = Number.parseFloat(textoLimpio.replace(',', ''));
+      if (!Number.isFinite(precioExtraido)) {
+        throw new Error(`El texto del precio no es válido: ${textoPrecioRaw}`);
+      }
+
+      precioReal = precioExtraido;
+      resultadoSemaforo = precioReal === precioEsperado ? 'match' : 'changed';
+      mensajeSemaforo =
+        resultadoSemaforo === 'match'
+          ? 'El precio coincide perfectamente con lo esperado.'
+          : `Alerta: El precio cambió. Esperado: ${precioEsperado}, encontrado: ${precioReal}.`;
+      console.log(`[Playwright] Precio encontrado: ${precioReal}.`);
+    } catch (error: unknown) {
+      mensajeSemaforo =
+        error instanceof Error ? error.message : 'Error desconocido al consultar el precio.';
+      console.error(`[Playwright] No se pudo procesar ${solicitud.id}:`, error);
+    } finally {
+      if (pagina) {
+        try {
+          await pagina.close();
+        } catch (error: unknown) {
+          console.error(`[Playwright] No se pudo cerrar la pestaña de ${solicitud.id}:`, error);
+        }
+      }
     }
-  } catch (error: any) {
-    console.error(`[Playwright] Error de extracción en ${plataforma}: ${error.message}`);
-    precioActual = 0;
+
+    try {
+      await solicitud.ref.update({
+        status: 'procesado',
+        precioReal,
+        resultadoSemaforo,
+        mensajeSemaforo,
+        fechaActualizacion: new Date(),
+      });
+      console.log(
+        `[Firebase] Solicitud ${solicitud.id} actualizada con resultado ${resultadoSemaforo}.`,
+      );
+    } catch (error: unknown) {
+      console.error(`[Firebase] No se pudo actualizar la solicitud ${solicitud.id}:`, error);
+    }
   }
-
-  // 7. Cerrar la pestaña de Chrome para proteger la memoria RAM del servidor
-  await pagina.close();
-    // 8. Comparar precios para determinar el estado del Semáforo
-  let estadoSemaforo: 'match' | 'changed' | 'error' = 'match';
-  let mensajeSemaforo = 'El precio coincide perfectamente con lo esperado.';
-
-  if (precioActual === 0) {
-    estadoSemaforo = 'error';
-    mensajeSemaforo = 'Error: No se pudo extraer el precio de la página.';
-  } else if (precioActual !== precioEsperado) {
-    estadoSemaforo = 'changed';
-    mensajeSemaforo = `Alerta: El precio cambió. Esperado: ${precioEsperado}, Encontrado: ${precioActual}`;
-  }
-
-  // 9. Actualizar el documento en Firestore para cambiar el estado a 'procesado'
-  const { doc, updateDoc } = await import('firebase/firestore');
-  const solicitudRef = doc(baseDatos, 'solicitudes_precios', solicitudesSnapshot.docs[0].id);
-
-  console.log(`[Firebase] Actualizando semáforo en tiempo real con estado: ${estadoSemaforo}`);
-  await updateDoc(solicitudRef, {
-    status: 'procesado',
-    precioEncontrado: precioActual,
-    resultadoSemaforo: estadoSemaforo,
-    mensajeSemaforo: mensajeSemaforo,
-    fechaActualizacion: new Date()
-  });
 }
 
 async function ejecutar(): Promise<void> {
