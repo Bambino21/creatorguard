@@ -280,6 +280,48 @@
     text-align: center;
   }
 
+  .semaphore-results {
+    display: grid;
+    gap: 12px;
+  }
+
+  .semaphore-card {
+    padding: 16px 18px;
+    border: 1px solid;
+    border-radius: 14px;
+  }
+
+  .semaphore-match {
+    border-color: #d4f0df;
+    background: #effaf4;
+    color: #18794e;
+  }
+
+  .semaphore-changed {
+    border-color: #f5e6b8;
+    background: #fff9e9;
+    color: #9a6700;
+  }
+
+  .semaphore-error {
+    border-color: #f4d5d5;
+    background: #fff1f1;
+    color: #b4232c;
+  }
+
+  .semaphore-card h4 {
+    margin: 0 0 8px;
+    font-size: 14px;
+    font-weight: 720;
+  }
+
+  .semaphore-card p {
+    margin: 5px 0 0;
+    font-size: 13px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+
   @media (max-width: 760px) {
     .dashboard {
       width: min(100% - 32px, 560px);
@@ -498,8 +540,23 @@
     <!-- SEMÁFORO EN TIEMPO REAL PARA PRECIOS -->
     <div class="price-semaphore">
       <h3>Semáforo del Monitor de Precios</h3>
-      <div class="semaphore-placeholder">
+      <div class="semaphore-placeholder" *ngIf="!priceWatchdogResults?.length">
         <p>Esperando que indiques un producto para activar el canal Chrome...</p>
+      </div>
+      <div class="semaphore-results" *ngIf="priceWatchdogResults?.length">
+        <article
+          class="semaphore-card"
+          *ngFor="let resultado of priceWatchdogResults"
+          [class.semaphore-match]="resultado.resultadoSemaforo === 'match'"
+          [class.semaphore-changed]="resultado.resultadoSemaforo === 'changed'"
+          [class.semaphore-error]="resultado.resultadoSemaforo === 'error'"
+        >
+          <h4>{{ resultado.resultadoSemaforo }}</h4>
+          <p><strong>URL:</strong> {{ resultado.url }}</p>
+          <p><strong>Precio esperado:</strong> {{ resultado.precioEsperado }}</p>
+          <p><strong>Precio encontrado por el bot:</strong> {{ resultado.precioEncontrado }}</p>
+          <p>{{ resultado.mensajeSemaforo }}</p>
+        </article>
       </div>
     </div>
   </section>
