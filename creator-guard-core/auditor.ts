@@ -228,12 +228,17 @@ async function ejecutar(): Promise<void> {
 
   try {
     while (true) {
+      console.log('Iniciando un nuevo ciclo de revisión...');
       try {
-        console.log('Iniciando un nuevo ciclo de revisión...');
         await main(context);
+      } catch (error: unknown) {
+        console.error('Error durante la auditoría de videos:', error);
+      }
+
+      try {
         await procesarPrecios(context);
       } catch (error: unknown) {
-        console.error('Error durante el ciclo de auditoría y revisión de precios:', error);
+        console.error('Error durante el procesamiento de precios:', error);
       }
 
       console.log('Ciclo finalizado. Próxima revisión en 10 segundos...');
