@@ -1,9 +1,23 @@
-import { chromium, type BrowserContext } from '@playwright/test';
+import { chromium } from 'playwright-extra';
+import stealthPlugin from 'puppeteer-extra-plugin-stealth';
+import { type BrowserContext, type Page } from '@playwright/test';
+
+// Activar el plugin de evasión de inmediato
+chromium.use(stealthPlugin());
+
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
-import { getFirestore, Timestamp } from 'firebase-admin/firestore';
+import {
+  getFirestore,
+  Timestamp,
+  type DocumentData,
+  type QueryDocumentSnapshot,
+} from 'firebase-admin/firestore';
 import path from 'node:path';
 import { hasLegalDisclosureRisk } from './disclosures';
 import { auditLink } from './link-checker';
+import { NotificationService } from './services/notification-service';
+import { StripePaymentService } from './services/stripe-payment-service';
+import { getVideoPlatform, type VideoPlatform } from './video-platform';
 
 const serviceAccount = require(
   path.resolve(process.cwd(), 'creatorguard-2f508-firebase-adminsdk-fbsvc-51bdaa5fa7.json'),
@@ -12,102 +26,618 @@ const adminApp =
   getApps().find((app) => app.name === 'creatorGuardBot') ??
   initializeApp({ credential: cert(serviceAccount) }, 'creatorGuardBot');
 const db = getFirestore(adminApp);
+StripePaymentService.configureFirestore(db);
+
+export interface PriceWatchdogResult {
+  store: 'mercado_libre' | 'walmart' | 'liverpool' | 'unknown';
+  detectedPrice: number | null;
+  currency: string;
+  isAvailable: boolean;
+}
+
+// Producción: 360 minutos (6 horas). Desarrollo: define PRICE_WATCHDOG_INTERVAL_MINUTES=1.
+const PRICE_WATCHDOG_INTERVAL_MINUTES = Number(
+  process.env.PRICE_WATCHDOG_INTERVAL_MINUTES ?? 6 * 60,
+);
+if (
+  !Number.isInteger(PRICE_WATCHDOG_INTERVAL_MINUTES) ||
+  PRICE_WATCHDOG_INTERVAL_MINUTES < 1
+) {
+  throw new Error('PRICE_WATCHDOG_INTERVAL_MINUTES debe ser un entero positivo.');
+}
+
+interface VideoPlatformSelectors {
+  videoContainer: string[];
+  description: string[];
+  expandButton?: string[];
+  channel: string[];
+}
+
+const VIDEO_PLATFORM_SELECTORS: Record<VideoPlatform, VideoPlatformSelectors> = {
+  youtube: {
+    videoContainer: ['ytd-watch-flexy'],
+    description: ['ytd-text-inline-expander'],
+    expandButton: ['tp-yt-paper-button#expand', 'ytd-text-inline-expander #expand'],
+    channel: ['ytd-video-owner-renderer a[href]'],
+  },
+  tiktok: {
+    videoContainer: [
+      '[data-e2e="browse-video"]',
+      'article-video-card-container',
+      '[data-e2e="user-post-item"]',
+      'video',
+    ],
+    description: [
+      '[data-e2e="browse-video-desc"]',
+      '[data-e2e="video-desc"]',
+      '[data-e2e="user-post-item-desc"]',
+      'article-video-card-container',
+      '[data-e2e="user-post-item"]',
+    ],
+    channel: [
+      '[data-e2e="browse-username"] a[href]',
+      '[data-e2e="user-post-item"] a[href*="/@"]',
+      'a[href*="/@"]',
+    ],
+  },
+  instagram: {
+    videoContainer: ['article', 'main', 'div._aa61'],
+    description: ['article span', 'h1', 'meta[property="og:description"]'],
+    channel: ['header a[href]', 'a[href*="/p/"]'],
+  },
+  facebook: {
+    videoContainer: ['[role="main"]', 'article', 'div[data-pagelet="FeedUnit_0"]'],
+    description: ['div[dir="auto"]', 'meta[property="og:description"]'],
+    channel: ['h2 a[href]', 'strong a[href]'],
+  },
+  snapchat: {
+    videoContainer: ['main', '#main-content', '.spotlight-card'],
+    description: ['h1', 'meta[property="og:title"]', 'span.description-text'],
+    channel: ['a[href*="/profile/"]', '.username-link'],
+  },
+};
+
+
+function getYouTubeVideoId(url: string): string | null {
+  const parsedUrl = new URL(url);
+  if (parsedUrl.hostname.toLowerCase() === 'youtu.be') {
+    return parsedUrl.pathname.split('/')[1] ?? null;
+  }
+
+  const videoId = parsedUrl.searchParams.get('v');
+  if (videoId) {
+    return videoId;
+  }
+
+  return parsedUrl.pathname.split('/')[2] ?? null;
+}
+
+function getTikTokVideoId(url: string): string | null {
+  const parsedUrl = new URL(url);
+  return parsedUrl.pathname.match(/\/video\/(\d+)/)?.[1] ??
+    parsedUrl.pathname.match(/\/(?:t\/)?([\w-]+)\/?$/)?.[1] ??
+    null;
+}
+
+async function findFirstVisible(
+  page: Awaited<ReturnType<BrowserContext['newPage']>>,
+  selectors: string[],
+): Promise<ReturnType<typeof page.locator> | null> {
+  for (const selector of selectors) {
+    const locator = page.locator(selector).first();
+    if (await locator.isVisible().catch(() => false)) {
+      return locator;
+    }
+  }
+  return null;
+}
+
+async function waitForTikTokContainer(
+  page: Awaited<ReturnType<BrowserContext['newPage']>>,
+  selectors: string[],
+  timeout: number,
+): Promise<void> {
+  const selectorCascade = selectors.join(', ');
+  try {
+    await page.waitForSelector(selectorCascade, { state: 'attached', timeout });
+  } catch (error: unknown) {
+    if (!(error instanceof Error) || error.name !== 'TimeoutError') {
+      throw error;
+    }
+
+    await page.evaluate(() => window.scrollBy(0, 200));
+    await page.waitForSelector(selectorCascade, { state: 'attached', timeout });
+  }
+}
+
+function isTikTokLongVideoUrl(url: URL): boolean {
+  return (
+    (url.hostname === 'tiktok.com' || url.hostname === 'www.tiktok.com') &&
+    /^\/@[^/]+\/video\/\d+/.test(url.pathname)
+  );
+}
+
+async function detectAmazonAccessBlock(
+  page: Awaited<ReturnType<BrowserContext['newPage']>>,
+): Promise<void> {
+  const hostname = new URL(page.url()).hostname.toLowerCase();
+  const isAmazonDomain =
+    /(^|\.)amazon\.(?:com|com\.mx|com\.br|com\.au|co\.uk|co\.jp|ca|de|es|fr|it|in|nl|se|pl|sg|ae|sa)$/i.test(
+      hostname,
+    );
+  if (!isAmazonDomain) {
+    return;
+  }
+
+  const pageText = await page.locator('body').innerText();
+  if (
+    pageText.includes('To discuss automated access to Amazon data') ||
+    pageText.includes('Type the characters you see below')
+  ) {
+    await page.screenshot({ path: 'captcha-amazon.png' });
+    throw new Error('Amazon arrojó un Captcha de bloqueo');
+  }
+}
+
+function isPriceCheckDue(value: unknown, now: Date): boolean {
+  if (value === undefined || value === null) {
+    return true;
+  }
+
+  const nextCheck =
+    value instanceof Date
+      ? value
+      : value instanceof Timestamp
+        ? value.toDate()
+        : undefined;
+
+  return !nextCheck || nextCheck.getTime() <= now.getTime();
+}
+
+function getECommerceStore(url: string): PriceWatchdogResult['store'] {
+  try {
+    const hostname = new URL(url).hostname.toLowerCase();
+    if (/(^|\.)mercadolibre\.com(?:\.[a-z]{2})?$/.test(hostname)) {
+      return 'mercado_libre';
+    }
+    if (/(^|\.)walmart\.com(?:\.[a-z]{2})?$/.test(hostname)) {
+      return 'walmart';
+    }
+    if (/(^|\.)liverpool\.com\.mx$/.test(hostname)) {
+      return 'liverpool';
+    }
+  } catch {
+    return 'unknown';
+  }
+  return 'unknown';
+}
+
+async function getFirstPriceText(page: Page, selectors: string[]): Promise<string | null> {
+  for (const selector of selectors) {
+    const element = page.locator(selector).first();
+    if ((await element.count()) === 0) {
+      continue;
+    }
+
+    const content = await element.getAttribute('content');
+    const text = content ?? (await element.textContent());
+    if (text?.trim()) {
+      return text.trim();
+    }
+  }
+  return null;
+}
+
+function parsePrice(text: string | null): number | null {
+  if (!text) {
+    return null;
+  }
+
+  const parsedPrice = Number.parseFloat(text.replace(/MXN/gi, '').replace(/[$,\s]/g, ''));
+  return Number.isFinite(parsedPrice) ? parsedPrice : null;
+}
+
+export async function extractECommercePrice(
+  url: string,
+  page: Page,
+): Promise<PriceWatchdogResult> {
+  const store = getECommerceStore(url);
+  const result: PriceWatchdogResult = {
+    store,
+    detectedPrice: null,
+    currency: 'MXN',
+    isAvailable: false,
+  };
+  if (store === 'unknown') {
+    return result;
+  }
+
+  try {
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20_000 });
+
+    if (store === 'mercado_libre') {
+      const pageText = await page.locator('body').innerText();
+      if (/stock indisponible/i.test(pageText)) {
+        return result;
+      }
+      result.detectedPrice = parsePrice(
+        await getFirstPriceText(page, [
+          '.ui-pdp-price__second-line .andes-money-amount__fraction',
+          '.ui-pdp-price .andes-money-amount__fraction',
+        ]),
+      );
+    } else if (store === 'walmart') {
+      result.detectedPrice = parsePrice(
+        await getFirstPriceText(page, [
+          '[data-testid="price-wrap"] .w_iUH7',
+          '[itemprop="price"]',
+        ]),
+      );
+    } else {
+      result.detectedPrice = parsePrice(
+        await getFirstPriceText(page, [
+          'p.a-product__paragraphQtyPrice',
+          '#a-product__paragraphQtyPrice',
+        ]),
+      );
+    }
+
+    result.isAvailable = result.detectedPrice !== null;
+  } catch (error: unknown) {
+    console.error(`No se pudo extraer el precio de ${store} (${url}):`, error);
+    result.detectedPrice = null;
+    result.isAvailable = false;
+  }
+
+  return result;
+}
+
+async function claimAuditRequest(
+  solicitud: QueryDocumentSnapshot,
+): Promise<DocumentData | null> {
+  return db.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(solicitud.ref);
+    if (!snapshot.exists) {
+      return null;
+    }
+
+    const data = snapshot.data();
+    if (!data) {
+      return null;
+    }
+
+    const isMonitor = solicitud.ref.parent.id === 'monitores';
+    const eligibleStatuses = isMonitor ? ['PENDIENTE'] : ['PENDING', 'pendiente'];
+    if (
+      !eligibleStatuses.includes(String(data['status'])) ||
+      (isMonitor && data['tipo'] !== 'linkAuditor')
+    ) {
+      return null;
+    }
+
+    transaction.update(solicitud.ref, {
+      status: 'PROCESANDO',
+      fechaActualizacion: Timestamp.now(),
+    });
+    return data;
+  });
+}
 
 async function main(context: BrowserContext): Promise<void> {
-  console.log('Buscando solicitudes de auditoría pendientes en Firestore...');
-  const solicitudesSnapshot = await db
-    .collection('solicitudes_auditoria')
-    .where('status', '==', 'pendiente')
+  console.log('Buscando hasta 10 monitores PENDIENTE de auditoría en Firestore...');
+  const monitoresSnapshot = await db
+    .collection('monitores')
+    .where('status', '==', 'PENDIENTE')
+    .where('tipo', '==', 'linkAuditor')
+    .limit(10)
     .get();
-  const solicitudPendiente = solicitudesSnapshot.docs[0];
+  let solicitudes = monitoresSnapshot.docs;
 
-  if (!solicitudPendiente) {
+  if (solicitudes.length < 10) {
+    const solicitudesSnapshot = await db
+      .collection('solicitudes_auditoria')
+      .where('status', '==', 'PENDING')
+      .limit(10 - solicitudes.length)
+      .get();
+    solicitudes = [...solicitudes, ...solicitudesSnapshot.docs];
+  }
+
+  if (solicitudes.length < 10) {
+    const solicitudesAntiguas = await db
+      .collection('solicitudes_auditoria')
+      .where('status', '==', 'pendiente')
+      .limit(10 - solicitudes.length)
+      .get();
+    solicitudes = [...solicitudes, ...solicitudesAntiguas.docs];
+  }
+
+  if (solicitudes.length === 0) {
     console.log('No hay solicitudes pendientes para procesar.');
     return;
   }
 
-  const urlVideo = solicitudPendiente.data()['urlVideo'];
-  if (typeof urlVideo !== 'string' || !urlVideo.trim()) {
-    throw new Error(
-      `La solicitud pendiente ${solicitudPendiente.id} no contiene una URL de video válida.`,
-    );
-  }
+  for (const solicitud of solicitudes) {
+    let solicitudData: DocumentData | null;
+    try {
+      solicitudData = await claimAuditRequest(solicitud);
+    } catch (error: unknown) {
+      console.error(`No se pudo reclamar la solicitud ${solicitud.id}:`, error);
+      continue;
+    }
+    if (!solicitudData) {
+      console.log(`La solicitud ${solicitud.id} ya fue reclamada o dejó de estar pendiente.`);
+      continue;
+    }
 
-  console.log(`Procesando la solicitud ${solicitudPendiente.id}: ${urlVideo}`);
-  const page = await context.newPage();
+    let platform: VideoPlatform | null = null;
+    let page: Awaited<ReturnType<BrowserContext['newPage']>> | undefined;
 
-  try {
-    await page.goto(urlVideo);
-    await page.waitForTimeout(3000);
+    try {
+      const urlVideoOriginal = solicitudData['url'] ?? solicitudData['urlVideo'];
+      const urlVideo =
+        typeof urlVideoOriginal === 'string' ? urlVideoOriginal.trim() : '';
+      platform = getVideoPlatform(urlVideo);
+      if (!platform) {
+        throw new Error('URL de video no válida');
+      }
 
-    await page
-      .locator('tp-yt-paper-button#expand, ytd-text-inline-expander #expand')
-      .first()
-      .click();
+      const selectors = VIDEO_PLATFORM_SELECTORS[platform];
+      console.log(`Procesando solicitud ${solicitud.id} (${platform}): ${urlVideo}`);
+      page = await context.newPage();
+      page.setDefaultTimeout(10_000);
+      page.setDefaultNavigationTimeout(20_000);
+      await page.goto(urlVideo, { waitUntil: 'domcontentloaded', timeout: 20_000 });
 
-    const description = page.locator('ytd-text-inline-expander').first();
-    const descriptionText = await description.innerText();
-    const links = await description
+      if (platform === 'tiktok') {
+        await page.screenshot({ path: path.resolve(process.cwd(), 'debug-tiktok-view.png') });
+        console.log('[Playwright] Título de la página de TikTok:', await page.title());
+
+        const loginModalCloseButton = page.locator('#login-modal-close-button').first();
+        if (await loginModalCloseButton.isVisible()) {
+          throw new Error(
+            'TikTok requiere inicio de sesión; la auditoría se detuvo sin omitir la pantalla de acceso.',
+          );
+        }
+
+        const requestedUrl = new URL(urlVideo);
+        const isTikTokShortLink =
+          requestedUrl.hostname === 'vm.tiktok.com' ||
+          requestedUrl.hostname === 'vt.tiktok.com' ||
+          requestedUrl.pathname.startsWith('/t/');
+        if (isTikTokShortLink) {
+          await page.waitForURL((url) => isTikTokLongVideoUrl(url), { timeout: 8_000 });
+        }
+        await waitForTikTokContainer(
+          page,
+          ['[data-e2e="browse-video"]', 'video', ...selectors.videoContainer],
+          10_000,
+        );
+        await page.waitForSelector(selectors.description.join(', '), {
+          state: 'attached',
+          timeout: 8_000,
+        });
+      }
+          // 1. Declaración única y limpia de la descripción en el ámbito correcto
+    let descriptionText = '';
+
+    // --- EXTRACTOR REAL MULTIPLATAFORMA ---
+    if (platform === 'instagram' || platform === 'facebook' || platform === 'snapchat') {
+      console.log(`[Playwright] Ejecutando extractor para la plataforma: ${platform}`);
+
+      await esperarTiempoHumanoAleatorio();
+
+      descriptionText = await page.evaluate((sel) => {
+        const metaDesc = document.querySelector('meta[property="og:description"]') ||
+                         document.querySelector('meta[name="description"]');
+        if (metaDesc) {
+          const content = metaDesc.getAttribute('content');
+          if (content && content.trim().length > 0) return content.trim();
+        }
+
+        for (const selector of sel.description) {
+          const element = document.querySelector(selector);
+          if (element && element.textContent) {
+            return element.textContent.trim();
+          }
+        }
+        return '';
+      }, selectors);
+    }
+
+    const videoContainer = await findFirstVisible(page, selectors.videoContainer);
+    if (!videoContainer && (platform === 'youtube' || platform === 'tiktok')) {
+      throw new Error(`No se encontró el contenedor del video de ${platform}.`);
+    }
+
+    if (selectors.expandButton) {
+      const expandButton = await findFirstVisible(page, selectors.expandButton);
+      if (expandButton) {
+        await expandButton.click();
+      }
+    }
+
+    // Si es YouTube o TikTok y no tenemos texto, lo extraemos del DOM
+    if (!descriptionText) {
+      const descriptionLocator = await findFirstVisible(
+        page,
+        selectors.description
+      ) ?? (platform === 'tiktok' ? videoContainer : null);
+
+      if (!descriptionLocator && (platform === 'youtube' || platform === 'tiktok')) {
+        throw new Error(`No se encontró la descripción del video de ${platform}.`);
+      }
+
+      if (descriptionLocator) {
+        descriptionText = await descriptionLocator.innerText();
+      }
+    }
+
+    const linkContainer = videoContainer ?? page.locator('body');
+    const rawAnchors = await linkContainer
       .locator('a[href]')
-      .evaluateAll((anchors) =>
-        anchors
-          .map((anchor) => anchor.getAttribute('href'))
-          .filter((href): href is string => href !== null && /^https?:\/\//i.test(href)),
-      );
-
-    const videoId = new URL(urlVideo).searchParams.get('v');
-    if (!videoId) {
-      throw new Error('No se pudo obtener el ID del video desde la URL.');
-    }
-
-    const channelHref = await page
-      .locator('ytd-video-owner-renderer a[href]')
-      .first()
-      .getAttribute('href');
-    if (!channelHref) {
-      throw new Error('No se pudo obtener el enlace del canal del video.');
-    }
-
-    const channelUrl = new URL(channelHref, page.url()).href;
-    const auditedLinks = await Promise.all(links.map((link) => auditLink(link)));
-    const brokenLinks = auditedLinks.filter((link) => link.status === 'roto').length;
-    const legalRisk = hasLegalDisclosureRisk(descriptionText, links);
-    const warnings = [];
-    if (brokenLinks > 0) {
-      warnings.push(
-        `Se detectaron ${brokenLinks} enlace${brokenLinks === 1 ? '' : 's'} roto${brokenLinks === 1 ? '' : 's'}.`,
-      );
-    }
-    if (legalRisk) {
-      warnings.push(
-        'Riesgo de multa: se detectaron enlaces externos a marcas comerciales sin una etiqueta de divulgación publicitaria obligatoria.',
-      );
-    }
-    const scanRecord = {
-      videoId,
-      channelUrl,
-      links: auditedLinks,
-      brokenLinks,
-      timestamp: Timestamp.now(),
-      hasErrors: brokenLinks > 0 || legalRisk,
-      legalRisk,
-      warningMessage: warnings.length > 0 ? warnings.join(' ') : null,
-    };
-    console.log('Enlaces encontrados en la descripción:');
-    for (const link of auditedLinks) {
-      console.log(`${link.url} — ${link.status}`);
-    }
-    const reportReference = await db.collection('scans_history').add(scanRecord);
-    console.log(`Reporte guardado en Firestore. ID del documento: ${reportReference.id}`);
-    await solicitudPendiente.ref.update({
-      status: 'completado',
-      reportId: reportReference.id,
-    });
-    console.log(
-      `Solicitud ${solicitudPendiente.id} marcada como completada con el reporte ${reportReference.id}.`,
+      .evaluateAll((anchors) => anchors.map((anchor) => (anchor as HTMLAnchorElement).href));
+    const links = rawAnchors.filter(
+      (href): href is string => href.startsWith('http://') || href.startsWith('https://'),
     );
-  } finally {
-    await page.close();
+
+    const eCommercePriceChecks = await Promise.all(
+      [...new Set(links)]
+        .filter((link: string) => getECommerceStore(link) !== 'unknown')
+        .map(async (link: string) => {
+          const pricePage = await context.newPage();
+          try {
+            const priceResult = await extractECommercePrice(link, pricePage);
+            let expectedPrice: number | null = null;
+            try {
+              const matchingMonitors = await db
+                .collection('solicitudes_precios')
+                .where('urlVideo', '==', link)
+                .limit(1)
+                .get();
+              const value = matchingMonitors.docs[0]?.data()['precioEsperado'];
+              if (typeof value === 'number' && Number.isFinite(value)) {
+                expectedPrice = value;
+              }
+            } catch (error: unknown) {
+              console.error(`No se pudo consultar el precio esperado para ${link}:`, error);
+            }
+
+            const triggerPriceAlert =
+              expectedPrice !== null &&
+              priceResult.detectedPrice !== null &&
+              priceResult.detectedPrice !== expectedPrice;
+            if (triggerPriceAlert) {
+              const userId = solicitudData['userId'];
+              if (typeof userId === 'string') {
+                await NotificationService.sendAlert(
+                  userId,
+                  'Alerta de cambio de precio',
+                  `${priceResult.store}: el precio detectado para ${link} cambió de ${expectedPrice} a ${priceResult.detectedPrice} ${priceResult.currency}.`,
+                );
+              } else {
+                console.warn(
+                  `No se envió la alerta de precio para ${link}: la solicitud no tiene userId válido.`,
+                );
+              }
+            }
+
+            return {
+              url: link,
+              ...priceResult,
+              expectedPrice,
+              triggerPriceAlert,
+            };
+          } finally {
+            try {
+              await pricePage.close();
+            } catch (error: unknown) {
+              console.error(`No se pudo cerrar la pestaña de precio para ${link}:`, error);
+            }
+          }
+        }),
+    );
+
+    let videoId = '';
+    if (platform === 'youtube') {
+      videoId = getYouTubeVideoId(urlVideo) || '';
+    } else if (platform === 'tiktok') {
+      videoId = getTikTokVideoId(page.url()) || getTikTokVideoId(urlVideo) || '';
+    } else {
+      const pathParts = new URL(urlVideo).pathname.split('/').filter(Boolean);
+      videoId = pathParts[pathParts.length - 1] || 'post_auditado';
+    }
+
+
+      const channel = await findFirstVisible(page, selectors.channel);
+      const channelHref = channel ? await channel.getAttribute('href') : null;
+      const channelUrl = channelHref
+        ? new URL(channelHref, page.url()).href
+        : new URL(urlVideo).origin;
+      const auditedLinks = await Promise.all(links.map((link) => auditLink(link)));
+      const brokenLinks = auditedLinks.filter((link) => link.status === 'roto').length;
+      const legalRisk = hasLegalDisclosureRisk(descriptionText, links);
+      const warnings = [];
+      if (brokenLinks > 0) {
+        warnings.push(
+          `Se detectaron ${brokenLinks} enlace${brokenLinks === 1 ? '' : 's'} roto${brokenLinks === 1 ? '' : 's'}.`,
+        );
+      }
+      if (legalRisk) {
+        warnings.push(
+          'Riesgo de multa: se detectaron enlaces externos a marcas comerciales sin una etiqueta de divulgación publicitaria obligatoria.',
+        );
+      }
+      const triggerPriceAlert = eCommercePriceChecks.some((check) => check.triggerPriceAlert);
+      if (triggerPriceAlert) {
+        warnings.push('El precio detectado difiere del precio esperado en Price Watchdog.');
+      }
+      const scanRecord = {
+        userId: typeof solicitudData['userId'] === 'string' ? solicitudData['userId'] : null,
+        videoId,
+        plataforma: platform,
+        tipo: 'linkAuditor',
+        channelUrl,
+        links: auditedLinks,
+        brokenLinks,
+        timestamp: Timestamp.now(),
+        hasErrors: brokenLinks > 0 || legalRisk,
+        legalRisk,
+        eCommercePriceChecks,
+        triggerPriceAlert,
+        warningMessage: warnings.length > 0 ? warnings.join(' ') : null,
+      };
+      console.log('Enlaces encontrados en la descripción:');
+      for (const link of auditedLinks) {
+        console.log(`${link.url} — ${link.status}`);
+      }
+      const reportReference = await db.collection('scans_history').add(scanRecord);
+      console.log(`Reporte guardado en Firestore. ID del documento: ${reportReference.id}`);
+      await solicitud.ref.update({
+        status: 'PROCESADO',
+        resultadoLegal: legalRisk ? 'RIESGO' : 'SEGURO',
+        enlacesTotales: auditedLinks.length,
+        enlacesRotos: brokenLinks,
+        warningMessage: scanRecord.warningMessage,
+        mensajeError: null,
+        errorMessage: null,
+        reportId: reportReference.id,
+        fechaActualizacion: Timestamp.now(),
+      });
+      console.log(
+        `Solicitud ${solicitud.id} marcada como PROCESADO con el reporte ${reportReference.id}.`,
+      );
+    } catch (error: unknown) {
+      const errorMessage =
+        error instanceof Error ? error.message : 'Error desconocido al auditar el video.';
+      console.error(`Falló la auditoría de la solicitud ${solicitud.id}:`, error);
+      if (page && platform === 'tiktok') {
+        try {
+          await page.screenshot({
+            path: path.resolve(process.cwd(), 'error-tiktok.png'),
+          });
+        } catch (screenshotError: unknown) {
+          console.error('No se pudo guardar la captura de error de TikTok:', screenshotError);
+        }
+      }
+      try {
+        await solicitud.ref.update({
+          status: 'ERROR',
+          mensajeError: errorMessage,
+          errorMessage,
+          fechaActualizacion: Timestamp.now(),
+        });
+      } catch (updateError: unknown) {
+        console.error(`No se pudo guardar el error de la solicitud ${solicitud.id}:`, updateError);
+      }
+    } finally {
+      if (page) {
+        try {
+          await page.close();
+        } catch (error: unknown) {
+          console.error(`No se pudo cerrar la página de la solicitud ${solicitud.id}:`, error);
+        }
+      }
+    }
   }
 }
 // Función de Seguridad Avanzada: Emula pausas humanas totalmente aleatorias entre 5 y 15 segundos
@@ -121,23 +651,27 @@ const esperarTiempoHumanoAleatorio = () => {
 
 
 async function procesarPrecios(contexto: BrowserContext): Promise<void> {
-  console.log('Buscando solicitudes de monitoreo de precios pendientes...');
+  console.log('Buscando solicitudes activas de monitoreo cuyo próximo chequeo ya venció...');
 
   await esperarTiempoHumanoAleatorio();
 
   const solicitudesSnapshot = await db
     .collection('solicitudes_precios')
-    .where('status', '==', 'pendiente')
+    .where('status', 'in', ['pendiente', 'activo'])
     .get();
+  const ahora = new Date();
+  const solicitudesVencidas = solicitudesSnapshot.docs.filter((solicitud) =>
+    isPriceCheckDue(solicitud.data()['proximoChequeo'], ahora),
+  );
 
-  if (solicitudesSnapshot.empty) {
-    console.log('No hay solicitudes de precios pendientes para procesar.');
+  if (solicitudesVencidas.length === 0) {
+    console.log('No hay solicitudes activas cuyo próximo chequeo haya vencido.');
     return;
   }
 
-  console.log(`Se procesarán ${solicitudesSnapshot.size} solicitudes de precios.`);
+  console.log(`Se verificarán ${solicitudesVencidas.length} solicitudes de precios vencidas.`);
 
-  for (const solicitud of solicitudesSnapshot.docs) {
+  for (const solicitud of solicitudesVencidas) {
     const datosPrecio = solicitud.data();
     const urlProducto = datosPrecio['urlVideo'];
     const precioEsperado = datosPrecio['precioEsperado'];
@@ -164,22 +698,43 @@ async function procesarPrecios(contexto: BrowserContext): Promise<void> {
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
         'Accept-Language': 'es-MX,es;q=0.9',
       });
-      await pagina.goto(urlProducto, { waitUntil: 'networkidle', timeout: 60_000 });
+      await pagina.goto(urlProducto, { waitUntil: 'domcontentloaded', timeout: 20_000 });
+      await pagina.screenshot({
+        path: path.resolve(process.cwd(), 'debug-amazon-view.png'),
+      });
+      console.log('[Playwright] Título de la página de Amazon:', await pagina.title());
+      await detectAmazonAccessBlock(pagina);
 
-      const selectorPrecio =
-        typeof datosPrecio['cssSelector'] === 'string'
-          ? datosPrecio['cssSelector']
-          : '.a-price-whole';
-      console.log(`[Playwright] Buscando precio con selector: ${selectorPrecio}`);
-      await pagina.waitForSelector(selectorPrecio, { timeout: 15_000 });
+      const selectoresPrecio = [
+        '#corePrice_feature_div .a-price .a-offscreen',
+        '.apexPriceToPay .a-offscreen',
+        '#price_inside_buybox',
+        '.a-price-whole',
+      ];
+      let textoPrecioRaw: string | null = null;
 
-      const textoPrecioRaw = await pagina.$eval(selectorPrecio, (element) => element.textContent);
-      if (!textoPrecioRaw?.trim()) {
-        throw new Error('El selector de precio no devolvió texto.');
+      for (const selectorPrecio of selectoresPrecio) {
+        console.log(`[Playwright] Buscando precio con selector: ${selectorPrecio}`);
+        const elementoPrecio = pagina.locator(selectorPrecio).first();
+        if (!(await elementoPrecio.isVisible())) {
+          continue;
+        }
+
+        const texto = await elementoPrecio.textContent();
+        if (texto?.trim()) {
+          textoPrecioRaw = texto;
+          break;
+        }
       }
 
-      const textoLimpio = textoPrecioRaw.replace(/[^\d.,]/g, '').trim();
-      const precioExtraido = Number.parseFloat(textoLimpio.replace(',', ''));
+      if (!textoPrecioRaw) {
+        throw new Error(
+          `No se encontró un precio visible con los selectores: ${selectoresPrecio.join(', ')}`,
+        );
+      }
+
+      const textoLimpio = textoPrecioRaw.replace(/MXN|[$,\s]/gi, '').replace(/[^\d.]/g, '');
+      const precioExtraido = Number(textoLimpio);
       if (!Number.isFinite(precioExtraido)) {
         throw new Error(`El texto del precio no es válido: ${textoPrecioRaw}`);
       }
@@ -195,6 +750,18 @@ async function procesarPrecios(contexto: BrowserContext): Promise<void> {
       mensajeSemaforo =
         error instanceof Error ? error.message : 'Error desconocido al consultar el precio.';
       console.error(`[Playwright] No se pudo procesar ${solicitud.id}:`, error);
+      if (pagina) {
+        try {
+          await pagina.screenshot({
+            path: path.resolve(process.cwd(), 'error-amazon.png'),
+          });
+        } catch (screenshotError: unknown) {
+          console.error(
+            `[Playwright] No se pudo guardar la captura de error de ${solicitud.id}:`,
+            screenshotError,
+          );
+        }
+      }
     } finally {
       if (pagina) {
         try {
@@ -206,16 +773,36 @@ async function procesarPrecios(contexto: BrowserContext): Promise<void> {
     }
 
     try {
+      const ultimaVerificacion = new Date();
+      const proximoChequeo = new Date(
+        ultimaVerificacion.getTime() + PRICE_WATCHDOG_INTERVAL_MINUTES * 60_000,
+      );
       await solicitud.ref.update({
-        status: 'procesado',
+        status: 'activo',
         precioReal,
         resultadoSemaforo,
         mensajeSemaforo,
-        fechaActualizacion: new Date(),
+        ultimaVerificacion,
+        proximoChequeo,
       });
       console.log(
-        `[Firebase] Solicitud ${solicitud.id} actualizada con resultado ${resultadoSemaforo}.`,
+        `[Firebase] Solicitud ${solicitud.id} actualizada con resultado ${resultadoSemaforo}. ` +
+          `Próximo chequeo: ${proximoChequeo.toISOString()}.`,
       );
+      if (resultadoSemaforo === 'changed') {
+        const userId = datosPrecio['userId'];
+        if (typeof userId === 'string') {
+          await NotificationService.sendAlert(
+            userId,
+            'Alerta de cambio de precio',
+            `El precio de ${urlProducto} (${plataforma}) cambió de ${precioEsperado} a ${precioReal} MXN.`,
+          );
+        } else {
+          console.warn(
+            `No se envió la alerta para la solicitud ${solicitud.id}: no tiene userId válido.`,
+          );
+        }
+      }
     } catch (error: unknown) {
       console.error(`[Firebase] No se pudo actualizar la solicitud ${solicitud.id}:`, error);
     }
@@ -223,8 +810,20 @@ async function procesarPrecios(contexto: BrowserContext): Promise<void> {
 }
 
 async function ejecutar(): Promise<void> {
-  const browser = await chromium.launch({ channel: 'chrome', headless: false });
-  const context = await browser.newContext();
+  const browser = await chromium.launch({
+    channel: 'chrome',
+    headless: false,
+    args: [
+        '--disable-blink-features=AutomationControlled',
+        '--no-sandbox',
+        '--disable-setuid-sandbox'
+    ]
+});
+const context = await browser.newContext({
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+    viewport: { width: 1280, height: 720 }
+});
+
 
   try {
     while (true) {

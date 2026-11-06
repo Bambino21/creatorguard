@@ -1,0 +1,88 @@
+name: CI/CD
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+    branches:
+      - main
+      - master
+  pull_request_review:
+    types:
+      - submitted
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  CI_Validation:
+    if: >-
+      github.event_name != 'pull_request_review' ||
+      (github.event.review.state == 'approved' &&
+      contains(fromJSON('["main", "master"]'), github.event.pull_request.base.ref))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            creator-guard-core/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Install backend dependencies
+        working-directory: creator-guard-core
+        run: npm ci
+
+      - name: Run backend unit tests
+        working-directory: creator-guard-core
+        run: npm exec vitest -- run --config vitest.config.ts
+
+      - name: Build Angular production bundle
+        run: npm run build -- --configuration production
+
+      - name: Upload production bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: firebase-hosting-content
+          path: dist/mi-primera-app/browser
+          if-no-files-found: error
+          retention-days: 1
+
+  CD_Deploy:
+    if: github.event_name == 'push' && contains(fromJSON('["main", "master"]'), github.ref_name)
+    needs: CI_Validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download production bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: firebase-hosting-content
+          path: dist/mi-primera-app/browser
+
+      - name: Deploy to Firebase Hosting
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CREATORGUARD_2F508 }}
+          projectId: creatorguard-2f508
+          channelId: live

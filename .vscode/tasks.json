@@ -3,6 +3,16 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "Arrancar Bot CreatorGuard",
+      "type": "shell",
+      "command": "node arrancar.js",
+      "options": {
+        "cwd": "${workspaceFolder}\\creator-guard-core"
+      },
+      "isBackground": false,
+      "problemMatcher": []
+    },
+    {
       "type": "npm",
       "script": "start",
       "isBackground": true,

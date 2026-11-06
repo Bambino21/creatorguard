@@ -2,6 +2,9 @@
 # Playwright
 node_modules/
 .env
+/serviceAccountKey.json
+/creatorguard-2f508-firebase-adminsdk-fbsvc-51bdaa5fa7.json
+/dist/
 /test-results/
 /playwright-report/
 /blob-report/

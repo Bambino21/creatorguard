@@ -4,7 +4,14 @@
     min-height: 100vh;
     background: #f5f7fb;
     color: #17233d;
-    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-family:
+      Inter,
+      ui-sans-serif,
+      system-ui,
+      -apple-system,
+      BlinkMacSystemFont,
+      'Segoe UI',
+      sans-serif;
   }
 
   * {
@@ -253,7 +260,10 @@
     font: inherit;
     font-size: 13px;
     font-weight: 700;
-    transition: background 150ms ease, transform 150ms ease, box-shadow 150ms ease;
+    transition:
+      background 150ms ease,
+      transform 150ms ease,
+      box-shadow 150ms ease;
   }
 
   .audit-actions {
@@ -371,13 +381,24 @@
   }
 </style>
 
-<main class="dashboard">
+<main class="dashboard" *ngIf="usuarioActual; else autenticacion">
   <header class="topbar">
     <div class="brand" aria-label="CreatorGuard Suite">
       <span class="brand-mark" aria-hidden="true">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-          <path d="M12 3.5 19 6v5.3c0 4.3-2.8 7.6-7 9.2-4.2-1.6-7-4.9-7-9.2V6l7-2.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
-          <path d="m9 12 2 2 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          <path
+            d="M12 3.5 19 6v5.3c0 4.3-2.8 7.6-7 9.2-4.2-1.6-7-4.9-7-9.2V6l7-2.5Z"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linejoin="round"
+          />
+          <path
+            d="m9 12 2 2 4-4"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
         </svg>
       </span>
       <div>
@@ -386,15 +407,28 @@
       </div>
     </div>
     <div class="account">
-      <span class="account-label">Panel de creador</span>
-      <span class="avatar" aria-label="Perfil de creador">CG</span>
+      <span class="account-label">{{ usuarioActual.displayName || usuarioActual.email }}</span>
+      <img
+        *ngIf="usuarioActual.photoURL; else avatarFallback"
+        class="avatar account-photo"
+        [src]="usuarioActual.photoURL"
+        [alt]="'Foto de perfil de ' + (usuarioActual.displayName || 'creador')"
+      />
+      <ng-template #avatarFallback>
+        <span class="avatar" aria-label="Perfil de creador">
+          {{ (usuarioActual.displayName || usuarioActual.email || 'CG').slice(0, 2) }}
+        </span>
+      </ng-template>
+      <button class="logout-button" type="button" (click)="logout()">Cerrar sesión</button>
     </div>
   </header>
 
   <section class="welcome" aria-labelledby="welcome-title">
     <p class="eyebrow">Resumen de canales</p>
     <h2 id="welcome-title">Todo en orden, creador.</h2>
-    <p class="welcome-copy">Revisa el estado legal de tus contenidos y mantén tus colaboraciones al día.</p>
+    <p class="welcome-copy">
+      Revisa el estado legal de tus contenidos y mantén tus colaboraciones al día.
+    </p>
   </section>
 
   <section class="risk-panel" aria-labelledby="risk-title">
@@ -409,16 +443,24 @@
     <div class="risk-grid">
       <article
         class="risk-card"
-        style="background: #effaf4; border: 1px solid #d4f0df; color: #18794e;"
+        style="background: #effaf4; border: 1px solid #d4f0df; color: #18794e"
         aria-labelledby="risk-safe-title"
       >
         <div class="risk-card-top">
-          <span class="risk-icon" style="background: #d9f4e4; color: #18804f;" aria-hidden="true">
+          <span class="risk-icon" style="background: #d9f4e4; color: #18804f" aria-hidden="true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-              <path d="m5 12 4.2 4.2L19 6.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              <path
+                d="m5 12 4.2 4.2L19 6.5"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
             </svg>
           </span>
-          <span class="risk-count" [attr.aria-label]="enlacesCorrectos + ' enlaces'">{{ enlacesCorrectos }}</span>
+          <span class="risk-count" [attr.aria-label]="enlacesCorrectos + ' enlaces'">{{
+            enlacesCorrectos
+          }}</span>
         </div>
         <h4 id="risk-safe-title">Enlaces correctos</h4>
         <p>Enlaces revisados y en cumplimiento.</p>
@@ -427,17 +469,24 @@
 
       <article
         class="risk-card"
-        style="background: #fff9e9; border: 1px solid #f5e6b8; color: #9a6700;"
+        style="background: #fff9e9; border: 1px solid #f5e6b8; color: #9a6700"
         aria-labelledby="risk-warning-title"
       >
         <div class="risk-card-top">
-          <span class="risk-icon" style="background: #fff0c2; color: #a66b00;" aria-hidden="true">
+          <span class="risk-icon" style="background: #fff0c2; color: #a66b00" aria-hidden="true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
               <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8" />
-              <path d="M12 7.5v5l3 1.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+              <path
+                d="M12 7.5v5l3 1.8"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              />
             </svg>
           </span>
-          <span class="risk-count" [attr.aria-label]="patrociniosVencer + ' patrocinios'">{{ patrociniosVencer }}</span>
+          <span class="risk-count" [attr.aria-label]="patrociniosVencen + ' patrocinios'">{{
+            patrociniosVencen
+          }}</span>
         </div>
         <h4 id="risk-warning-title">Patrocinios por vencer</h4>
         <p>Revisa las fechas de tus acuerdos próximos.</p>
@@ -446,30 +495,119 @@
 
       <article
         class="risk-card"
-        style="background: #fff1f1; border: 1px solid #f4d5d5; color: #b4232c;"
+        style="background: #fff1f1; border: 1px solid #f4d5d5; color: #b4232c"
         aria-labelledby="risk-danger-title"
       >
         <div class="risk-card-top">
-          <span class="risk-icon" style="background: #ffe0e0; color: #bc2932;" aria-hidden="true">
+          <span class="risk-icon" style="background: #ffe0e0; color: #bc2932" aria-hidden="true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-              <path d="M12 3.5 21 19H3l9-15.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
-              <path d="M12 9v4.5m0 2.8v.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+              <path
+                d="M12 3.5 21 19H3l9-15.5Z"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linejoin="round"
+              />
+              <path
+                d="M12 9v4.5m0 2.8v.2"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              />
             </svg>
           </span>
-          <span class="risk-count" [attr.aria-label]="riesgoMulta + ' videos'">{{ riesgoMulta }}</span>
+          <span class="risk-count" [attr.aria-label]="riesgoMulta + ' videos'">{{
+            riesgoMulta
+          }}</span>
         </div>
         <h4 id="risk-danger-title">Riesgo de multa</h4>
         <p>Videos sin etiquetas de patrocinio obligatorias.</p>
         <div class="card-footer"><span>Acción urgente</span><span>Corregir&nbsp; →</span></div>
       </article>
     </div>
+
+    <div *ngIf="isSubscribed" class="dashboard-metrics" aria-label="Desglose de auditorías">
+      <article class="dashboard-metric">
+        <span aria-hidden="true">🔗</span>
+        <div>
+          <strong>{{ brokenLinksCount }}</strong>
+          <span>Enlaces rotos</span>
+        </div>
+      </article>
+      <article class="dashboard-metric">
+        <span aria-hidden="true">⚖️</span>
+        <div>
+          <strong>{{ legalInfractionsCount }}</strong>
+          <span>Infracciones legales</span>
+        </div>
+      </article>
+      <article class="dashboard-metric">
+        <span aria-hidden="true">💲</span>
+        <div>
+          <strong>{{ priceAlertsCount }}</strong>
+          <span>Alertas de precio</span>
+        </div>
+      </article>
+    </div>
+    <section
+      *ngIf="!isSubscribed"
+      class="premium-locked-preview premium-metrics-preview"
+      aria-label="Desglose detallado disponible con Premium"
+    >
+      <div class="premium-locked-preview__content" aria-hidden="true"></div>
+      <div class="premium-locked-preview__overlay">
+        <span class="premium-lock-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <rect
+              x="5"
+              y="10"
+              width="14"
+              height="11"
+              rx="2"
+              stroke="currentColor"
+              stroke-width="1.8"
+            />
+            <path
+              d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+            />
+          </svg>
+        </span>
+        <span>Desbloquea el desglose detallado de auditorías con Premium</span>
+      </div>
+    </section>
+  </section>
+
+  <section *ngIf="!isSubscribed" class="premium-upsell" aria-labelledby="premium-title">
+    <div>
+      <p class="eyebrow">CreatorGuard Premium</p>
+      <h3 id="premium-title">Desbloquea el panel avanzado</h3>
+      <p>Accede al desglose de alertas y al monitoreo avanzado de precios.</p>
+      <p *ngIf="subscriptionError" class="subscription-error" role="alert">
+        {{ subscriptionError }}
+      </p>
+    </div>
+    <button
+      class="plan-alert-button"
+      type="button"
+      [disabled]="isSubscribing"
+      (click)="initiateSubscription()"
+    >
+      {{ isSubscribing ? 'Conectando con Stripe…' : 'Suscribirse a Premium' }}
+    </button>
   </section>
 
   <section class="summary-row" aria-label="Iniciar una auditoría">
     <div class="summary-text">
       <span class="summary-icon" aria-hidden="true">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-          <path d="M4 19.5h16M6.5 16V9m5.5 7V4.5m5.5 11.5v-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+          <path
+            d="M4 19.5h16M6.5 16V9m5.5 7V4.5m5.5 11.5v-5"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+          />
         </svg>
       </span>
       <div>
@@ -480,21 +618,162 @@
     <div class="audit-actions">
       <div *ngIf="mostrarAlertaUpgrade" class="plan-alert" role="alert">
         <p>Mejora tu plan a Pro o Agencia para desbloquear más videos y seguir auditando.</p>
-        <button class="plan-alert-button" type="button">Ver Planes de Suscripción</button>
+        <button
+          class="plan-alert-button"
+          type="button"
+          [disabled]="isSubscribing"
+          (click)="initiateSubscription()"
+        >
+          {{ isSubscribing ? 'Conectando con Stripe…' : 'Ver Planes de Suscripción' }}
+        </button>
       </div>
-      <input
-        type="text"
-        aria-label="URL del video de YouTube o TikTok"
-        placeholder="Pega aquí la URL del video de YouTube o TikTok..."
-        [(ngModel)]="urlVideo"
-        style="width: 100%; min-height: 48px; padding: 0 15px; border: 1px solid #dbe3f0; border-radius: 11px; background: #fff; color: #17233d; font: inherit; font-size: 14px; outline: none;"
-      />
-      <button class="audit-button" type="button" (click)="iniciarAuditoria()">
+      <div class="audit-source-inputs">
+        <label class="visually-hidden" for="auditPlatform">Plataforma del video</label>
+        <select
+          id="auditPlatform"
+          name="auditPlatform"
+          class="audit-platform-select"
+          #plataformaRef
+          [value]="plataformaSeleccionada"
+          (change)="actualizarPlataforma(plataformaRef.value)"
+        >
+          <option value="youtube">YouTube</option>
+          <option value="tiktok">TikTok</option>
+          <option value="instagram">Instagram</option>
+          <option value="facebook">Facebook</option>
+          <option value="snapchat">Snapchat</option>
+        </select>
+        <input
+          id="auditVideoUrl"
+          name="auditVideoUrl"
+          class="audit-video-input"
+          type="text"
+          aria-label="URL del video"
+          [placeholder]="
+            plataformaRef.value === 'youtube'
+              ? 'Pega aquí la URL del canal de YouTube'
+              : plataformaRef.value === 'tiktok'
+                ? 'Pega aquí la URL del perfil de TikTok'
+                : plataformaRef.value === 'instagram'
+                  ? 'Pega aquí la URL del perfil o publicación de Instagram'
+                  : plataformaRef.value === 'facebook'
+                    ? 'Pega aquí la URL del perfil o publicación de Facebook'
+                    : 'Pega aquí la URL del perfil o historia de Snapchat'
+          "
+          [(ngModel)]="urlVideo"
+        />
+      </div>
+      <button class="audit-button" type="button" (click)="iniciarAuditoria(plataformaRef.value)">
         Iniciar Nueva Auditoría de Canales
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path d="M5 12h14m-6-6 6 6-6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          <path
+            d="M5 12h14m-6-6 6 6-6 6"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
         </svg>
       </button>
+      <article
+        *ngFor="let tarjeta of auditErrors"
+        class="audit-error-card semaphore-card"
+        [class.audit-status-error]="tarjeta.status === 'ERROR'"
+        [class.audit-status-pending]="
+          tarjeta.status === 'PENDIENTE' ||
+          tarjeta.status === 'PENDING' ||
+          tarjeta.status === 'PROCESANDO'
+        "
+        [class.audit-status-processed]="tarjeta.status === 'PROCESADO'"
+        [class.audit-status-match]="tarjeta.status === 'MATCH'"
+        [class.audit-status-changed]="tarjeta.status === 'CHANGED'"
+        [class.is-deleting]="deletingCardIds.has(tarjeta.id)"
+      >
+        <div class="semaphore-card-heading">
+          <h4>{{ tarjeta.status }}</h4>
+          <div class="audit-platform-badges" aria-label="Plataforma">
+            <span
+              *ngIf="tarjeta.plataforma?.toLowerCase() === 'youtube'"
+              class="audit-platform-badge audit-platform-badge-youtube"
+              aria-label="YouTube"
+              title="YouTube"
+              >▶ YouTube</span
+            >
+            <span
+              *ngIf="tarjeta.plataforma?.toLowerCase() === 'tiktok'"
+              class="audit-platform-badge audit-platform-badge-tiktok"
+              aria-label="TikTok"
+              title="TikTok"
+              >♪ TikTok</span
+            >
+            <span
+              *ngIf="tarjeta.plataforma?.toLowerCase() === 'instagram'"
+              class="audit-platform-badge audit-platform-badge-instagram"
+              aria-label="Instagram"
+              title="Instagram"
+              >◎ Instagram</span
+            >
+            <span
+              *ngIf="tarjeta.plataforma?.toLowerCase() === 'facebook'"
+              class="audit-platform-badge audit-platform-badge-facebook"
+              aria-label="Facebook"
+              title="Facebook"
+              >f Facebook</span
+            >
+            <span
+              *ngIf="tarjeta.plataforma?.toLowerCase() === 'snapchat'"
+              class="audit-platform-badge audit-platform-badge-snapchat"
+              aria-label="Snapchat"
+              title="Snapchat"
+              >👻 Snapchat</span
+            >
+            <span
+              *ngIf="
+                tarjeta.plataforma?.toLowerCase() !== 'youtube' &&
+                tarjeta.plataforma?.toLowerCase() !== 'tiktok' &&
+                tarjeta.plataforma?.toLowerCase() !== 'instagram' &&
+                tarjeta.plataforma?.toLowerCase() !== 'facebook' &&
+                tarjeta.plataforma?.toLowerCase() !== 'snapchat'
+              "
+              class="audit-platform-badge"
+              aria-label="Enlace de plataforma desconocida"
+              title="Plataforma desconocida"
+              >🔗 Enlace</span
+            >
+          </div>
+          <button
+            class="btn-eliminar-tarjeta semaphore-delete-button"
+            type="button"
+            [disabled]="deletingCardIds.has(tarjeta.id)"
+            (click)="eliminarTarjeta(tarjeta.id)"
+            [attr.aria-label]="'Eliminar auditoría de ' + tarjeta.urlVideo"
+            title="Eliminar auditoría"
+          >
+            ×
+          </button>
+        </div>
+        <span>{{ tarjeta.urlVideo }}</span>
+        <p>{{ tarjeta.errorMessage }}</p>
+        <p *ngIf="tarjeta.status === 'PROCESANDO'" role="status" aria-live="polite">
+          ⏳ Auditoría en proceso…
+        </p>
+        <p *ngIf="tarjeta.enlacesTotales !== undefined">
+          Enlaces totales: {{ tarjeta.enlacesTotales }}
+        </p>
+        <p *ngIf="tarjeta.enlacesRotos !== undefined">Enlaces rotos: {{ tarjeta.enlacesRotos }}</p>
+        <span
+          *ngIf="tarjeta.resultadoLegal === 'RIESGO'"
+          class="audit-platform-badge audit-result-risk"
+          role="status"
+          >⚠ Riesgo legal detectado</span
+        >
+        <span
+          *ngIf="tarjeta.resultadoLegal === 'SEGURO'"
+          class="audit-platform-badge audit-result-safe"
+          role="status"
+          >✓ Sin riesgo legal detectado</span
+        >
+      </article>
     </div>
   </section>
 
@@ -502,29 +781,72 @@
   <!-- ======================================================== -->
   <!-- HERRAMIENTA 2: PRICE WATCHDOG (MONITOR DE PRECIOS)       -->
   <!-- ======================================================== -->
-  <section class="tool-section price-watchdog-box">
+  <section
+    *ngIf="!isSubscribed"
+    class="premium-locked-preview premium-watchdog-preview"
+    aria-label="Price Watchdog y reportes PDF disponibles con Premium"
+  >
+    <div
+      class="premium-locked-preview__content premium-watchdog-preview__content"
+      aria-hidden="true"
+    ></div>
+    <div class="premium-locked-preview__overlay">
+      <span class="premium-lock-icon" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+          <rect
+            x="5"
+            y="10"
+            width="14"
+            height="11"
+            rx="2"
+            stroke="currentColor"
+            stroke-width="1.8"
+          />
+          <path
+            d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+          />
+        </svg>
+      </span>
+      <span>Premium desbloquea el Price Watchdog y la descarga de reportes PDF</span>
+    </div>
+  </section>
+  <section *ngIf="isSubscribed" class="tool-section price-watchdog-box">
     <h2>🔍 Herramienta 2: Price Watchdog</h2>
-    <p class="tool-description">Monitoreo automático de precios de afiliados a través de tu Canal Chrome.</p>
+    <p class="tool-description">
+      Monitoreo automático de precios de afiliados a través de tu Canal Chrome.
+    </p>
 
     <!-- Formulario para ingresar el producto a vigilar -->
     <div class="form-container">
       <div class="input-group">
         <label for="productUrl">Enlace del Producto Afiliado:</label>
-        <input type="text" id="productUrl" name="productUrl"
- [(ngModel)]="watchdogUrl" placeholder="Pega aquí el link de Amazon, MercadoLibre, Walmart, etc." />
+        <input
+          type="text"
+          id="productUrl"
+          name="productUrl"
+          [(ngModel)]="watchdogUrl"
+          placeholder="Pega aquí el link de Amazon, MercadoLibre, Walmart, etc."
+        />
       </div>
 
       <div class="input-row">
         <div class="input-group">
           <label for="expectedPrice">Precio que debería costar:</label>
-          <input type="number" id="expectedPrice" name="expectedPrice"
- [(ngModel)]="watchdogExpectedPrice" placeholder="Ej: 299.00" />
+          <input
+            type="number"
+            id="expectedPrice"
+            name="expectedPrice"
+            [(ngModel)]="watchdogExpectedPrice"
+            placeholder="Ej: 299.00"
+          />
         </div>
 
         <div class="input-group">
           <label for="platformSelect">Tienda / Origen:</label>
-          <select id="platformSelect" name="platformSelect"
- [(ngModel)]="watchdogPlatform">
+          <select id="platformSelect" name="platformSelect" [(ngModel)]="watchdogPlatform">
             <option value="Amazon">Amazon</option>
             <option value="MercadoLibre">Mercado Libre</option>
             <option value="Walmart">Walmart</option>
@@ -534,7 +856,9 @@
         </div>
       </div>
 
-      <button class="btn-activate" (click)="enviarPrecioAlBot()">Activar Vigilancia en Playwright</button>
+      <button class="btn-activate" (click)="enviarPrecioAlBot()">
+        Activar Vigilancia en Playwright
+      </button>
     </div>
 
     <!-- SEMÁFORO EN TIEMPO REAL PARA PRECIOS -->
@@ -543,22 +867,99 @@
       <div class="semaphore-placeholder" *ngIf="!priceWatchdogResults?.length">
         <p>Esperando que indiques un producto para activar el canal Chrome...</p>
       </div>
-      <div class="semaphore-results" *ngIf="priceWatchdogResults?.length">
+      <div class="semaphore-results">
         <article
           class="semaphore-card"
-          *ngFor="let resultado of priceWatchdogResults"
-          [class.semaphore-match]="resultado.resultadoSemaforo === 'match'"
-          [class.semaphore-changed]="resultado.resultadoSemaforo === 'changed'"
-          [class.semaphore-error]="resultado.resultadoSemaforo === 'error'"
+          *ngFor="let tarjeta of priceWatchdogResults"
+          [class.semaphore-match]="tarjeta.resultadoSemaforo === 'match'"
+          [class.semaphore-changed]="tarjeta.resultadoSemaforo === 'changed'"
+          [class.semaphore-error]="tarjeta.resultadoSemaforo === 'error'"
+          [class.is-deleting]="deletingCardIds.has(tarjeta.id)"
         >
-          <h4>{{ resultado.resultadoSemaforo }}</h4>
-          <p><strong>URL:</strong> {{ resultado.urlVideo }}</p>
-          <p><strong>Precio esperado:</strong> {{ resultado.precioEsperado }}</p>
-          <p><strong>Precio encontrado por el bot:</strong> {{ resultado.precioReal }}</p>
-          <p>{{ resultado.mensajeSemaforo }}</p>
+          <div class="semaphore-card-heading">
+            <h4>{{ tarjeta.resultadoSemaforo }}</h4>
+            <button
+              class="btn-eliminar-tarjeta semaphore-delete-button"
+              type="button"
+              [disabled]="deletingCardIds.has(tarjeta.id)"
+              (click)="eliminarTarjeta(tarjeta.id)"
+              [attr.aria-label]="'Eliminar monitoreo de ' + tarjeta.urlVideo"
+              title="Eliminar monitoreo"
+            >
+              ×
+            </button>
+          </div>
+          <p><strong>URL:</strong> {{ tarjeta.urlVideo }}</p>
+          <p><strong>Precio esperado:</strong> {{ tarjeta.precioEsperado }}</p>
+          <p><strong>Precio encontrado por el bot:</strong> {{ tarjeta.precioReal }}</p>
+          <p>{{ tarjeta.mensajeSemaforo }}</p>
+          <p
+            *ngIf="tarjeta.resultadoSemaforo === 'match'"
+            class="semaphore-recommendation semaphore-recommendation-match"
+          >
+            🟢 ¡Enlace seguro! El precio actual es ideal para tus seguidores. No requieres hacer
+            nada.
+          </p>
+          <p
+            *ngIf="tarjeta.resultadoSemaforo === 'changed'"
+            class="semaphore-recommendation semaphore-recommendation-changed"
+          >
+            ⚠️ ¡Precio actualizado en Amazon! Oportunidad para avisar a tu comunidad sobre una
+            oferta o cambio comercial.
+          </p>
+          <p
+            *ngIf="tarjeta.resultadoSemaforo === 'error'"
+            class="semaphore-recommendation semaphore-recommendation-error"
+          >
+            🚨 ¡Acción requerida! El enlace está inaccesible o roto en Amazon. Tus seguidores
+            perderán comisiones si hacen clic.
+          </p>
         </article>
       </div>
     </div>
   </section>
-
 </main>
+
+<ng-template #autenticacion>
+  <main class="auth-welcome" *ngIf="autenticacionLista; else authLoading">
+    <section class="auth-welcome-card" aria-labelledby="auth-welcome-title">
+      <span class="auth-welcome-mark" aria-hidden="true">CG</span>
+      <p class="eyebrow">Protege tus colaboraciones</p>
+      <h1 id="auth-welcome-title">CreatorGuard</h1>
+      <p class="welcome-copy">
+        Inicia sesión para revisar enlaces, monitorear precios y gestionar tus auditorías.
+      </p>
+      <button class="google-login-button" type="button" (click)="loginConGoogle()">
+        <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
+          <path
+            fill="#EA4335"
+            d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z"
+          />
+          <path
+            fill="#4285F4"
+            d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94a11.05 11.05 0 0 1-4.8 7.24l7.73 5.99c4.51-4.17 7.11-10.31 7.11-17.7Z"
+          />
+          <path
+            fill="#FBBC05"
+            d="M10.54 28.59A14.4 14.4 0 0 1 9.75 24c0-1.59.27-3.13.76-4.59l-7.98-6.19A23.9 23.9 0 0 0 0 24c0 3.87.93 7.53 2.56 10.78l7.98-6.19Z"
+          />
+          <path
+            fill="#34A853"
+            d="M24 48c6.47 0 11.9-2.13 15.87-5.76l-7.73-5.99c-2.15 1.45-4.9 2.3-8.14 2.3-6.26 0-11.57-4.22-13.46-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z"
+          />
+        </svg>
+        Continuar con Google
+      </button>
+    </section>
+  </main>
+</ng-template>
+
+<ng-template #authLoading>
+  <main class="auth-welcome" role="status" aria-live="polite">
+    <section class="auth-welcome-card">
+      <span class="auth-welcome-mark" aria-hidden="true">CG</span>
+      <h1>CreatorGuard</h1>
+      <p class="welcome-copy">Verificando tu sesión…</p>
+    </section>
+  </main>
+</ng-template>

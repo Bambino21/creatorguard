@@ -1,36 +1,33 @@
 import { NgFor, NgIf } from '@angular/common';
-import { ChangeDetectorRef, Component, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, inject, OnDestroy, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { getApps, initializeApp, type FirebaseOptions } from 'firebase/app';
+import { Auth } from '@angular/fire/auth';
+import { Firestore } from '@angular/fire/firestore';
 import {
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  type Unsubscribe as AuthUnsubscribe,
+  type User,
+} from 'firebase/auth';
+import {
+  Timestamp,
   addDoc,
   collection,
-  getDocs,
-  getFirestore,
+  deleteDoc,
+  doc,
   limit,
   onSnapshot,
   orderBy,
   query,
+  where,
   type Unsubscribe,
 } from 'firebase/firestore';
 
-const firebaseConfig: FirebaseOptions = {
-  apiKey: 'AIzaSyBo9_iLGfS9OXo22DZRuysRtvJD0lug-mo',
-  authDomain: 'creatorguard-2f508.firebaseapp.com',
-  projectId: 'creatorguard-2f508',
-  storageBucket: 'creatorguard-2f508.firebasestorage.app',
-};
+const PRICE_CARD_EXIT_TRANSITION_MS = 180;
 
-const firebaseAppName = 'creator-guard-dashboard';
-
-function getCreatorGuardApp() {
-  return (
-    getApps().find((app) => app.name === firebaseAppName) ??
-    initializeApp(firebaseConfig, firebaseAppName)
-  );
-}
-
-const db = getFirestore(getCreatorGuardApp());
+type AuditPlatform = 'tiktok' | 'youtube' | 'instagram' | 'facebook' | 'snapchat' | 'desconocido';
 
 @Component({
   selector: 'app-root',
@@ -38,26 +35,201 @@ const db = getFirestore(getCreatorGuardApp());
   styleUrl: './app.css',
   templateUrl: './app.html',
 })
-export class App {
+export class App implements OnInit, OnDestroy {
+  private readonly auth = inject(Auth);
+  private readonly db = inject(Firestore);
+
   urlVideo: string = '';
+  plataformaSeleccionada: Exclude<AuditPlatform, 'desconocido'> = 'youtube';
   usuarioPlan: string = 'gratis';
   videosMonitoreados: number = 0;
   limiteVideos: number = 10;
   mostrarAlertaUpgrade = false;
 
   private readonly changeDetector = inject(ChangeDetectorRef);
+  private unsubscribeAuthListener?: AuthUnsubscribe;
+  private unsubscribePriceListener?: Unsubscribe;
+  private unsubscribeAuditListener?: Unsubscribe;
+  private unsubscribeScansListener?: Unsubscribe;
+  private unsubscribeSubscriptionListener?: Unsubscribe;
 
+  usuarioActual: User | null = null;
+  isSubscribed = false;
+  isSubscribing = false;
+  subscriptionError = '';
+  autenticacionLista = false;
   enlacesCorrectos = 0;
-  patrociniosVencer = 0;
+  patrociniosVencen = 0;
   riesgoMulta = 0;
-    // Variables para la Herramienta 2: Price Watchdog
+  brokenLinksCount = 0;
+  legalInfractionsCount = 0;
+  priceAlertsCount = 0;
+  auditErrors: {
+    id: string;
+    collectionName: 'monitores' | 'solicitudes_auditoria';
+    urlVideo: string;
+    errorMessage: string;
+    status: string;
+    plataforma: AuditPlatform;
+    userId?: string;
+    enlacesTotales?: number;
+    enlacesRotos?: number;
+    resultadoLegal?: string;
+  }[] = [];
+
+  // Variables para la Herramienta 2: Price Watchdog
   watchdogUrl: string = '';
   watchdogExpectedPrice: any = null;
   watchdogPlatform: string = 'Amazon';
   priceWatchdogResults: any[] = [];
+  deletingCardIds = new Set<string>();
+
+  ngOnInit(): void {
+    this.unsubscribeAuthListener = onAuthStateChanged(
+      this.auth,
+      (usuario) => {
+        const previousUserId = this.usuarioActual?.uid;
+        this.usuarioActual = usuario;
+        this.autenticacionLista = true;
+        if (usuario) {
+          if (previousUserId !== usuario.uid) {
+            this.detenerListenersDeFirestore();
+          }
+          this.iniciarListenersDeFirestore();
+        } else {
+          this.detenerListenersDeFirestore();
+        }
+        this.changeDetector.markForCheck();
+      },
+      (error) => {
+        this.autenticacionLista = true;
+        console.error('No se pudo comprobar la sesión de Firebase Authentication:', error);
+        window.alert('No se pudo verificar tu sesión. Recarga la página e inténtalo de nuevo.');
+        this.changeDetector.markForCheck();
+      },
+    );
+  }
+
+  ngOnDestroy(): void {
+    this.unsubscribeAuthListener?.();
+    this.detenerListenersDeFirestore();
+  }
+
+  async loginConGoogle(): Promise<void> {
+    try {
+      await signInWithPopup(this.auth, new GoogleAuthProvider());
+    } catch (error: unknown) {
+      console.error('No se pudo iniciar sesión con Google:', error);
+      window.alert('No se pudo iniciar sesión con Google. Inténtalo de nuevo.');
+    }
+  }
+
+  async logout(): Promise<void> {
+    try {
+      await signOut(this.auth);
+    } catch (error: unknown) {
+      console.error('No se pudo cerrar la sesión:', error);
+      window.alert('No se pudo cerrar la sesión. Inténtalo de nuevo.');
+    }
+  }
+
+  actualizarPlataforma(value: string): void {
+    if (
+      value === 'youtube' ||
+      value === 'tiktok' ||
+      value === 'instagram' ||
+      value === 'facebook' ||
+      value === 'snapchat'
+    ) {
+      this.plataformaSeleccionada = value;
+    }
+  }
+
+  private obtenerPlataformaAuditoria(value: unknown): AuditPlatform {
+    switch (typeof value === 'string' ? value.toLowerCase() : '') {
+      case 'tiktok':
+        return 'tiktok';
+      case 'youtube':
+        return 'youtube';
+      case 'instagram':
+        return 'instagram';
+      case 'facebook':
+        return 'facebook';
+      case 'snapchat':
+        return 'snapchat';
+      default:
+        return 'desconocido';
+    }
+  }
+
+  private iniciarListenersDeFirestore(): void {
+    if (!this.unsubscribeSubscriptionListener) {
+      this.unsubscribeSubscriptionListener = this.escucharEstadoSuscripcion();
+    }
+    if (!this.unsubscribeAuditListener) {
+      this.unsubscribeAuditListener = this.escucharErroresDeAuditoria();
+    }
+    if (!this.unsubscribeScansListener) {
+      this.unsubscribeScansListener = this.escucharHistorialDeEscaneos();
+    }
+  }
+
+  private detenerListenersDeFirestore(): void {
+    this.unsubscribePriceListener?.();
+    this.unsubscribePriceListener = undefined;
+    this.unsubscribeAuditListener?.();
+    this.unsubscribeAuditListener = undefined;
+    this.unsubscribeScansListener?.();
+    this.unsubscribeScansListener = undefined;
+    this.unsubscribeSubscriptionListener?.();
+    this.unsubscribeSubscriptionListener = undefined;
+    this.isSubscribed = false;
+    this.isSubscribing = false;
+    this.subscriptionError = '';
+    this.priceWatchdogResults = [];
+    this.auditErrors = [];
+    this.enlacesCorrectos = 0;
+    this.patrociniosVencen = 0;
+    this.riesgoMulta = 0;
+    this.brokenLinksCount = 0;
+    this.legalInfractionsCount = 0;
+    this.priceAlertsCount = 0;
+  }
+
+  private escucharEstadoSuscripcion(): Unsubscribe {
+    const userId = this.usuarioActual?.uid;
+    if (!userId) {
+      this.isSubscribed = false;
+      return () => {};
+    }
+
+    return onSnapshot(
+      doc(this.db, 'users', userId),
+      (snapshot) => {
+        const isSubscribed =
+          snapshot.exists() && snapshot.data()['subscriptionStatus'] === 'active';
+        if (this.isSubscribed && !isSubscribed) {
+          this.unsubscribePriceListener?.();
+          this.unsubscribePriceListener = undefined;
+          this.priceWatchdogResults = [];
+        }
+        this.isSubscribed = isSubscribed;
+        if (isSubscribed && !this.unsubscribePriceListener) {
+          this.unsubscribePriceListener = this.escucharPreciosEnTiempoReal();
+        }
+        this.changeDetector.detectChanges();
+      },
+      (error) => {
+        this.isSubscribed = false;
+        console.error('No se pudo consultar el estado de la suscripción:', error);
+        this.changeDetector.detectChanges();
+      },
+    );
+  }
+
   escucharPreciosEnTiempoReal(): Unsubscribe {
     const preciosQuery = query(
-      collection(db, 'solicitudes_precios'),
+      collection(this.db, 'solicitudes_precios'),
       orderBy('fecha', 'desc'),
     );
 
@@ -66,8 +238,286 @@ export class App {
         id: documento.id,
         ...documento.data(),
       }));
-      this.changeDetector.markForCheck();
+      this.changeDetector.detectChanges();
     });
+  }
+
+  escucharErroresDeAuditoria(): Unsubscribe {
+    const monitoresQuery = query(collection(this.db, 'monitores'));
+    const auditoriasQuery = query(
+      collection(this.db, 'solicitudes_auditoria'),
+      orderBy('fecha', 'desc'),
+      limit(10),
+    );
+
+    let monitorCards: typeof this.auditErrors = [];
+    let legacyCards: typeof this.auditErrors = [];
+    const updateCards = (): void => {
+      const currentUserId = this.usuarioActual?.uid;
+      const userCards = [...monitorCards, ...legacyCards].filter(
+        (card) => card.userId === currentUserId,
+      );
+      this.auditErrors = userCards.slice(0, 20);
+      const counters = userCards.reduce(
+        (totals, card) => {
+          const status = card.status.toUpperCase();
+          if (status === 'PENDIENTE' || status === 'PROCESANDO') {
+            return totals;
+          }
+
+          if (status === 'WARNING') {
+            totals.patrociniosVencen += 1;
+          }
+
+          if (
+            status === 'ERROR' ||
+            card.resultadoLegal === 'RIESGO' ||
+            (typeof card.enlacesRotos === 'number' && card.enlacesRotos > 0)
+          ) {
+            totals.riesgoMulta += 1;
+          } else if (
+            status === 'PROCESADO' &&
+            card.resultadoLegal === 'SEGURO' &&
+            card.enlacesRotos === 0
+          ) {
+            totals.enlacesCorrectos += 1;
+          }
+          return totals;
+        },
+        { enlacesCorrectos: 0, patrociniosVencen: 0, riesgoMulta: 0 },
+      );
+      this.enlacesCorrectos = counters.enlacesCorrectos;
+      this.patrociniosVencen = counters.patrociniosVencen;
+      this.riesgoMulta = counters.riesgoMulta;
+      this.changeDetector.detectChanges();
+    };
+    const unsubscribeMonitors = onSnapshot(monitoresQuery, (snapshot) => {
+      monitorCards = snapshot.docs.flatMap((documento) => {
+        const data = documento.data();
+        if (
+          data['tipo'] !== 'linkAuditor' ||
+          typeof data['userId'] !== 'string' ||
+          data['userId'] !== this.usuarioActual?.uid
+        ) {
+          return [];
+        }
+
+        const status =
+          typeof data['status'] === 'string' ? data['status'].toUpperCase() : 'DESCONOCIDO';
+        return [
+          {
+            id: documento.id,
+            collectionName: 'monitores' as const,
+            urlVideo:
+              typeof data['url'] === 'string' ? data['url'] : 'URL no disponible',
+            errorMessage:
+              typeof data['mensajeError'] === 'string'
+                ? data['mensajeError']
+                : typeof data['errorMessage'] === 'string'
+                  ? data['errorMessage']
+                  : typeof data['warningMessage'] === 'string'
+                  ? data['warningMessage']
+                  : status === 'PENDIENTE'
+                    ? 'La auditoría está en espera de procesamiento.'
+                    : status === 'PROCESANDO'
+                      ? 'La auditoría está en proceso.'
+                    : status === 'PROCESADO'
+                      ? 'La auditoría se procesó correctamente.'
+                      : 'No hay detalles adicionales para esta auditoría.',
+            status,
+            plataforma: this.obtenerPlataformaAuditoria(data['plataforma']),
+            userId: data['userId'],
+            enlacesTotales:
+              typeof data['enlacesTotales'] === 'number' ? data['enlacesTotales'] : undefined,
+            enlacesRotos:
+              typeof data['enlacesRotos'] === 'number' ? data['enlacesRotos'] : undefined,
+            resultadoLegal:
+              typeof data['resultadoLegal'] === 'string' ? data['resultadoLegal'] : undefined,
+          },
+        ];
+      });
+      updateCards();
+    });
+    const unsubscribeLegacy = onSnapshot(auditoriasQuery, (snapshot) => {
+      legacyCards = snapshot.docs.flatMap((documento) => {
+        const data = documento.data();
+        if (typeof data['userId'] !== 'string' || data['userId'] !== this.usuarioActual?.uid) {
+          return [];
+        }
+
+        const status =
+          typeof data['status'] === 'string' ? data['status'].toUpperCase() : 'DESCONOCIDO';
+        return [
+          {
+            id: documento.id,
+            collectionName: 'solicitudes_auditoria' as const,
+            urlVideo:
+              typeof data['urlVideo'] === 'string' ? data['urlVideo'] : 'URL no disponible',
+            errorMessage:
+              typeof data['mensajeError'] === 'string'
+                ? data['mensajeError']
+                : typeof data['errorMessage'] === 'string'
+                  ? data['errorMessage']
+                  : status === 'PENDING' || status === 'PENDIENTE'
+                    ? 'La auditoría está en espera de procesamiento.'
+                    : status === 'PROCESANDO'
+                      ? 'La auditoría está en proceso.'
+                      : status === 'PROCESADO'
+                        ? 'La auditoría se procesó correctamente.'
+                        : 'No hay detalles adicionales para esta auditoría.',
+            status,
+            plataforma: this.obtenerPlataformaAuditoria(data['plataforma']),
+            userId: data['userId'],
+            enlacesTotales:
+              typeof data['enlacesTotales'] === 'number' ? data['enlacesTotales'] : undefined,
+            enlacesRotos:
+              typeof data['enlacesRotos'] === 'number' ? data['enlacesRotos'] : undefined,
+            resultadoLegal:
+              typeof data['resultadoLegal'] === 'string' ? data['resultadoLegal'] : undefined,
+          },
+        ];
+      });
+      updateCards();
+    });
+
+    return () => {
+      unsubscribeMonitors();
+      unsubscribeLegacy();
+    };
+  }
+
+  escucharHistorialDeEscaneos(): Unsubscribe {
+    const currentUserId = this.usuarioActual?.uid;
+    if (!currentUserId) {
+      this.updateDashboardMetrics([]);
+      return () => {};
+    }
+
+    const scansQuery = query(
+      collection(this.db, 'scans_history'),
+      where('userId', '==', currentUserId),
+    );
+
+    return onSnapshot(
+      scansQuery,
+      (snapshot) => {
+        this.updateDashboardMetrics(snapshot.docs.map((documento) => documento.data()));
+      },
+      (error) => {
+        console.error('No se pudo escuchar el historial de escaneos:', error);
+      },
+    );
+  }
+
+  updateDashboardMetrics(scans: any[]): void {
+    const currentUserId = this.usuarioActual?.uid;
+    const userScans = currentUserId
+      ? scans.filter((scan) => scan?.userId === currentUserId)
+      : [];
+
+    this.brokenLinksCount = userScans.reduce((total, scan) => {
+      const links = Array.isArray(scan?.links) ? scan.links : null;
+      if (links) {
+        return (
+          total +
+          links.filter((link: any) => {
+            const status = String(link?.status ?? link?.statusCode ?? '').toLowerCase();
+            return status === '404' || status === 'roto' || status === 'broken';
+          }).length
+        );
+      }
+
+      const brokenLinks = Number(scan?.brokenLinks);
+      return total + (Number.isFinite(brokenLinks) && brokenLinks > 0 ? brokenLinks : 0);
+    }, 0);
+    this.legalInfractionsCount = userScans.filter(
+      (scan) =>
+        scan?.legalRisk === true ||
+        scan?.resultadoLegal === 'RIESGO' ||
+        scan?.legalInfraction === true,
+    ).length;
+    this.priceAlertsCount = userScans.filter((scan) => scan?.triggerPriceAlert === true).length;
+    this.changeDetector.detectChanges();
+  }
+
+  async initiateSubscription(): Promise<void> {
+    const user = this.usuarioActual;
+    if (!user) {
+      this.subscriptionError = 'Inicia sesión antes de suscribirte a Premium.';
+      this.changeDetector.detectChanges();
+      return;
+    }
+    if (this.isSubscribing || this.isSubscribed) {
+      return;
+    }
+
+    this.isSubscribing = true;
+    this.subscriptionError = '';
+    this.changeDetector.detectChanges();
+
+    try {
+      const idToken = await user.getIdToken();
+      const response = await fetch('/api/stripe/create-checkout-session', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ userId: user.uid }),
+      });
+      if (!response.ok) {
+        throw new Error(`El servicio de pago respondió con HTTP ${response.status}.`);
+      }
+
+      const result: unknown = await response.json();
+      if (
+        result === null ||
+        typeof result !== 'object' ||
+        !('url' in result) ||
+        typeof result.url !== 'string'
+      ) {
+        throw new Error('El servicio de pago no devolvió una URL de Checkout válida.');
+      }
+
+      const checkoutUrl = new URL(result.url);
+      if (
+        checkoutUrl.protocol !== 'https:' &&
+        !(checkoutUrl.protocol === 'http:' && checkoutUrl.hostname === 'localhost')
+      ) {
+        throw new Error('La URL de Checkout debe usar HTTPS o localhost para desarrollo.');
+      }
+
+      window.location.href = checkoutUrl.toString();
+    } catch (error: unknown) {
+      console.error('No se pudo iniciar la suscripción Premium:', error);
+      this.subscriptionError =
+        'No pudimos iniciar el pago en este momento. Inténtalo de nuevo más tarde.';
+      this.changeDetector.detectChanges();
+    } finally {
+      this.isSubscribing = false;
+      this.changeDetector.detectChanges();
+    }
+  }
+
+  async eliminarTarjeta(id: string): Promise<void> {
+    if (!window.confirm('¿Estás seguro de que deseas eliminar este monitoreo?')) {
+      return;
+    }
+
+    const auditCard = this.auditErrors.find((error) => error.id === id);
+    const collectionName = auditCard?.collectionName ?? 'solicitudes_precios';
+
+    this.deletingCardIds.add(id);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, PRICE_CARD_EXIT_TRANSITION_MS));
+      await deleteDoc(doc(this.db, collectionName, id));
+    } catch (error: unknown) {
+      console.error(`No se pudo eliminar la tarjeta ${id} de Firestore:`, error);
+      window.alert('No se pudo eliminar la tarjeta. Inténtalo de nuevo.');
+    } finally {
+      this.deletingCardIds.delete(id);
+      this.changeDetector.markForCheck();
+    }
   }
 
   async enviarPrecioAlBot(): Promise<void> {
@@ -83,7 +533,7 @@ export class App {
           status: 'pendiente',
         };
 
-        await addDoc(collection(db, 'solicitudes_precios'), solicitudPrecio);
+        await addDoc(collection(this.db, 'solicitudes_precios'), solicitudPrecio);
 
         console.log('¡Solicitud de Price Watchdog guardada con éxito en Firebase!');
         alert('¡Monitoreo de precio activado con éxito!');
@@ -98,12 +548,29 @@ export class App {
     }
   }
 
+  async iniciarAuditoria(plataformaId: string): Promise<void> {
+    const plataformaNormalizada = plataformaId.toLowerCase();
+      const plataformasValidas = ['youtube', 'tiktok', 'instagram', 'facebook', 'snapchat'];
+  if (!plataformasValidas.includes(plataformaNormalizada)) {
+    console.error(`Plataforma de auditoría no válida: ${plataformaId}`);
+    window.alert('Selecciona una plataforma válida (YouTube, TikTok, Instagram, Facebook o Snapchat) antes de iniciar la auditoría.');
+    return;
+  }
 
 
 
+    if (!this.usuarioActual) {
+      console.error('No se puede iniciar la auditoría sin una sesión autenticada.');
+      window.alert('Inicia sesión antes de comenzar una auditoría.');
+      return;
+    }
 
-  
-  async iniciarAuditoria(): Promise<void> {
+    const url = this.urlVideo.trim();
+    if (!url) {
+      window.alert('Ingresa la URL del canal o video que deseas auditar.');
+      return;
+    }
+
     if (this.videosMonitoreados >= this.limiteVideos) {
       this.mostrarAlertaUpgrade = true;
       console.warn('Límite de plan alcanzado. Haz un Upgrade a Pro para auditar más videos');
@@ -113,48 +580,38 @@ export class App {
 
     this.mostrarAlertaUpgrade = false;
     this.enlacesCorrectos = 0;
-    this.patrociniosVencer = 0;
+    this.patrociniosVencen = 0;
     this.riesgoMulta = 0;
     this.changeDetector.markForCheck();
 
     console.log('Botón presionado de forma exitosa');
 
     try {
-      console.log('Auditando el video: ', this.urlVideo);
-      const solicitudGuardada = await addDoc(collection(db, 'solicitudes_auditoria'), {
-        urlVideo: this.urlVideo,
-        fecha: new Date(),
-        status: 'pendiente',
+      console.log('Enviando solicitud de auditoría a Firestore:', {
+        url,
+        userId: this.usuarioActual.uid,
+        plataforma: plataformaNormalizada,
       });
-      console.log('Solicitud de auditoría guardada con éxito en Firestore:', solicitudGuardada.id);
+      const solicitudGuardada = await addDoc(collection(this.db, 'monitores'), {
+        url,
+        userId: this.usuarioActual.uid,
+        plataforma: plataformaNormalizada,
+        status: 'PENDIENTE',
+        tipo: 'linkAuditor',
+        ultimaVerificacion: Timestamp.now(),
+        proximoChequeo: Timestamp.now(),
+      });
+
+      this.urlVideo = '';
+      this.plataformaSeleccionada = 'youtube';
       this.videosMonitoreados += 1;
-      const scansHistoryQuery = query(
-        collection(db, 'scans_history'),
-        orderBy('timestamp', 'desc'),
-        limit(1),
-      );
-      const querySnapshot = await getDocs(scansHistoryQuery);
-      const latestReport = querySnapshot.docs[0];
-
-      if (latestReport) {
-        const data = latestReport.data();
-        const links = data['links'];
-        this.enlacesCorrectos = Array.isArray(links) ? links.length : 0;
-        this.patrociniosVencer = 0;
-        const warningMessage = data['warningMessage'];
-        const indicatesAdvertisingViolation =
-          typeof warningMessage === 'string' &&
-          /publicidad|publicitaria|publicitario|patrocinio|divulgaci[oó]n/i.test(warningMessage);
-        this.riesgoMulta = data['legalRisk'] === true || indicatesAdvertisingViolation ? 1 : 0;
-
-        console.log('Documento encontrado:', latestReport.id, data);
-      }
-
+      console.log('Solicitud de auditoría guardada con éxito en Firestore:', solicitudGuardada.id);
       this.changeDetector.markForCheck();
-    } catch (error) {
-      console.error('No se pudo consultar el historial de escaneos en Firestore:', error);
-      alert('No se pudo cargar el historial de auditorías. Inténtalo de nuevo.');
+    } catch (error: unknown) {
+      console.error('Error detallado de Firebase:', error);
+      alert('No se pudo iniciar la auditoría. Inténtalo de nuevo.');
       this.changeDetector.markForCheck();
     }
   }
+
 }

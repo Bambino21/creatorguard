@@ -1,16 +1,70 @@
 import { TestBed } from '@angular/core/testing';
+import { Auth } from '@angular/fire/auth';
+import { Firestore } from '@angular/fire/firestore';
+import { Timestamp } from 'firebase/firestore';
 import { App } from './app';
 
-const { addDocMock, collectionMock, getDocsMock, limitMock, orderByMock, queryMock } = vi.hoisted(
-  () => ({
-    addDocMock: vi.fn(),
-    collectionMock: vi.fn(),
-    getDocsMock: vi.fn(),
-    limitMock: vi.fn(),
-    orderByMock: vi.fn(),
-    queryMock: vi.fn(),
+const {
+  addDocMock,
+  collectionMock,
+  deleteDocMock,
+  docMock,
+  authInstance,
+  authState,
+  firestoreInstance,
+  limitMock,
+  onSnapshotMock,
+  onAuthStateChangedMock,
+  orderByMock,
+  queryMock,
+  subscriptionState,
+  signInWithPopupMock,
+  signOutMock,
+  whereMock,
+} = vi.hoisted(() => ({
+  addDocMock: vi.fn(),
+  collectionMock: vi.fn(),
+  deleteDocMock: vi.fn(),
+  docMock: vi.fn(),
+  authInstance: { name: 'mock-auth', currentUser: { uid: 'user-1' } as { uid: string } | null },
+  authState: {
+    user: {
+      uid: 'user-1',
+      displayName: 'Creator User',
+      email: 'creator@example.com',
+      photoURL: 'https://example.com/avatar.png',
+      getIdToken: vi.fn().mockResolvedValue('test-id-token'),
+    } as Record<string, unknown> | null,
+  },
+  firestoreInstance: { name: 'mock-db' },
+  limitMock: vi.fn(),
+  onSnapshotMock: vi.fn((reference: { name?: string }, onNext: (snapshot: unknown) => void) => {
+    if (reference.name === 'mock-document') {
+      onNext({
+        exists: () => true,
+        data: () => ({ subscriptionStatus: subscriptionState.status }),
+      });
+    }
+    return vi.fn();
   }),
-);
+  onAuthStateChangedMock: vi.fn((_auth: unknown, onUser: (user: unknown) => void) => {
+    onUser(authState.user);
+    return vi.fn();
+  }),
+  orderByMock: vi.fn(),
+  queryMock: vi.fn(),
+  signInWithPopupMock: vi.fn(),
+  signOutMock: vi.fn(),
+  subscriptionState: { status: 'inactive' },
+  whereMock: vi.fn(),
+}));
+
+vi.mock('firebase/auth', () => ({
+  GoogleAuthProvider: vi.fn(),
+  onAuthStateChanged: onAuthStateChangedMock,
+  signInWithPopup: signInWithPopupMock,
+  signOut: signOutMock,
+}));
 
 vi.mock('firebase/firestore', async (importOriginal) => {
   const firestore = await importOriginal<typeof import('firebase/firestore')>();
@@ -18,30 +72,190 @@ vi.mock('firebase/firestore', async (importOriginal) => {
     ...firestore,
     addDoc: addDocMock,
     collection: collectionMock,
-    getDocs: getDocsMock,
+    deleteDoc: deleteDocMock,
+    doc: docMock,
     limit: limitMock,
+    onSnapshot: onSnapshotMock,
     orderBy: orderByMock,
     query: queryMock,
+    where: whereMock,
   };
 });
 
 describe('App', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
+    authInstance.currentUser = { uid: 'user-1' };
+    authState.user = {
+      uid: 'user-1',
+      displayName: 'Creator User',
+      email: 'creator@example.com',
+      photoURL: 'https://example.com/avatar.png',
+      getIdToken: vi.fn().mockResolvedValue('test-id-token'),
+    };
+    subscriptionState.status = 'inactive';
     collectionMock.mockReturnValue({ name: 'mock-collection' });
+    docMock.mockReturnValue({ name: 'mock-document' });
     limitMock.mockReturnValue({ limit: 1 });
     orderByMock.mockReturnValue({ orderBy: ['timestamp', 'desc'] });
+    whereMock.mockReturnValue({ where: ['userId', '==', 'user-1'] });
     queryMock.mockReturnValue({ name: 'mock-query' });
     addDocMock.mockResolvedValue({ id: 'request-1' });
+    deleteDocMock.mockResolvedValue(undefined);
+    signInWithPopupMock.mockResolvedValue(undefined);
+    signOutMock.mockResolvedValue(undefined);
     await TestBed.configureTestingModule({
       imports: [App],
+      providers: [
+        { provide: Auth, useValue: authInstance },
+        { provide: Firestore, useValue: firestoreInstance },
+      ],
     }).compileComponents();
   });
 
   it('should create the app', () => {
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance;
+    fixture.detectChanges();
     expect(app).toBeTruthy();
+    expect(collectionMock).not.toHaveBeenCalledWith({ name: 'mock-db' }, 'solicitudes_precios');
+    expect(collectionMock).toHaveBeenCalledWith({ name: 'mock-db' }, 'monitores');
+    expect(onSnapshotMock).toHaveBeenCalledWith(
+      queryMock.mock.results[0]?.value,
+      expect.any(Function),
+    );
+    expect(collectionMock).toHaveBeenCalledWith({ name: 'mock-db' }, 'scans_history');
+    expect(whereMock).toHaveBeenCalledWith('userId', '==', 'user-1');
+    fixture.destroy();
+    expect(onSnapshotMock.mock.results[0]?.value).toHaveBeenCalledOnce();
+    expect(onSnapshotMock.mock.results[1]?.value).toHaveBeenCalledOnce();
+    expect(onSnapshotMock.mock.results[2]?.value).toHaveBeenCalledOnce();
+    expect(onSnapshotMock.mock.results[3]?.value).toHaveBeenCalledOnce();
+  });
+
+  it('should save price-watch requests to the CreatorGuard Firestore database', async () => {
+    const fixture = TestBed.createComponent(App);
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    fixture.componentInstance.watchdogUrl = 'https://example.com/product';
+    fixture.componentInstance.watchdogExpectedPrice = '19.99';
+    fixture.componentInstance.watchdogPlatform = 'Amazon';
+
+    await fixture.componentInstance.enviarPrecioAlBot();
+
+    expect(collectionMock).toHaveBeenCalledWith({ name: 'mock-db' }, 'solicitudes_precios');
+    expect(addDocMock).toHaveBeenCalledWith(collectionMock.mock.results[0]?.value, {
+      urlVideo: 'https://example.com/product',
+      precioEsperado: 19.99,
+      tiendaPlataforma: 'Amazon',
+      fecha: expect.any(Date),
+      status: 'pendiente',
+    });
+
+    expect(alertSpy).toHaveBeenCalledWith('¡Monitoreo de precio activado con éxito!');
+    expect(fixture.componentInstance.watchdogUrl).toBe('');
+    expect(fixture.componentInstance.watchdogExpectedPrice).toBeNull();
+  });
+
+  it('should delete a price-watch card after confirmation', async () => {
+    const fixture = TestBed.createComponent(App);
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+
+    await fixture.componentInstance.eliminarTarjeta('price-request-1');
+
+    expect(confirmSpy).toHaveBeenCalledWith('¿Estás seguro de que deseas eliminar este monitoreo?');
+    expect(docMock).toHaveBeenCalledWith(
+      { name: 'mock-db' },
+      'solicitudes_precios',
+      'price-request-1',
+    );
+    expect(deleteDocMock).toHaveBeenCalledWith({ name: 'mock-document' });
+    fixture.destroy();
+  });
+
+  it('should delete an audit-error card from the monitors collection', async () => {
+    const fixture = TestBed.createComponent(App);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    fixture.componentInstance.auditErrors = [
+      {
+        id: 'audit-error-1',
+        collectionName: 'monitores',
+        urlVideo: 'https://www.tiktok.com/@creator/video/123',
+        errorMessage: 'No se encontró el contenedor del video.',
+        status: 'ERROR',
+        plataforma: 'tiktok',
+      },
+    ];
+
+    await fixture.componentInstance.eliminarTarjeta('audit-error-1');
+
+    expect(docMock).toHaveBeenCalledWith({ name: 'mock-db' }, 'monitores', 'audit-error-1');
+    expect(deleteDocMock).toHaveBeenCalledWith({ name: 'mock-document' });
+    fixture.destroy();
+  });
+
+  it('should leave a price-watch card untouched when deletion is cancelled', async () => {
+    const fixture = TestBed.createComponent(App);
+    vi.spyOn(window, 'confirm').mockReturnValue(false);
+
+    await fixture.componentInstance.eliminarTarjeta('price-request-1');
+
+    expect(docMock).not.toHaveBeenCalled();
+    expect(deleteDocMock).not.toHaveBeenCalled();
+    fixture.destroy();
+  });
+
+  it('should show a Google sign-in card when the user is not authenticated', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const authListener = onAuthStateChangedMock.mock.calls[0]?.[1] as
+      ((user: unknown) => void) | undefined;
+
+    if (!authListener) {
+      throw new Error('Firebase Auth state listener was not registered');
+    }
+
+    authListener(null);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.auth-welcome h1')?.textContent).toContain(
+      'CreatorGuard',
+    );
+    expect(fixture.nativeElement.querySelector('.google-login-button')?.textContent).toContain(
+      'Continuar con Google',
+    );
+    expect(fixture.nativeElement.querySelector('.dashboard')).toBeNull();
+    fixture.destroy();
+  });
+
+  it('should render the authenticated user profile and dashboard', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.dashboard')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.account-label')?.textContent).toContain(
+      'Creator User',
+    );
+    expect(fixture.nativeElement.querySelector('.account-photo')?.getAttribute('src')).toBe(
+      'https://example.com/avatar.png',
+    );
+    expect(fixture.nativeElement.querySelector('.logout-button')?.textContent).toContain(
+      'Cerrar sesión',
+    );
+    fixture.destroy();
+  });
+
+  it('should invoke Google sign-in and sign-out actions', async () => {
+    const fixture = TestBed.createComponent(App);
+
+    await fixture.componentInstance.loginConGoogle();
+    await fixture.componentInstance.logout();
+
+    expect(signInWithPopupMock).toHaveBeenCalledOnce();
+    expect(signInWithPopupMock.mock.calls[0]?.[0]).toEqual(
+      expect.objectContaining({ name: 'mock-auth' }),
+    );
+    expect(signOutMock).toHaveBeenCalledWith(expect.objectContaining({ name: 'mock-auth' }));
+    fixture.destroy();
   });
 
   it('should render the CreatorGuard dashboard and its risk indicators', async () => {
@@ -61,86 +275,426 @@ describe('App', () => {
     expect(compiled.querySelector('.risk-card[style*="background: #effaf4"]')).toBeTruthy();
     expect(compiled.querySelector('.risk-card[style*="background: #fff9e9"]')).toBeTruthy();
     expect(compiled.querySelector('.risk-card[style*="background: #fff1f1"]')).toBeTruthy();
-    expect(compiled.querySelector('button')?.textContent).toContain(
+    expect(compiled.querySelector('.audit-button')?.textContent).toContain(
       'Iniciar Nueva Auditoría de Canales',
     );
-    const videoUrlInput = compiled.querySelector('input');
+    const videoUrlInput = compiled.querySelector('#auditVideoUrl') as HTMLInputElement | null;
+    const platformSelect = compiled.querySelector('#auditPlatform') as HTMLSelectElement | null;
     expect(videoUrlInput?.getAttribute('placeholder')).toBe(
-      'Pega aquí la URL del video de YouTube o TikTok...',
+      'Pega aquí la URL del canal de YouTube',
     );
+    expect(platformSelect?.value).toBe('youtube');
 
-    if (!videoUrlInput) {
-      throw new Error('Video URL input was not rendered');
+    if (!videoUrlInput || !platformSelect) {
+      throw new Error('Audit platform selector or video URL input was not rendered');
     }
 
     videoUrlInput.value = 'https://youtu.be/example';
     videoUrlInput.dispatchEvent(new Event('input'));
     await fixture.whenStable();
     expect(fixture.componentInstance.urlVideo).toBe('https://youtu.be/example');
+
+    platformSelect.value = 'tiktok';
+    platformSelect.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.plataformaSeleccionada).toBe('tiktok');
+    expect(videoUrlInput.placeholder).toBe('Pega aquí la URL del perfil de TikTok');
+
+    for (const platform of ['instagram', 'facebook', 'snapchat']) {
+      platformSelect.value = platform;
+      platformSelect.dispatchEvent(new Event('change'));
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(fixture.componentInstance.plataformaSeleccionada).toBe(platform);
+    }
   });
 
-  it('should load and log audit documents when the button is clicked', async () => {
+  it('should create an audit monitor and reset the form after saving', async () => {
     const fixture = TestBed.createComponent(App);
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const documentData = {
-      channelUrl: 'https://example.com/channel',
-      links: ['https://example.com/one', 'https://example.com/two'],
-      hasErrors: true,
-      legalRisk: true,
-    };
-    const documents = [{ id: 'scan-1', data: () => documentData }];
-    getDocsMock.mockResolvedValue({ docs: documents });
+    fixture.componentInstance.urlVideo = '  https://www.tiktok.com/@creator/video/123456789  ';
+    fixture.componentInstance.plataformaSeleccionada = 'tiktok';
 
     fixture.detectChanges();
-    await fixture.componentInstance.iniciarAuditoria();
+    await fixture.componentInstance.iniciarAuditoria('tiktok');
     fixture.detectChanges();
 
     expect(logSpy).toHaveBeenCalledWith('Botón presionado de forma exitosa');
-    expect(collectionMock).toHaveBeenCalledWith(expect.anything(), 'solicitudes_auditoria');
+    expect(collectionMock).toHaveBeenCalledWith(expect.anything(), 'monitores');
     expect(addDocMock).toHaveBeenCalledWith(collectionMock.mock.results[0]?.value, {
-      urlVideo: '',
-      fecha: expect.any(Date),
-      status: 'pendiente',
+      url: 'https://www.tiktok.com/@creator/video/123456789',
+      userId: 'user-1',
+      plataforma: 'tiktok',
+      status: 'PENDIENTE',
+      tipo: 'linkAuditor',
+      ultimaVerificacion: expect.any(Timestamp),
+      proximoChequeo: expect.any(Timestamp),
     });
+    expect(fixture.componentInstance.urlVideo).toBe('');
+    expect(fixture.componentInstance.plataformaSeleccionada).toBe('youtube');
     expect(logSpy).toHaveBeenCalledWith(
       'Solicitud de auditoría guardada con éxito en Firestore:',
       'request-1',
     );
-    const scansHistoryCollection = collectionMock.mock.results[1]?.value;
-    expect(collectionMock).toHaveBeenCalledWith(expect.anything(), 'scans_history');
-    expect(orderByMock).toHaveBeenCalledWith('timestamp', 'desc');
-    expect(limitMock).toHaveBeenCalledWith(1);
-    expect(queryMock).toHaveBeenCalledWith(
-      scansHistoryCollection,
-      orderByMock.mock.results[0]?.value,
-      limitMock.mock.results[0]?.value,
-    );
-    expect(getDocsMock).toHaveBeenCalledWith(queryMock.mock.results[0]?.value);
-    expect(logSpy).toHaveBeenCalledWith('Documento encontrado:', 'scan-1', documentData);
-    expect(fixture.componentInstance.enlacesCorrectos).toBe(2);
-    expect(fixture.componentInstance.patrociniosVencer).toBe(0);
-    expect(fixture.componentInstance.riesgoMulta).toBe(1);
-    expect(fixture.nativeElement.querySelectorAll('.risk-count')[0].textContent).toBe('2');
+    expect(fixture.componentInstance.enlacesCorrectos).toBe(0);
+    expect(fixture.componentInstance.patrociniosVencen).toBe(0);
+    expect(fixture.componentInstance.riesgoMulta).toBe(0);
+    expect(fixture.nativeElement.querySelectorAll('.risk-count')[0].textContent).toBe('0');
     expect(fixture.nativeElement.querySelectorAll('.risk-count')[1].textContent).toBe('0');
-    expect(fixture.nativeElement.querySelectorAll('.risk-count')[2].textContent).toBe('1');
+    expect(fixture.nativeElement.querySelectorAll('.risk-count')[2].textContent).toBe('0');
 
-    const latestDocument = { id: 'scan-3', data: () => ({ links: [], hasErrors: false }) };
-    getDocsMock.mockResolvedValue({ docs: [latestDocument] });
-    await fixture.componentInstance.iniciarAuditoria();
+    fixture.componentInstance.urlVideo = 'https://www.youtube.com/watch?v=abcdefghijk';
+    await fixture.componentInstance.iniciarAuditoria('youtube');
 
     expect(fixture.componentInstance.enlacesCorrectos).toBe(0);
-    expect(fixture.componentInstance.patrociniosVencer).toBe(0);
+    expect(fixture.componentInstance.patrociniosVencen).toBe(0);
     expect(fixture.componentInstance.riesgoMulta).toBe(0);
     expect(fixture.componentInstance.mostrarAlertaUpgrade).toBe(false);
     expect(fixture.nativeElement.querySelector('.plan-alert')).toBeNull();
   });
 
+  it('should require a current Firebase session before creating an audit', async () => {
+    authState.user = null;
+    authInstance.currentUser = null;
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    fixture.componentInstance.urlVideo = 'https://youtu.be/abcdefghijk';
+
+    await fixture.componentInstance.iniciarAuditoria('youtube');
+
+    expect(addDocMock).not.toHaveBeenCalled();
+    expect(alertSpy).toHaveBeenCalledWith('Inicia sesión antes de comenzar una auditoría.');
+    fixture.destroy();
+  });
+
+  it('should log the detailed Firebase error when creating an audit fails', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const firebaseError = Object.assign(new Error('Missing or insufficient permissions.'), {
+      code: 'permission-denied',
+    });
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    fixture.componentInstance.urlVideo = 'https://youtu.be/abcdefghijk';
+    addDocMock.mockRejectedValueOnce(firebaseError);
+
+    await fixture.componentInstance.iniciarAuditoria('youtube');
+
+    expect(errorSpy).toHaveBeenCalledWith('Error detallado de Firebase:', firebaseError);
+    expect(alertSpy).toHaveBeenCalledWith('No se pudo iniciar la auditoría. Inténtalo de nuevo.');
+    fixture.destroy();
+  });
+
+  it('should keep the submitted platform stable until the Firestore write succeeds', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    fixture.componentInstance.urlVideo = 'https://www.youtube.com/watch?v=abcdefghijk';
+    fixture.componentInstance.plataformaSeleccionada = 'youtube';
+
+    let resolveAddDoc: ((value: { id: string }) => void) | undefined;
+    addDocMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveAddDoc = resolve;
+        }),
+    );
+
+    const submission = fixture.componentInstance.iniciarAuditoria('youtube');
+    fixture.componentInstance.plataformaSeleccionada = 'tiktok';
+
+    expect(addDocMock).toHaveBeenCalledWith(
+      collectionMock.mock.results[0]?.value,
+      expect.objectContaining({ plataforma: 'youtube' }),
+    );
+    expect(fixture.componentInstance.plataformaSeleccionada).toBe('tiktok');
+
+    resolveAddDoc?.({ id: 'request-2' });
+    await submission;
+
+    expect(fixture.componentInstance.urlVideo).toBe('');
+    expect(fixture.componentInstance.plataformaSeleccionada).toBe('youtube');
+    fixture.destroy();
+  });
+
+  it('should render all Link Auditor monitor statuses from Firestore', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const auditListener = onSnapshotMock.mock.calls[1]?.[1] as unknown as
+      | ((snapshot: { docs: Array<{ id: string; data: () => Record<string, unknown> }> }) => void)
+      | undefined;
+
+    if (!auditListener) {
+      throw new Error('Audit Firestore listener was not registered');
+    }
+
+    auditListener({
+      docs: [
+        {
+          id: 'audit-1',
+          data: () => ({
+            userId: 'user-1',
+            status: 'ERROR',
+            tipo: 'linkAuditor',
+            plataforma: 'instagram',
+            url: 'https://example.com/not-a-video',
+            mensajeError: 'URL de video no válida',
+          }),
+        },
+        {
+          id: 'audit-pending',
+          data: () => ({
+            userId: 'user-1',
+            status: 'PENDIENTE',
+            tipo: 'linkAuditor',
+            plataforma: 'facebook',
+            url: 'https://example.com/pending',
+          }),
+        },
+        {
+          id: 'audit-processed',
+          data: () => ({
+            userId: 'user-1',
+            status: 'PROCESADO',
+            tipo: 'linkAuditor',
+            plataforma: 'snapchat',
+            url: 'https://example.com/processed',
+            resultadoLegal: 'SEGURO',
+            enlacesTotales: 4,
+            enlacesRotos: 0,
+          }),
+        },
+        {
+          id: 'audit-match',
+          data: () => ({
+            userId: 'user-1',
+            status: 'MATCH',
+            tipo: 'linkAuditor',
+            plataforma: 'youtube',
+            url: 'https://example.com/match',
+          }),
+        },
+        {
+          id: 'audit-changed',
+          data: () => ({
+            userId: 'user-1',
+            status: 'CHANGED',
+            tipo: 'linkAuditor',
+            plataforma: 'tiktok',
+            url: 'https://example.com/changed',
+          }),
+        },
+        {
+          id: 'audit-success',
+          data: () => ({
+            userId: 'user-1',
+            status: 'success',
+            tipo: 'linkAuditor',
+            url: 'https://example.com/success',
+          }),
+        },
+        {
+          id: 'audit-warning',
+          data: () => ({
+            userId: 'user-1',
+            status: 'warning',
+            tipo: 'linkAuditor',
+            url: 'https://example.com/warning',
+          }),
+        },
+        {
+          id: 'audit-danger',
+          data: () => ({
+            userId: 'user-1',
+            status: 'danger',
+            tipo: 'linkAuditor',
+            url: 'https://example.com/danger',
+          }),
+        },
+        {
+          id: 'audit-processing',
+          data: () => ({
+            userId: 'user-1',
+            status: 'PROCESANDO',
+            tipo: 'linkAuditor',
+            url: 'https://example.com/processing',
+          }),
+        },
+        {
+          id: 'audit-legal-risk',
+          data: () => ({
+            userId: 'user-1',
+            status: 'PROCESADO',
+            tipo: 'linkAuditor',
+            plataforma: 'youtube',
+            url: 'https://example.com/legal-risk',
+            resultadoLegal: 'RIESGO',
+            enlacesTotales: 2,
+            enlacesRotos: 0,
+          }),
+        },
+        {
+          id: 'audit-broken-links',
+          data: () => ({
+            userId: 'user-1',
+            status: 'PROCESADO',
+            tipo: 'linkAuditor',
+            plataforma: 'tiktok',
+            url: 'https://example.com/broken-links',
+            resultadoLegal: 'SEGURO',
+            enlacesTotales: 3,
+            enlacesRotos: 1,
+          }),
+        },
+        {
+          id: 'other-user-audit',
+          data: () => ({
+            userId: 'user-2',
+            status: 'ERROR',
+            tipo: 'linkAuditor',
+            url: 'https://example.com/other-user',
+          }),
+        },
+        {
+          id: 'price-monitor',
+          data: () => ({ status: 'PENDIENTE', tipo: 'priceWatchdog' }),
+        },
+      ],
+    });
+    fixture.detectChanges();
+
+    const cards = fixture.nativeElement.querySelectorAll('.audit-error-card');
+    expect(cards).toHaveLength(11);
+    expect(cards[0]?.textContent).toContain('ERROR');
+    expect(cards[0]?.textContent).toContain('URL de video no válida');
+    expect(cards[0]?.textContent).toContain('Instagram');
+    expect(cards[1]?.textContent).toContain('PENDIENTE');
+    expect(cards[1]?.textContent).toContain('Facebook');
+    expect(cards[2]?.textContent).toContain('PROCESADO');
+    expect(cards[2]?.textContent).toContain('Snapchat');
+    expect(cards[2]?.textContent).toContain('Enlaces totales: 4');
+    expect(cards[2]?.textContent).toContain('Enlaces rotos: 0');
+    expect(cards[2]?.textContent).toContain('Sin riesgo legal detectado');
+    expect(cards[8]?.textContent).toContain('Auditoría en proceso');
+    expect(cards[9]?.textContent).toContain('Riesgo legal detectado');
+    expect(cards[3]?.textContent).toContain('MATCH');
+    expect(cards[3]?.textContent).toContain('YouTube');
+    expect(cards[4]?.textContent).toContain('CHANGED');
+    expect(cards[4]?.textContent).toContain('TikTok');
+    expect(fixture.componentInstance.enlacesCorrectos).toBe(1);
+    expect(fixture.componentInstance.patrociniosVencen).toBe(1);
+    expect(fixture.componentInstance.riesgoMulta).toBe(3);
+    expect(cards.item(10)?.textContent).not.toContain('other-user');
+    fixture.destroy();
+  });
+
+  it('should calculate dashboard metrics from the current user scan history', () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance;
+    fixture.detectChanges();
+    app.isSubscribed = true;
+
+    app.updateDashboardMetrics([
+      {
+        userId: 'user-1',
+        links: [{ status: 'roto' }, { statusCode: 404 }, { status: 'ok' }],
+        legalRisk: true,
+        triggerPriceAlert: true,
+      },
+      {
+        userId: 'user-1',
+        brokenLinks: 2,
+        resultadoLegal: 'RIESGO',
+        triggerPriceAlert: false,
+      },
+      {
+        userId: 'user-2',
+        links: [{ status: '404' }],
+        legalRisk: true,
+        triggerPriceAlert: true,
+      },
+    ]);
+
+    expect(app.brokenLinksCount).toBe(4);
+    expect(app.legalInfractionsCount).toBe(2);
+    expect(app.priceAlertsCount).toBe(1);
+    fixture.detectChanges();
+    const metrics = fixture.nativeElement.querySelector('.dashboard-metrics')?.textContent;
+    expect(metrics).toContain('4');
+    expect(metrics).toContain('Enlaces rotos');
+    expect(metrics).toContain('Infracciones legales');
+    expect(metrics).toContain('Alertas de precio');
+    fixture.destroy();
+  });
+
+  it('should unlock premium dashboard features from the current user subscription document', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+
+    expect(docMock).toHaveBeenCalledWith({ name: 'mock-db' }, 'users', 'user-1');
+    expect(fixture.nativeElement.querySelector('.price-watchdog-box')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.premium-upsell')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.premium-metrics-preview')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.premium-watchdog-preview')).not.toBeNull();
+    expect(fixture.nativeElement.querySelectorAll('.premium-lock-icon')).toHaveLength(2);
+
+    const subscriptionListener = onSnapshotMock.mock.calls[0]?.[1] as unknown as (snapshot: {
+      exists: () => boolean;
+      data: () => Record<string, unknown>;
+    }) => void;
+    subscriptionState.status = 'active';
+    subscriptionListener({
+      exists: () => true,
+      data: () => ({ subscriptionStatus: 'active' }),
+    });
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.isSubscribed).toBe(true);
+    expect(fixture.nativeElement.querySelector('.price-watchdog-box')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.premium-upsell')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.premium-metrics-preview')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.premium-watchdog-preview')).toBeNull();
+    fixture.destroy();
+  });
+
+  it('should report a controlled error when checkout cannot be started', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 503 });
+    vi.stubGlobal('fetch', fetchMock);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await fixture.componentInstance.initiateSubscription();
+    fixture.detectChanges();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/stripe/create-checkout-session',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          Authorization: 'Bearer test-id-token',
+          'Content-Type': 'application/json',
+        }),
+        body: JSON.stringify({ userId: 'user-1' }),
+      }),
+    );
+    expect(fixture.componentInstance.isSubscribing).toBe(false);
+    expect(fixture.componentInstance.subscriptionError).toContain('No pudimos iniciar el pago');
+    expect(errorSpy).toHaveBeenCalled();
+
+    vi.unstubAllGlobals();
+    fixture.destroy();
+  });
+
   it('should block audits and show an alert when the plan video limit is reached', async () => {
     const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     fixture.componentInstance.videosMonitoreados = fixture.componentInstance.limiteVideos;
+    fixture.componentInstance.urlVideo = 'https://www.youtube.com/watch?v=abcdefghijk';
 
-    await fixture.componentInstance.iniciarAuditoria();
+    await fixture.componentInstance.iniciarAuditoria('youtube');
     fixture.detectChanges();
 
     expect(warnSpy).toHaveBeenCalledWith(
@@ -150,10 +704,9 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('[role="alert"]')?.textContent).toContain(
       'Mejora tu plan a Pro o Agencia para desbloquear más videos y seguir auditando.',
     );
-    expect(fixture.nativeElement.querySelector('.plan-alert-button')?.textContent).toContain(
-      'Ver Planes de Suscripción',
-    );
+    expect(
+      fixture.nativeElement.querySelector('.plan-alert .plan-alert-button')?.textContent,
+    ).toContain('Ver Planes de Suscripción');
     expect(addDocMock).not.toHaveBeenCalled();
-    expect(getDocsMock).not.toHaveBeenCalled();
   });
 });
