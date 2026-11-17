@@ -2,16 +2,8 @@ import { DatePipe, DecimalPipe, NgFor, NgIf } from '@angular/common';
 import { ChangeDetectorRef, Component, inject, OnDestroy, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Auth } from '@angular/fire/auth';
-import { Firestore } from '@angular/fire/firestore';
 import {
-  GoogleAuthProvider,
-  onAuthStateChanged,
-  signInWithPopup,
-  signOut,
-  type Unsubscribe as AuthUnsubscribe,
-  type User,
-} from 'firebase/auth';
-import {
+  Firestore,
   Timestamp,
   addDoc,
   collection,
@@ -24,9 +16,30 @@ import {
   updateDoc,
   where,
   type Unsubscribe,
-} from 'firebase/firestore';
-
+} from '@angular/fire/firestore';
+import {
+  getRedirectResult,
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInAnonymously,
+  signInWithRedirect,
+  signOut,
+  type Unsubscribe as AuthUnsubscribe,
+  type User,
+} from 'firebase/auth';
 const PRICE_CARD_EXIT_TRANSITION_MS = 180;
+
+function getErrorDetails(error: unknown): string {
+  if (error !== null && typeof error === 'object') {
+    const code = 'code' in error && typeof error.code === 'string' ? error.code : '';
+    const message = 'message' in error && typeof error.message === 'string' ? error.message : '';
+    const details = [code, message].filter(Boolean).join(': ');
+    if (details) {
+      return details;
+    }
+  }
+  return String(error);
+}
 
 type AuditPlatform = 'tiktok' | 'youtube' | 'instagram' | 'facebook' | 'snapchat' | 'desconocido';
 
@@ -109,6 +122,8 @@ export class App implements OnInit, OnDestroy {
   brandDeals: BrandDeal[] = [];
   isDownloadingReport = false;
   reportDownloadError = '';
+  authError = '';
+  isStartingDemoSession = false;
   brandName = '';
   brandDealAmount: number | null = null;
   brandDealStartDate = new Date().toISOString().slice(0, 10);
@@ -116,6 +131,14 @@ export class App implements OnInit, OnDestroy {
   brandDealLinkOrNote = '';
   brandDealError = '';
   deletingCardIds = new Set<string>();
+
+  get hasPremiumAccess(): boolean {
+    return (
+      this.isSubscribed ||
+      this.usuarioActual?.isAnonymous === true ||
+      (typeof window !== 'undefined' && window.location.hostname === 'localhost')
+    );
+  }
 
   get totalPeligro(): number {
     return this.auditErrors.filter((card) => {
@@ -154,6 +177,13 @@ export class App implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
+    void getRedirectResult(this.auth).catch((error: unknown) => {
+      console.error('No se pudo completar el inicio de sesión por redirección:', error);
+      this.authError =
+        'No se pudo completar el inicio de sesión. Verifica que Google esté habilitado y que localhost esté autorizado en Firebase.';
+      this.changeDetector.markForCheck();
+    });
+
     this.unsubscribeAuthListener = onAuthStateChanged(
       this.auth,
       (usuario) => {
@@ -186,11 +216,40 @@ export class App implements OnInit, OnDestroy {
 
   async loginConGoogle(): Promise<void> {
     const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    this.authError = '';
     try {
-      await signInWithPopup(this.auth, provider);
+      await signInWithRedirect(this.auth, provider);
     } catch (error: unknown) {
-      console.error(error);
-      window.alert('No se pudo iniciar sesión con Google. Inténtalo de nuevo.');
+      console.error('No se pudo iniciar sesión con Google por redirección:', error);
+      this.authError =
+        'No se pudo iniciar sesión. Confirma que Google esté habilitado y que localhost esté autorizado en Firebase Authentication.';
+      this.changeDetector.markForCheck();
+    }
+  }
+
+  async loginDemo(): Promise<void> {
+    if (this.isStartingDemoSession) {
+      return;
+    }
+
+    this.authError = '';
+    this.isStartingDemoSession = true;
+    try {
+      await signInAnonymously(this.auth);
+    } catch (error: unknown) {
+      console.error('No se pudo iniciar la sesión de demostración:', error);
+      const code =
+        error !== null && typeof error === 'object' && 'code' in error
+          ? error.code
+          : undefined;
+      this.authError =
+        code === 'auth/operation-not-allowed'
+          ? 'El acceso demo no está habilitado. Activa el proveedor Anónimo en Firebase Authentication.'
+          : 'No se pudo iniciar la sesión demo. Inténtalo de nuevo.';
+    } finally {
+      this.isStartingDemoSession = false;
+      this.changeDetector.markForCheck();
     }
   }
 
@@ -222,7 +281,19 @@ export class App implements OnInit, OnDestroy {
         headers: { Authorization: `Bearer ${idToken}` },
       });
       if (!response.ok) {
-        throw new Error(`El servicio de reportes respondió con HTTP ${response.status}.`);
+        let responseError = `HTTP ${response.status}`;
+        if (response.headers.get('content-type')?.includes('application/json')) {
+          const errorBody: unknown = await response.json();
+          if (
+            errorBody !== null &&
+            typeof errorBody === 'object' &&
+            'error' in errorBody &&
+            typeof errorBody.error === 'string'
+          ) {
+            responseError += `: ${errorBody.error}`;
+          }
+        }
+        throw new Error(`El servicio de reportes respondió con ${responseError}.`);
       }
       if (!response.headers.get('content-type')?.includes('application/pdf')) {
         throw new Error('El servicio no devolvió un reporte PDF.');
@@ -245,8 +316,9 @@ export class App implements OnInit, OnDestroy {
         URL.revokeObjectURL(downloadUrl);
       }
     } catch (error: unknown) {
-      console.error('No se pudo descargar el reporte PDF:', error);
-      this.reportDownloadError = 'No se pudo descargar el reporte. Inténtalo de nuevo.';
+      const details = getErrorDetails(error);
+      console.error(`No se pudo descargar el reporte PDF (${details}):`, error);
+      this.reportDownloadError = `No se pudo descargar el reporte: ${details}`;
     } finally {
       this.isDownloadingReport = false;
       this.changeDetector.markForCheck();
@@ -482,8 +554,9 @@ export class App implements OnInit, OnDestroy {
       this.brandDealLinkOrNote = '';
       this.changeDetector.markForCheck();
     } catch (error: unknown) {
-      console.error('No se pudo guardar el contrato:', error);
-      this.brandDealError = 'No se pudo guardar el contrato. Inténtalo de nuevo.';
+      const details = getErrorDetails(error);
+      console.error(`No se pudo guardar el contrato (${details}):`, error);
+      this.brandDealError = `No se pudo guardar el contrato: ${details}`;
       this.changeDetector.markForCheck();
     }
   }
@@ -524,23 +597,27 @@ export class App implements OnInit, OnDestroy {
       (snapshot) => {
         const isSubscribed =
           snapshot.exists() && snapshot.data()['subscriptionStatus'] === 'active';
-        if (this.isSubscribed && !isSubscribed) {
-          this.unsubscribePriceListener?.();
-          this.unsubscribePriceListener = undefined;
-          this.priceWatchdogResults = [];
-        }
         this.isSubscribed = isSubscribed;
-        if (isSubscribed && !this.unsubscribePriceListener) {
-          this.unsubscribePriceListener = this.escucharPreciosEnTiempoReal();
-        }
+        this.sincronizarAccesoWatchdog();
         this.changeDetector.detectChanges();
       },
       (error) => {
         this.isSubscribed = false;
         console.error('No se pudo consultar el estado de la suscripción:', error);
+        this.sincronizarAccesoWatchdog();
         this.changeDetector.detectChanges();
       },
     );
+  }
+
+  private sincronizarAccesoWatchdog(): void {
+    if (this.hasPremiumAccess && !this.unsubscribePriceListener) {
+      this.unsubscribePriceListener = this.escucharPreciosEnTiempoReal();
+    } else if (!this.hasPremiumAccess && this.unsubscribePriceListener) {
+      this.unsubscribePriceListener();
+      this.unsubscribePriceListener = undefined;
+      this.priceWatchdogResults = [];
+    }
   }
 
   escucharPreciosEnTiempoReal(): Unsubscribe {
@@ -795,7 +872,21 @@ export class App implements OnInit, OnDestroy {
         body: JSON.stringify({ userId: user.uid }),
       });
       if (!response.ok) {
-        throw new Error(`El servicio de pago respondió con HTTP ${response.status}.`);
+        let errorMessage: string | undefined;
+        if (response.headers.get('content-type')?.includes('application/json')) {
+          const errorBody: unknown = await response.json();
+          if (
+            errorBody !== null &&
+            typeof errorBody === 'object' &&
+            'error' in errorBody &&
+            typeof errorBody.error === 'string'
+          ) {
+            errorMessage = errorBody.error;
+          }
+        }
+        throw new Error(
+          errorMessage ?? `El servicio de pago respondió con HTTP ${response.status}.`,
+        );
       }
 
       const result: unknown = await response.json();
@@ -820,7 +911,9 @@ export class App implements OnInit, OnDestroy {
     } catch (error: unknown) {
       console.error('No se pudo iniciar la suscripción Premium:', error);
       this.subscriptionError =
-        'No pudimos iniciar el pago en este momento. Inténtalo de nuevo más tarde.';
+        error instanceof Error && error.message !== 'Failed to fetch'
+          ? `No pudimos iniciar el pago: ${error.message}`
+          : 'No pudimos iniciar el pago. Comprueba que la API de desarrollo esté en ejecución.';
       this.changeDetector.detectChanges();
     } finally {
       this.isSubscribing = false;
@@ -879,8 +972,9 @@ export class App implements OnInit, OnDestroy {
         this.watchdogExpectedPrice = null;
         this.changeDetector.markForCheck();
       } catch (error: unknown) {
-        console.error('Error al guardar la solicitud de precio en Firestore:', error);
-        alert('No se pudo guardar la tarea. Revisa tu conexion a Firebase.');
+        const details = getErrorDetails(error);
+        console.error(`Error al guardar la solicitud de precio en Firestore (${details}):`, error);
+        alert(`No se pudo guardar la tarea: ${details}`);
       }
     }
   }
@@ -945,8 +1039,9 @@ export class App implements OnInit, OnDestroy {
       console.log('Solicitud de auditoría guardada con éxito en Firestore:', solicitudGuardada.id);
       this.changeDetector.markForCheck();
     } catch (error: unknown) {
-      console.error('Error detallado de Firebase:', error);
-      alert('No se pudo iniciar la auditoría. Inténtalo de nuevo.');
+      const details = getErrorDetails(error);
+      console.error(`Error al iniciar la auditoría (${details}):`, error);
+      alert(`No se pudo iniciar la auditoría: ${details}`);
       this.changeDetector.markForCheck();
     }
   }

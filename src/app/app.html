@@ -861,7 +861,7 @@
       </article>
     </div>
 
-    <div *ngIf="isSubscribed" class="dashboard-metrics" aria-label="Desglose de auditorías">
+    <div *ngIf="hasPremiumAccess" class="dashboard-metrics" aria-label="Desglose de auditorías">
       <article class="dashboard-metric">
         <span aria-hidden="true">🔗</span>
         <div>
@@ -885,7 +885,7 @@
       </article>
     </div>
     <section
-      *ngIf="!isSubscribed"
+      *ngIf="!hasPremiumAccess"
       class="premium-locked-preview premium-metrics-preview"
       aria-label="Desglose detallado disponible con Premium"
     >
@@ -915,7 +915,7 @@
     </section>
   </section>
 
-  <section *ngIf="!isSubscribed" class="premium-upsell" aria-labelledby="premium-title">
+  <section *ngIf="!hasPremiumAccess" class="premium-upsell" aria-labelledby="premium-title">
     <div>
       <p class="eyebrow">CreatorGuard Premium</p>
       <h3 id="premium-title">Desbloquea el panel avanzado</h3>
@@ -1129,7 +1129,7 @@
   <!-- HERRAMIENTA 2: PRICE WATCHDOG (MONITOR DE PRECIOS)       -->
   <!-- ======================================================== -->
   <section
-    *ngIf="!isSubscribed"
+    *ngIf="!hasPremiumAccess"
     class="premium-locked-preview premium-watchdog-preview"
     aria-label="Price Watchdog y reportes PDF disponibles con Premium"
   >
@@ -1160,7 +1160,7 @@
       <span>Premium desbloquea el Price Watchdog y la descarga de reportes PDF</span>
     </div>
   </section>
-  <section *ngIf="isSubscribed" class="tool-section price-watchdog-box">
+  <section *ngIf="hasPremiumAccess" class="tool-section price-watchdog-box">
     <h2>🔍 Herramienta 2: Price Watchdog</h2>
     <p class="tool-description">
       Monitoreo automático de precios de afiliados a través de tu Canal Chrome.
@@ -1276,6 +1276,7 @@
       <p class="welcome-copy">
         Inicia sesión para revisar enlaces, monitorear precios y gestionar tus auditorías.
       </p>
+      <p *ngIf="authError" class="subscription-error" role="alert">{{ authError }}</p>
       <button class="google-login-button" type="button" (click)="loginConGoogle()">
         <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
           <path
@@ -1297,6 +1298,17 @@
         </svg>
         Continuar con Google
       </button>
+      <button
+        class="demo-login-button"
+        type="button"
+        (click)="loginDemo()"
+        [disabled]="isStartingDemoSession"
+      >
+        {{ isStartingDemoSession ? 'Iniciando sesión demo…' : 'Entrar con Correo / Demo' }}
+      </button>
+      <p class="demo-login-note">
+        El acceso demo crea un usuario anónimo de Firebase con UID propio.
+      </p>
     </section>
   </main>
 </ng-template>

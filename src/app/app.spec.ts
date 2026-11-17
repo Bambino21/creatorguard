@@ -1,7 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { Auth } from '@angular/fire/auth';
-import { Firestore } from '@angular/fire/firestore';
-import { Timestamp } from 'firebase/firestore';
+import { Firestore, Timestamp } from '@angular/fire/firestore';
 import { App } from './app';
 
 const {
@@ -11,6 +10,7 @@ const {
   docMock,
   authInstance,
   authState,
+  getRedirectResultMock,
   firestoreInstance,
   limitMock,
   onSnapshotMock,
@@ -18,7 +18,8 @@ const {
   orderByMock,
   queryMock,
   subscriptionState,
-  signInWithPopupMock,
+  signInAnonymouslyMock,
+  signInWithRedirectMock,
   signOutMock,
   updateDocMock,
   whereMock,
@@ -37,6 +38,7 @@ const {
       getIdToken: vi.fn().mockResolvedValue('test-id-token'),
     } as Record<string, unknown> | null,
   },
+  getRedirectResultMock: vi.fn(),
   firestoreInstance: { name: 'mock-db' },
   limitMock: vi.fn(),
   onSnapshotMock: vi.fn((reference: { name?: string }, onNext: (snapshot: unknown) => void) => {
@@ -54,7 +56,8 @@ const {
   }),
   orderByMock: vi.fn(),
   queryMock: vi.fn(),
-  signInWithPopupMock: vi.fn(),
+  signInAnonymouslyMock: vi.fn(),
+  signInWithRedirectMock: vi.fn(),
   signOutMock: vi.fn(),
   updateDocMock: vi.fn(),
   subscriptionState: { status: 'inactive' },
@@ -64,14 +67,17 @@ const {
 vi.mock('firebase/auth', () => ({
   GoogleAuthProvider: class {
     providerId = 'google.com';
+    setCustomParameters = vi.fn();
   },
+  getRedirectResult: getRedirectResultMock,
   onAuthStateChanged: onAuthStateChangedMock,
-  signInWithPopup: signInWithPopupMock,
+  signInAnonymously: signInAnonymouslyMock,
+  signInWithRedirect: signInWithRedirectMock,
   signOut: signOutMock,
 }));
 
-vi.mock('firebase/firestore', async (importOriginal) => {
-  const firestore = await importOriginal<typeof import('firebase/firestore')>();
+vi.mock('@angular/fire/firestore', async (importOriginal) => {
+  const firestore = await importOriginal<typeof import('@angular/fire/firestore')>();
   return {
     ...firestore,
     addDoc: addDocMock,
@@ -108,7 +114,9 @@ describe('App', () => {
     addDocMock.mockResolvedValue({ id: 'request-1' });
     deleteDocMock.mockResolvedValue(undefined);
     updateDocMock.mockResolvedValue(undefined);
-    signInWithPopupMock.mockResolvedValue(undefined);
+    signInWithRedirectMock.mockResolvedValue(undefined);
+    signInAnonymouslyMock.mockResolvedValue({ user: { uid: 'demo-user-1' } });
+    getRedirectResultMock.mockResolvedValue(null);
     signOutMock.mockResolvedValue(undefined);
     await TestBed.configureTestingModule({
       imports: [App],
@@ -124,7 +132,7 @@ describe('App', () => {
     const app = fixture.componentInstance;
     fixture.detectChanges();
     expect(app).toBeTruthy();
-    expect(collectionMock).not.toHaveBeenCalledWith({ name: 'mock-db' }, 'solicitudes_precios');
+    expect(collectionMock).toHaveBeenCalledWith({ name: 'mock-db' }, 'solicitudes_precios');
     expect(collectionMock).toHaveBeenCalledWith({ name: 'mock-db' }, 'monitores');
     expect(onSnapshotMock).toHaveBeenCalledWith(
       queryMock.mock.results[0]?.value,
@@ -169,7 +177,7 @@ describe('App', () => {
       alertSent: false,
     });
 
-    const contractsListener = onSnapshotMock.mock.calls[5]?.[1] as unknown as
+    const contractsListener = onSnapshotMock.mock.calls[6]?.[1] as unknown as
       | ((snapshot: {
           docs: Array<{ id: string; data: () => Record<string, unknown> }>;
         }) => void)
@@ -217,7 +225,7 @@ describe('App', () => {
     expect(collectionMock).toHaveBeenCalledWith({ name: 'mock-db' }, 'alertas');
     expect(whereMock).toHaveBeenCalledWith('userId', '==', 'user-1');
 
-    const alertsListener = onSnapshotMock.mock.calls[4]?.[1] as unknown as
+    const alertsListener = onSnapshotMock.mock.calls[5]?.[1] as unknown as
       | ((snapshot: {
           docs: Array<{ id: string; data: () => Record<string, unknown> }>;
         }) => void)
@@ -303,6 +311,29 @@ describe('App', () => {
     }
   });
 
+  it('should display the report API error when PDF download fails', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 401,
+        headers: new Headers({ 'Content-Type': 'application/json' }),
+        json: vi.fn().mockResolvedValue({ error: 'La sesión de usuario no es válida.' }),
+      }),
+    );
+
+    await fixture.componentInstance.descargarReportePDF();
+
+    expect(fixture.componentInstance.reportDownloadError).toContain('HTTP 401');
+    expect(fixture.componentInstance.reportDownloadError).toContain(
+      'La sesión de usuario no es válida.',
+    );
+    vi.unstubAllGlobals();
+    fixture.destroy();
+  });
+
   it('should save price-watch requests to the CreatorGuard Firestore database', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
@@ -326,6 +357,48 @@ describe('App', () => {
     expect(alertSpy).toHaveBeenCalledWith('¡Monitoreo de precio activado con éxito!');
     expect(fixture.componentInstance.watchdogUrl).toBe('');
     expect(fixture.componentInstance.watchdogExpectedPrice).toBeNull();
+  });
+
+  it('should show the Firebase error code when saving a price-watch request fails', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    const firebaseError = Object.assign(new Error('Missing or insufficient permissions.'), {
+      code: 'permission-denied',
+    });
+    addDocMock.mockRejectedValueOnce(firebaseError);
+    fixture.componentInstance.watchdogUrl = 'https://example.com/product';
+    fixture.componentInstance.watchdogExpectedPrice = '19.99';
+
+    await fixture.componentInstance.enviarPrecioAlBot();
+
+    expect(alertSpy).toHaveBeenCalledWith(
+      'No se pudo guardar la tarea: permission-denied: Missing or insufficient permissions.',
+    );
+    fixture.destroy();
+  });
+
+  it('should show the Firebase error code when saving a contract fails', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const firebaseError = Object.assign(new Error('Missing or insufficient permissions.'), {
+      code: 'permission-denied',
+    });
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fixture.componentInstance.brandName = 'Acme';
+    fixture.componentInstance.brandDealAmount = 100;
+    fixture.componentInstance.brandDealStartDate = '2026-01-01';
+    fixture.componentInstance.brandDealEndDate = '2026-12-01';
+    addDocMock.mockRejectedValueOnce(firebaseError);
+
+    await fixture.componentInstance.crearContrato();
+
+    expect(fixture.componentInstance.brandDealError).toContain('permission-denied');
+    expect(errorSpy).toHaveBeenCalledWith(
+      'No se pudo guardar el contrato (permission-denied: Missing or insufficient permissions.):',
+      firebaseError,
+    );
+    fixture.destroy();
   });
 
   it('should calculate the risk semaphore from completed audit results', () => {
@@ -446,6 +519,9 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('.google-login-button')?.textContent).toContain(
       'Continuar con Google',
     );
+    expect(fixture.nativeElement.querySelector('.demo-login-button')?.textContent).toContain(
+      'Entrar con Correo / Demo',
+    );
     expect(fixture.nativeElement.querySelector('.dashboard')).toBeNull();
     fixture.destroy();
   });
@@ -473,12 +549,74 @@ describe('App', () => {
     await fixture.componentInstance.loginConGoogle();
     await fixture.componentInstance.logout();
 
-    expect(signInWithPopupMock).toHaveBeenCalledOnce();
-    expect(signInWithPopupMock.mock.calls[0]?.[0]).toEqual(
+    expect(signInWithRedirectMock).toHaveBeenCalledOnce();
+    expect(signInWithRedirectMock.mock.calls[0]?.[0]).toEqual(
       expect.objectContaining({ name: 'mock-auth' }),
     );
-    expect(signInWithPopupMock.mock.calls[0]?.[1]).toEqual({ providerId: 'google.com' });
+    expect(signInWithRedirectMock.mock.calls[0]?.[1]).toEqual(
+      expect.objectContaining({ providerId: 'google.com' }),
+    );
+    expect(
+      (
+        signInWithRedirectMock.mock.calls[0]?.[1] as {
+          setCustomParameters: ReturnType<typeof vi.fn>;
+        }
+      )
+        .setCustomParameters,
+    ).toHaveBeenCalledWith({ prompt: 'select_account' });
     expect(signOutMock).toHaveBeenCalledWith(expect.objectContaining({ name: 'mock-auth' }));
+    fixture.destroy();
+  });
+
+  it('should use Google redirect sign-in directly', async () => {
+    const fixture = TestBed.createComponent(App);
+
+    await fixture.componentInstance.loginConGoogle();
+
+    expect(signInWithRedirectMock).toHaveBeenCalledOnce();
+    expect(signInWithRedirectMock).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'mock-auth' }),
+      expect.objectContaining({ providerId: 'google.com' }),
+    );
+    expect(fixture.componentInstance.authError).toBe('');
+    fixture.destroy();
+  });
+
+  it('should display an error when redirect sign-in fails', async () => {
+    signInWithRedirectMock.mockRejectedValueOnce(new Error('Redirect failed'));
+    const fixture = TestBed.createComponent(App);
+
+    await fixture.componentInstance.loginConGoogle();
+
+    expect(fixture.componentInstance.authError).toContain('Google esté habilitado');
+    fixture.destroy();
+  });
+
+  it('should start a Firebase anonymous demo session', async () => {
+    const fixture = TestBed.createComponent(App);
+
+    await fixture.componentInstance.loginDemo();
+
+    expect(signInAnonymouslyMock).toHaveBeenCalledOnce();
+    expect(signInAnonymouslyMock).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'mock-auth' }),
+    );
+    expect(fixture.componentInstance.authError).toBe('');
+    fixture.destroy();
+  });
+
+  it('should explain when anonymous authentication is disabled', async () => {
+    signInAnonymouslyMock.mockRejectedValueOnce(
+      Object.assign(new Error('Anonymous auth disabled'), {
+        code: 'auth/operation-not-allowed',
+      }),
+    );
+    const fixture = TestBed.createComponent(App);
+
+    await fixture.componentInstance.loginDemo();
+
+    expect(fixture.componentInstance.authError).toContain('proveedor Anónimo');
+    expect(fixture.componentInstance.isStartingDemoSession).toBe(false);
     fixture.destroy();
   });
 
@@ -606,8 +744,13 @@ describe('App', () => {
 
     await fixture.componentInstance.iniciarAuditoria('youtube');
 
-    expect(errorSpy).toHaveBeenCalledWith('Error detallado de Firebase:', firebaseError);
-    expect(alertSpy).toHaveBeenCalledWith('No se pudo iniciar la auditoría. Inténtalo de nuevo.');
+    expect(errorSpy).toHaveBeenCalledWith(
+      'Error al iniciar la auditoría (permission-denied: Missing or insufficient permissions.):',
+      firebaseError,
+    );
+    expect(alertSpy).toHaveBeenCalledWith(
+      'No se pudo iniciar la auditoría: permission-denied: Missing or insufficient permissions.',
+    );
     fixture.destroy();
   });
 
@@ -645,7 +788,7 @@ describe('App', () => {
   it('should render all Link Auditor monitor statuses from Firestore', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
-    const auditListener = onSnapshotMock.mock.calls[1]?.[1] as unknown as
+    const auditListener = onSnapshotMock.mock.calls[2]?.[1] as unknown as
       | ((snapshot: { docs: Array<{ id: string; data: () => Record<string, unknown> }> }) => void)
       | undefined;
 
@@ -852,16 +995,16 @@ describe('App', () => {
     fixture.destroy();
   });
 
-  it('should unlock premium dashboard features from the current user subscription document', () => {
+  it('should unlock premium dashboard features in local development', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
 
     expect(docMock).toHaveBeenCalledWith({ name: 'mock-db' }, 'users', 'user-1');
-    expect(fixture.nativeElement.querySelector('.price-watchdog-box')).toBeNull();
-    expect(fixture.nativeElement.querySelector('.premium-upsell')).not.toBeNull();
-    expect(fixture.nativeElement.querySelector('.premium-metrics-preview')).not.toBeNull();
-    expect(fixture.nativeElement.querySelector('.premium-watchdog-preview')).not.toBeNull();
-    expect(fixture.nativeElement.querySelectorAll('.premium-lock-icon')).toHaveLength(2);
+    expect(fixture.componentInstance.hasPremiumAccess).toBe(true);
+    expect(fixture.nativeElement.querySelector('.price-watchdog-box')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.premium-upsell')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.premium-metrics-preview')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.premium-watchdog-preview')).toBeNull();
 
     const subscriptionListener = onSnapshotMock.mock.calls[0]?.[1] as unknown as (snapshot: {
       exists: () => boolean;
@@ -885,7 +1028,12 @@ describe('App', () => {
   it('should report a controlled error when checkout cannot be started', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
-    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 503 });
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 400,
+      headers: new Headers({ 'Content-Type': 'application/json' }),
+      json: vi.fn().mockResolvedValue({ error: 'Se requiere priceId o configurar STRIPE_PRICE_ID.' }),
+    });
     vi.stubGlobal('fetch', fetchMock);
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -904,7 +1052,7 @@ describe('App', () => {
       }),
     );
     expect(fixture.componentInstance.isSubscribing).toBe(false);
-    expect(fixture.componentInstance.subscriptionError).toContain('No pudimos iniciar el pago');
+    expect(fixture.componentInstance.subscriptionError).toContain('STRIPE_PRICE_ID');
     expect(errorSpy).toHaveBeenCalled();
 
     vi.unstubAllGlobals();
