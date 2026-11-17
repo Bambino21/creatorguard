@@ -1,0 +1,52 @@
+import { Router } from 'express';
+import { generateCreatorPDFReport } from './services/pdf-report-generator';
+
+type AuthenticatedUser = { uid: string };
+type VerifyIdToken = (token: string) => Promise<AuthenticatedUser>;
+type LoadCreatorScans = (userId: string) => Promise<Record<string, unknown>[]>;
+
+export function createPdfReportRouter(
+  verifyIdToken: VerifyIdToken,
+  loadCreatorScans: LoadCreatorScans,
+): Router {
+  const router = Router();
+
+  router.get('/', async (req, res) => {
+    const bearerToken = req.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
+    if (!bearerToken) {
+      res.status(401).json({ error: 'Se requiere autenticación para descargar el reporte.' });
+      return;
+    }
+
+    let authenticatedUser: AuthenticatedUser;
+    try {
+      authenticatedUser = await verifyIdToken(bearerToken);
+    } catch (error: unknown) {
+      console.warn('Se rechazó una solicitud de reporte con un token inválido:', error);
+      res.status(401).json({ error: 'La sesión de usuario no es válida.' });
+      return;
+    }
+
+    try {
+      const scans = await loadCreatorScans(authenticatedUser.uid);
+      const report = await generateCreatorPDFReport(authenticatedUser.uid, scans);
+      if (!report) {
+        throw new Error('El generador no pudo crear el reporte PDF.');
+      }
+
+      res
+        .status(200)
+        .set({
+          'Cache-Control': 'no-store',
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': 'attachment; filename="CreatorGuard-Reporte.pdf"',
+        })
+        .send(report);
+    } catch (error: unknown) {
+      console.error(`No se pudo generar el reporte PDF para ${authenticatedUser.uid}:`, error);
+      res.status(500).json({ error: 'No se pudo generar el reporte PDF.' });
+    }
+  });
+
+  return router;
+}

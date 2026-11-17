@@ -6,16 +6,6 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function ownsCurrentUserDocument() {
-      return isSignedIn() &&
-        resource.data.currentUserId == request.auth.uid;
-    }
-
-    function ownsNewCurrentUserDocument() {
-      return isSignedIn() &&
-        request.resource.data.currentUserId == request.auth.uid;
-    }
-
     function ownsUserDocument() {
       return isSignedIn() &&
         resource.data.userId == request.auth.uid;
@@ -27,11 +17,28 @@ service cloud.firestore {
     }
 
     match /solicitudes_auditoria/{requestId} {
-      allow read: if ownsCurrentUserDocument();
-      allow create: if ownsNewCurrentUserDocument();
-      allow update: if ownsCurrentUserDocument() &&
-        ownsNewCurrentUserDocument();
-      allow delete: if ownsCurrentUserDocument();
+      allow read: if ownsUserDocument();
+      allow create: if ownsNewUserDocument();
+      allow update: if ownsUserDocument() &&
+        ownsNewUserDocument();
+      allow delete: if ownsUserDocument();
+    }
+
+    match /monitores/{monitorId} {
+      allow read, delete: if ownsUserDocument();
+      allow create: if ownsNewUserDocument();
+      allow update: if false;
+    }
+
+    match /solicitudes_precios/{requestId} {
+      allow read, delete: if ownsUserDocument();
+      allow create: if ownsNewUserDocument();
+      allow update: if ownsUserDocument() &&
+        ownsNewUserDocument();
+    }
+
+    match /alertas/{alertId} {
+      allow read, update, delete: if ownsUserDocument();
     }
 
     match /scans_history/{scanId} {

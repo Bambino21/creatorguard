@@ -1,5 +1,39 @@
+import { Timestamp, type Firestore } from 'firebase-admin/firestore';
+
+export interface AlertOptions {
+  tipo?: string;
+  url?: string;
+}
+
 export class NotificationService {
-  static async sendAlert(userId: string, title: string, message: string): Promise<void> {
+  private static firestore: Firestore | undefined;
+
+  static configureFirestore(db: Firestore): void {
+    this.firestore = db;
+  }
+
+  static async sendAlert(
+    userId: string,
+    title: string,
+    message: string,
+    options: AlertOptions = {},
+  ): Promise<void> {
+    if (!userId.trim()) {
+      throw new Error('Se requiere un userId para guardar una alerta.');
+    }
+    if (!this.firestore) {
+      throw new Error('NotificationService no tiene Firestore configurado.');
+    }
+
+    await this.firestore.collection('alertas').add({
+      userId,
+      tipo: options.tipo ?? 'notificacion',
+      mensaje: message,
+      url: options.url ?? '',
+      leida: false,
+      createdAt: Timestamp.now(),
+    });
+
     const discordWebhookUrl = process.env.DISCORD_WEBHOOK_URL;
     const telegramBotToken = process.env.TELEGRAM_BOT_TOKEN;
     const telegramChatId = process.env.TELEGRAM_CHAT_ID;

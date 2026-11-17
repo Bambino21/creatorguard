@@ -122,6 +122,188 @@
     box-shadow: 0 8px 28px #26334d08;
   }
 
+  .alerts-panel {
+    margin-bottom: 22px;
+    padding: 22px;
+    border: 1px solid #e7ebf3;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 8px 28px #26334d08;
+  }
+
+  .alerts-panel h3 {
+    margin: 0 0 14px;
+    font-size: 17px;
+  }
+
+  .alerts-list {
+    display: grid;
+    gap: 10px;
+  }
+
+  .creator-alert {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 12px;
+    padding: 14px;
+    border: 1px solid #e7ebf3;
+    border-radius: 12px;
+    background: #f8f9fc;
+  }
+
+  .creator-alert.unread {
+    border-color: #c9c5ff;
+    background: #f5f4ff;
+  }
+
+  .creator-alert p {
+    margin: 5px 0 0;
+    color: #536078;
+    font-size: 13px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+
+  .creator-alert time {
+    color: #8994a8;
+    font-size: 11px;
+  }
+
+  .creator-alert button {
+    align-self: center;
+    padding: 8px 10px;
+    border: 1px solid #d9ddec;
+    border-radius: 8px;
+    background: white;
+    color: #5146d8;
+    cursor: pointer;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 650;
+  }
+
+  .contracts-panel {
+    margin-bottom: 22px;
+    padding: 22px;
+    border: 1px solid #e7ebf3;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 8px 28px #26334d08;
+  }
+
+  .contracts-panel h3 {
+    margin: 0 0 14px;
+    font-size: 17px;
+  }
+
+  .contract-form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+
+  .contract-form label {
+    display: grid;
+    gap: 5px;
+    color: #536078;
+    font-size: 12px;
+    font-weight: 650;
+  }
+
+  .contract-form input {
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 10px;
+    border: 1px solid #d9ddec;
+    border-radius: 8px;
+    color: #17233d;
+    font: inherit;
+    font-size: 13px;
+  }
+
+  .contract-form .contract-wide {
+    grid-column: 1 / -1;
+  }
+
+  .contract-form button,
+  .contract-actions button {
+    min-height: 38px;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: 8px;
+    background: #5146d8;
+    color: white;
+    cursor: pointer;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 650;
+  }
+
+  .contract-form button {
+    justify-self: start;
+  }
+
+  .contract-form .contract-form-error {
+    margin: 0;
+    color: #b4232c;
+    font-size: 12px;
+  }
+
+  .contracts-list {
+    display: grid;
+    gap: 10px;
+  }
+
+  .contract-card {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 14px;
+    border: 1px solid #e7ebf3;
+    border-radius: 12px;
+    background: #f8f9fc;
+  }
+
+  .contract-card h4 {
+    margin: 0;
+    font-size: 14px;
+  }
+
+  .contract-card p {
+    margin: 5px 0 0;
+    color: #536078;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+
+  .contract-status {
+    display: inline-block;
+    margin-top: 7px;
+    color: #6b63c7;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+  }
+
+  .contract-actions {
+    display: flex;
+    flex: 0 0 auto;
+    gap: 7px;
+  }
+
+  .contract-actions .contract-delete {
+    background: #fff1f1;
+    color: #b4232c;
+  }
+
+  .contracts-empty {
+    margin: 0;
+    color: #8994a8;
+    font-size: 13px;
+  }
+
   .section-heading {
     justify-content: space-between;
     gap: 18px;
@@ -283,6 +465,30 @@
     outline-offset: 3px;
   }
 
+  .report-button {
+    min-height: 44px;
+    padding: 0 14px;
+    border: 1px solid #d9ddec;
+    border-radius: 10px;
+    background: white;
+    color: #5146d8;
+    cursor: pointer;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  .report-button:disabled {
+    cursor: wait;
+    opacity: 0.65;
+  }
+
+  .report-download-error {
+    margin: 0;
+    color: #b4232c;
+    font-size: 12px;
+  }
+
   .bottom-note {
     margin: 19px 0 0;
     color: #9aa4b6;
@@ -357,6 +563,22 @@
     .audit-button {
       width: 100%;
     }
+
+    .contract-form {
+      grid-template-columns: 1fr;
+    }
+
+    .contract-form .contract-wide {
+      grid-column: auto;
+    }
+
+    .contract-card {
+      flex-direction: column;
+    }
+
+    .contract-actions {
+      flex-wrap: wrap;
+    }
   }
 
   @media (max-width: 440px) {
@@ -366,6 +588,11 @@
     }
 
     .risk-panel {
+      padding: 18px;
+    }
+
+    .contracts-panel,
+    .alerts-panel {
       padding: 18px;
     }
 
@@ -431,6 +658,115 @@
     </p>
   </section>
 
+  <section *ngIf="alertas.length" class="alerts-panel" aria-labelledby="alerts-title">
+    <h3 id="alerts-title">Tus alertas</h3>
+    <div class="alerts-list">
+      <article
+        *ngFor="let alerta of alertas"
+        class="creator-alert"
+        [class.unread]="!alerta.leida"
+      >
+        <div>
+          <strong>{{ alerta.tipo }}</strong>
+          <p>{{ alerta.mensaje }}</p>
+          <p *ngIf="alerta.url">{{ alerta.url }}</p>
+          <time>{{ alerta.createdAt.toDate() | date: 'short' }}</time>
+        </div>
+        <button
+          *ngIf="!alerta.leida"
+          type="button"
+          (click)="marcarAlertaLeida(alerta.id)"
+          [attr.aria-label]="'Marcar alerta como leída: ' + alerta.mensaje"
+        >
+          Marcar leída
+        </button>
+      </article>
+    </div>
+  </section>
+
+  <section class="contracts-panel" aria-labelledby="contracts-title">
+    <h3 id="contracts-title">Brand Deal Tracker</h3>
+    <div class="contract-form">
+      <label>
+        Marca *
+        <input
+          name="brandName"
+          [(ngModel)]="brandName"
+          maxlength="120"
+          autocomplete="organization"
+          required
+        />
+      </label>
+      <label>
+        Monto *
+        <input
+          name="brandDealAmount"
+          [(ngModel)]="brandDealAmount"
+          type="number"
+          min="0"
+          step="0.01"
+          required
+        />
+      </label>
+      <label>
+        Fecha de inicio *
+        <input name="brandDealStartDate" [(ngModel)]="brandDealStartDate" type="date" required />
+      </label>
+      <label>
+        Vencimiento / entrega *
+        <input name="brandDealEndDate" [(ngModel)]="brandDealEndDate" type="date" required />
+      </label>
+      <label class="contract-wide">
+        Enlace o nota
+        <input
+          name="brandDealLinkOrNote"
+          [(ngModel)]="brandDealLinkOrNote"
+          maxlength="1000"
+          placeholder="URL de la campaña o detalle del acuerdo"
+        />
+      </label>
+      <p *ngIf="brandDealError" class="contract-form-error contract-wide" role="alert">
+        {{ brandDealError }}
+      </p>
+      <button type="button" (click)="crearContrato()">Registrar contrato</button>
+    </div>
+
+    <div *ngIf="brandDeals.length; else noBrandDeals" class="contracts-list">
+      <article *ngFor="let contrato of brandDeals" class="contract-card">
+        <div>
+          <h4>{{ contrato.brandName }} · {{ contrato.campaignName }}</h4>
+          <p>Monto: {{ contrato.amount | number: '1.2-2' }}</p>
+          <p>
+            Inicio: {{ contrato.startDate.toDate() | date: 'mediumDate' }} ·
+            Entrega: {{ contrato.endDate.toDate() | date: 'mediumDate' }}
+          </p>
+          <p *ngIf="contrato.linkOrNote">{{ contrato.linkOrNote }}</p>
+          <span class="contract-status">{{ contrato.status }}</span>
+        </div>
+        <div class="contract-actions">
+          <button
+            *ngIf="contrato.status === 'active' || contrato.status === 'pending'"
+            type="button"
+            (click)="marcarContratoCumplido(contrato.id)"
+          >
+            Marcar cumplido
+          </button>
+          <button
+            type="button"
+            class="contract-delete"
+            (click)="eliminarContrato(contrato.id)"
+            [attr.aria-label]="'Eliminar contrato con ' + contrato.brandName"
+          >
+            Eliminar
+          </button>
+        </div>
+      </article>
+    </div>
+    <ng-template #noBrandDeals>
+      <p class="contracts-empty">Aún no tienes contratos registrados.</p>
+    </ng-template>
+  </section>
+
   <section class="risk-panel" aria-labelledby="risk-title">
     <div class="section-heading">
       <div>
@@ -458,12 +794,12 @@
               />
             </svg>
           </span>
-          <span class="risk-count" [attr.aria-label]="enlacesCorrectos + ' enlaces'">{{
-            enlacesCorrectos
+          <span class="risk-count" [attr.aria-label]="totalSeguro + ' auditorías seguras'">{{
+            totalSeguro
           }}</span>
         </div>
-        <h4 id="risk-safe-title">Enlaces correctos</h4>
-        <p>Enlaces revisados y en cumplimiento.</p>
+        <h4 id="risk-safe-title">Auditorías seguras</h4>
+        <p>Contenidos revisados sin riesgos detectados.</p>
         <div class="card-footer"><span>Todo en orden</span><span>Ver detalles&nbsp; →</span></div>
       </article>
 
@@ -484,12 +820,12 @@
               />
             </svg>
           </span>
-          <span class="risk-count" [attr.aria-label]="patrociniosVencen + ' patrocinios'">{{
-            patrociniosVencen
+          <span class="risk-count" [attr.aria-label]="totalRiesgo + ' auditorías por revisar'">{{
+            totalRiesgo
           }}</span>
         </div>
-        <h4 id="risk-warning-title">Patrocinios por vencer</h4>
-        <p>Revisa las fechas de tus acuerdos próximos.</p>
+        <h4 id="risk-warning-title">Auditorías por revisar</h4>
+        <p>Revisa los resultados que requieren atención.</p>
         <div class="card-footer"><span>Requiere atención</span><span>Revisar&nbsp; →</span></div>
       </article>
 
@@ -515,12 +851,12 @@
               />
             </svg>
           </span>
-          <span class="risk-count" [attr.aria-label]="riesgoMulta + ' videos'">{{
-            riesgoMulta
+          <span class="risk-count" [attr.aria-label]="totalPeligro + ' auditorías con peligro'">{{
+            totalPeligro
           }}</span>
         </div>
-        <h4 id="risk-danger-title">Riesgo de multa</h4>
-        <p>Videos sin etiquetas de patrocinio obligatorias.</p>
+        <h4 id="risk-danger-title">Riesgos detectados</h4>
+        <p>Auditorías con errores, enlaces rotos o riesgo legal.</p>
         <div class="card-footer"><span>Acción urgente</span><span>Corregir&nbsp; →</span></div>
       </article>
     </div>
@@ -616,6 +952,17 @@
       </div>
     </div>
     <div class="audit-actions">
+      <button
+        class="report-button"
+        type="button"
+        [disabled]="isDownloadingReport"
+        (click)="descargarReportePDF()"
+      >
+        {{ isDownloadingReport ? 'Preparando reporte…' : 'Descargar Reporte PDF' }}
+      </button>
+      <p *ngIf="reportDownloadError" class="report-download-error" role="alert">
+        {{ reportDownloadError }}
+      </p>
       <div *ngIf="mostrarAlertaUpgrade" class="plan-alert" role="alert">
         <p>Mejora tu plan a Pro o Agencia para desbloquear más videos y seguir auditando.</p>
         <button

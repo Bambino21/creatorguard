@@ -12,9 +12,11 @@ export interface BrandContract {
   campaignName: string;
   startDate: Date | string;
   endDate: Date | string;
-  status: 'active' | 'expired' | 'pending';
+  status: 'active' | 'expired' | 'pending' | 'completed';
   exclusiveKeywords: string[];
   alertSent: boolean;
+  amount?: number;
+  linkOrNote?: string;
 }
 
 const MAX_CONTRACTS_PER_BATCH = 250;
@@ -34,6 +36,7 @@ function getDate(value: unknown): Date | null {
 }
 
 export async function checkExpiredContracts(db: Firestore): Promise<number> {
+  NotificationService.configureFirestore(db);
   const now = new Date();
   const activeContracts = await db
     .collection('contracts')
@@ -51,7 +54,6 @@ export async function checkExpiredContracts(db: Firestore): Promise<number> {
   }
 
   for (let offset = 0; offset < expiredContracts.length; offset += MAX_CONTRACTS_PER_BATCH) {
-    const batch = db.batch();
     const contractsInBatch = expiredContracts.slice(offset, offset + MAX_CONTRACTS_PER_BATCH);
     const notifications: Array<{
       contractId: string;
@@ -67,17 +69,8 @@ export async function checkExpiredContracts(db: Firestore): Promise<number> {
         throw new Error(`El contrato ${contract.id} no tiene brandName o userId válido.`);
       }
 
-      batch.update(contract.ref, { status: 'expired', alertSent: true });
-      batch.create(db.collection('alerts').doc(`${contract.id}_contract_expiration`), {
-        userId,
-        type: 'contract_expiration',
-        message: `El contrato con ${brandName} ha expirado el ${endDate.toISOString()}.`,
-        createdAt: new Date(),
-      });
       notifications.push({ contractId: contract.id, userId, brandName, endDate });
     }
-
-    await batch.commit();
 
     await Promise.all(
       notifications.map(({ contractId, userId, brandName, endDate }) =>
@@ -85,9 +78,16 @@ export async function checkExpiredContracts(db: Firestore): Promise<number> {
           userId,
           'Contrato de marca vencido',
           `El contrato con ${brandName} (${contractId}) ha expirado el ${endDate.toISOString()}.`,
+          { tipo: 'contract_expiration' },
         ),
       ),
     );
+
+    const batch = db.batch();
+    for (const { contract } of contractsInBatch) {
+      batch.update(contract.ref, { status: 'expired', alertSent: true });
+    }
+    await batch.commit();
   }
 
   return expiredContracts.length;

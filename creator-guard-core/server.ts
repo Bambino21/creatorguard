@@ -7,6 +7,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { StripePaymentService } from './services/stripe-payment-service';
+import { createPdfReportRouter } from './pdf-report-routes';
 import { createStripeRouter } from './stripe-routes';
 
 const serviceAccountPath =
@@ -36,6 +37,19 @@ app.use(
     const decodedToken = await adminAuth.verifyIdToken(token);
     return { uid: decodedToken.uid };
   }),
+);
+app.use(
+  '/api/reports/pdf',
+  createPdfReportRouter(
+    async (token) => {
+      const decodedToken = await adminAuth.verifyIdToken(token);
+      return { uid: decodedToken.uid };
+    },
+    async (userId) => {
+      const scans = await firestore.collection('scans_history').where('userId', '==', userId).get();
+      return scans.docs.map((scan) => scan.data());
+    },
+  ),
 );
 
 app.get('/health', (_req, res) => {

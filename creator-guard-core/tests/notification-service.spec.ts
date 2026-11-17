@@ -1,5 +1,21 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NotificationService } from '../services/notification-service';
+
+const { addAlertMock, collectionMock, firestoreMock } = vi.hoisted(() => {
+  const addAlertMock = vi.fn();
+  const collectionMock = vi.fn(() => ({ add: addAlertMock }));
+  return {
+    addAlertMock,
+    collectionMock,
+    firestoreMock: { collection: collectionMock },
+  };
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  addAlertMock.mockResolvedValue({ id: 'alert-1' });
+  NotificationService.configureFirestore(firestoreMock as never);
+});
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -14,8 +30,24 @@ describe('NotificationService.sendAlert', () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
     vi.stubGlobal('fetch', fetchMock);
 
-    await NotificationService.sendAlert('user-1', 'Price changed', 'Price is now 120 MXN.');
+    await NotificationService.sendAlert(
+      'user-1',
+      'Price changed',
+      'Price is now 120 MXN.',
+      { tipo: 'price_watchdog', url: 'https://example.com/product' },
+    );
 
+    expect(collectionMock).toHaveBeenCalledWith('alertas');
+    expect(addAlertMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'user-1',
+        tipo: 'price_watchdog',
+        mensaje: 'Price is now 120 MXN.',
+        url: 'https://example.com/product',
+        leida: false,
+        createdAt: expect.anything(),
+      }),
+    );
     expect(fetchMock).toHaveBeenNthCalledWith(1, 'https://discord.test/webhook', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -79,5 +111,6 @@ describe('NotificationService.sendAlert', () => {
     await NotificationService.sendAlert('user-1', 'Alert', 'Message');
 
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(addAlertMock).toHaveBeenCalledOnce();
   });
 });

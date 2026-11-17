@@ -14,6 +14,15 @@ test('marks a link as ok when the HEAD request returns status 200', async () => 
   });
 });
 
+test.each([301, 302, 399])('marks a link as ok when HEAD returns redirect status %s', async (status) => {
+  const request = async (): Promise<Response> => new Response(null, { status });
+
+  await expect(auditLink('https://example.com/redirect', request)).resolves.toEqual({
+    url: 'https://example.com/redirect',
+    status: 'ok',
+  });
+});
+
 test('marks a link as broken when the HEAD request returns an error status', async () => {
   const request = async (): Promise<Response> => new Response(null, { status: 404 });
 

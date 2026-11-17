@@ -1,4 +1,4 @@
-import { NgFor, NgIf } from '@angular/common';
+import { DatePipe, DecimalPipe, NgFor, NgIf } from '@angular/common';
 import { ChangeDetectorRef, Component, inject, OnDestroy, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Auth } from '@angular/fire/auth';
@@ -21,6 +21,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  updateDoc,
   where,
   type Unsubscribe,
 } from 'firebase/firestore';
@@ -29,9 +30,29 @@ const PRICE_CARD_EXIT_TRANSITION_MS = 180;
 
 type AuditPlatform = 'tiktok' | 'youtube' | 'instagram' | 'facebook' | 'snapchat' | 'desconocido';
 
+interface CreatorAlert {
+  id: string;
+  tipo: string;
+  mensaje: string;
+  url: string;
+  leida: boolean;
+  createdAt: Timestamp;
+}
+
+interface BrandDeal {
+  id: string;
+  brandName: string;
+  campaignName: string;
+  amount: number;
+  startDate: Timestamp;
+  endDate: Timestamp;
+  linkOrNote: string;
+  status: 'active' | 'pending' | 'expired' | 'completed';
+}
+
 @Component({
   selector: 'app-root',
-  imports: [FormsModule, NgFor, NgIf],
+  imports: [DatePipe, DecimalPipe, FormsModule, NgFor, NgIf],
   styleUrl: './app.css',
   templateUrl: './app.html',
 })
@@ -50,6 +71,8 @@ export class App implements OnInit, OnDestroy {
   private unsubscribeAuthListener?: AuthUnsubscribe;
   private unsubscribePriceListener?: Unsubscribe;
   private unsubscribeAuditListener?: Unsubscribe;
+  private unsubscribeAlertsListener?: Unsubscribe;
+  private unsubscribeContractsListener?: Unsubscribe;
   private unsubscribeScansListener?: Unsubscribe;
   private unsubscribeSubscriptionListener?: Unsubscribe;
 
@@ -82,7 +105,53 @@ export class App implements OnInit, OnDestroy {
   watchdogExpectedPrice: any = null;
   watchdogPlatform: string = 'Amazon';
   priceWatchdogResults: any[] = [];
+  alertas: CreatorAlert[] = [];
+  brandDeals: BrandDeal[] = [];
+  isDownloadingReport = false;
+  reportDownloadError = '';
+  brandName = '';
+  brandDealAmount: number | null = null;
+  brandDealStartDate = new Date().toISOString().slice(0, 10);
+  brandDealEndDate = '';
+  brandDealLinkOrNote = '';
+  brandDealError = '';
   deletingCardIds = new Set<string>();
+
+  get totalPeligro(): number {
+    return this.auditErrors.filter((card) => {
+      const status = card.status.toUpperCase();
+      return (
+        status === 'ERROR' ||
+        card.resultadoLegal === 'RIESGO' ||
+        (typeof card.enlacesRotos === 'number' && card.enlacesRotos > 0)
+      );
+    }).length;
+  }
+
+  get totalSeguro(): number {
+    return this.auditErrors.filter(
+      (card) =>
+        card.status.toUpperCase() === 'PROCESADO' &&
+        card.resultadoLegal === 'SEGURO' &&
+        card.enlacesRotos === 0,
+    ).length;
+  }
+
+  get totalRiesgo(): number {
+    return this.auditErrors.filter((card) => {
+      const status = card.status.toUpperCase();
+      const esFinalizada = status === 'PROCESADO' || status === 'WARNING';
+      const esPeligrosa =
+        status === 'ERROR' ||
+        card.resultadoLegal === 'RIESGO' ||
+        (typeof card.enlacesRotos === 'number' && card.enlacesRotos > 0);
+      const esSegura =
+        status === 'PROCESADO' &&
+        card.resultadoLegal === 'SEGURO' &&
+        card.enlacesRotos === 0;
+      return esFinalizada && !esPeligrosa && !esSegura;
+    }).length;
+  }
 
   ngOnInit(): void {
     this.unsubscribeAuthListener = onAuthStateChanged(
@@ -116,10 +185,11 @@ export class App implements OnInit, OnDestroy {
   }
 
   async loginConGoogle(): Promise<void> {
+    const provider = new GoogleAuthProvider();
     try {
-      await signInWithPopup(this.auth, new GoogleAuthProvider());
+      await signInWithPopup(this.auth, provider);
     } catch (error: unknown) {
-      console.error('No se pudo iniciar sesión con Google:', error);
+      console.error(error);
       window.alert('No se pudo iniciar sesión con Google. Inténtalo de nuevo.');
     }
   }
@@ -130,6 +200,56 @@ export class App implements OnInit, OnDestroy {
     } catch (error: unknown) {
       console.error('No se pudo cerrar la sesión:', error);
       window.alert('No se pudo cerrar la sesión. Inténtalo de nuevo.');
+    }
+  }
+
+  async descargarReportePDF(): Promise<void> {
+    const user = this.usuarioActual;
+    if (!user) {
+      this.reportDownloadError = 'Inicia sesión antes de descargar el reporte.';
+      return;
+    }
+    if (this.isDownloadingReport) {
+      return;
+    }
+
+    this.isDownloadingReport = true;
+    this.reportDownloadError = '';
+    this.changeDetector.markForCheck();
+    try {
+      const idToken = await user.getIdToken();
+      const response = await fetch('/api/reports/pdf', {
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
+      if (!response.ok) {
+        throw new Error(`El servicio de reportes respondió con HTTP ${response.status}.`);
+      }
+      if (!response.headers.get('content-type')?.includes('application/pdf')) {
+        throw new Error('El servicio no devolvió un reporte PDF.');
+      }
+
+      const report = await response.blob();
+      if (report.size === 0) {
+        throw new Error('El reporte PDF está vacío.');
+      }
+
+      const downloadUrl = URL.createObjectURL(report);
+      const downloadLink = document.createElement('a');
+      downloadLink.href = downloadUrl;
+      downloadLink.download = `CreatorGuard-Reporte-${new Date().toISOString().slice(0, 10)}.pdf`;
+      try {
+        document.body.appendChild(downloadLink);
+        downloadLink.click();
+      } finally {
+        downloadLink.remove();
+        URL.revokeObjectURL(downloadUrl);
+      }
+    } catch (error: unknown) {
+      console.error('No se pudo descargar el reporte PDF:', error);
+      this.reportDownloadError = 'No se pudo descargar el reporte. Inténtalo de nuevo.';
+    } finally {
+      this.isDownloadingReport = false;
+      this.changeDetector.markForCheck();
     }
   }
 
@@ -172,6 +292,12 @@ export class App implements OnInit, OnDestroy {
     if (!this.unsubscribeScansListener) {
       this.unsubscribeScansListener = this.escucharHistorialDeEscaneos();
     }
+    if (!this.unsubscribeAlertsListener) {
+      this.unsubscribeAlertsListener = this.escucharAlertas();
+    }
+    if (!this.unsubscribeContractsListener) {
+      this.unsubscribeContractsListener = this.escucharContratos();
+    }
   }
 
   private detenerListenersDeFirestore(): void {
@@ -179,6 +305,10 @@ export class App implements OnInit, OnDestroy {
     this.unsubscribePriceListener = undefined;
     this.unsubscribeAuditListener?.();
     this.unsubscribeAuditListener = undefined;
+    this.unsubscribeAlertsListener?.();
+    this.unsubscribeAlertsListener = undefined;
+    this.unsubscribeContractsListener?.();
+    this.unsubscribeContractsListener = undefined;
     this.unsubscribeScansListener?.();
     this.unsubscribeScansListener = undefined;
     this.unsubscribeSubscriptionListener?.();
@@ -187,6 +317,8 @@ export class App implements OnInit, OnDestroy {
     this.isSubscribing = false;
     this.subscriptionError = '';
     this.priceWatchdogResults = [];
+    this.alertas = [];
+    this.brandDeals = [];
     this.auditErrors = [];
     this.enlacesCorrectos = 0;
     this.patrociniosVencen = 0;
@@ -194,6 +326,190 @@ export class App implements OnInit, OnDestroy {
     this.brokenLinksCount = 0;
     this.legalInfractionsCount = 0;
     this.priceAlertsCount = 0;
+  }
+
+  escucharAlertas(): Unsubscribe {
+    const currentUserId = this.usuarioActual?.uid;
+    if (!currentUserId) {
+      this.alertas = [];
+      return () => {};
+    }
+
+    const alertasQuery = query(
+      collection(this.db, 'alertas'),
+      where('userId', '==', currentUserId),
+    );
+
+    return onSnapshot(
+      alertasQuery,
+      (snapshot) => {
+        this.alertas = snapshot.docs
+          .flatMap((documento) => {
+            const data = documento.data();
+            if (
+              data['userId'] !== currentUserId ||
+              typeof data['tipo'] !== 'string' ||
+              typeof data['mensaje'] !== 'string' ||
+              typeof data['url'] !== 'string' ||
+              typeof data['leida'] !== 'boolean' ||
+              !(data['createdAt'] instanceof Timestamp)
+            ) {
+              console.error(`La alerta ${documento.id} tiene datos inválidos.`);
+              return [];
+            }
+            return [{
+              id: documento.id,
+              tipo: data['tipo'],
+              mensaje: data['mensaje'],
+              url: data['url'],
+              leida: data['leida'],
+              createdAt: data['createdAt'],
+            }];
+          })
+          .sort((a, b) => b.createdAt.toMillis() - a.createdAt.toMillis());
+        this.changeDetector.detectChanges();
+      },
+      (error) => {
+        console.error('No se pudieron consultar las alertas del usuario:', error);
+      },
+    );
+  }
+
+  async marcarAlertaLeida(id: string): Promise<void> {
+    try {
+      await updateDoc(doc(this.db, 'alertas', id), { leida: true });
+    } catch (error: unknown) {
+      console.error(`No se pudo marcar como leída la alerta ${id}:`, error);
+    }
+  }
+
+  escucharContratos(): Unsubscribe {
+    const currentUserId = this.usuarioActual?.uid;
+    if (!currentUserId) {
+      this.brandDeals = [];
+      return () => {};
+    }
+
+    const contractsQuery = query(
+      collection(this.db, 'contracts'),
+      where('userId', '==', currentUserId),
+    );
+
+    return onSnapshot(
+      contractsQuery,
+      (snapshot) => {
+        this.brandDeals = snapshot.docs
+          .flatMap((documento) => {
+            const data = documento.data();
+            if (
+              data['userId'] !== currentUserId ||
+              typeof data['brandName'] !== 'string' ||
+              typeof data['campaignName'] !== 'string' ||
+              typeof data['amount'] !== 'number' ||
+              !(data['startDate'] instanceof Timestamp) ||
+              !(data['endDate'] instanceof Timestamp) ||
+              typeof data['linkOrNote'] !== 'string' ||
+              !['active', 'pending', 'expired', 'completed'].includes(
+                String(data['status']),
+              )
+            ) {
+              console.error(`El contrato ${documento.id} tiene datos inválidos.`);
+              return [];
+            }
+            return [{
+              id: documento.id,
+              brandName: data['brandName'],
+              campaignName: data['campaignName'],
+              amount: data['amount'],
+              startDate: data['startDate'],
+              endDate: data['endDate'],
+              linkOrNote: data['linkOrNote'],
+              status: data['status'] as BrandDeal['status'],
+            }];
+          })
+          .sort((a, b) => a.endDate.toMillis() - b.endDate.toMillis());
+        this.changeDetector.detectChanges();
+      },
+      (error) => {
+        console.error('No se pudieron consultar los contratos del usuario:', error);
+      },
+    );
+  }
+
+  async crearContrato(): Promise<void> {
+    const currentUserId = this.usuarioActual?.uid;
+    if (!currentUserId) {
+      this.brandDealError = 'Inicia sesión antes de registrar un contrato.';
+      return;
+    }
+
+    const brandName = this.brandName.trim();
+    const linkOrNote = this.brandDealLinkOrNote.trim();
+    const startDate = new Date(`${this.brandDealStartDate}T00:00:00`);
+    const endDate = new Date(`${this.brandDealEndDate}T23:59:59.999`);
+    if (
+      !brandName ||
+      this.brandDealAmount === null ||
+      !Number.isFinite(this.brandDealAmount) ||
+      this.brandDealAmount < 0 ||
+      !this.brandDealStartDate ||
+      !this.brandDealEndDate ||
+      Number.isNaN(startDate.getTime()) ||
+      Number.isNaN(endDate.getTime()) ||
+      endDate < startDate
+    ) {
+      this.brandDealError = 'Completa los campos obligatorios y verifica las fechas y el monto.';
+      return;
+    }
+
+    this.brandDealError = '';
+    try {
+      await addDoc(collection(this.db, 'contracts'), {
+        userId: currentUserId,
+        brandName,
+        campaignName: brandName,
+        amount: this.brandDealAmount,
+        startDate: Timestamp.fromDate(startDate),
+        endDate: Timestamp.fromDate(endDate),
+        linkOrNote,
+        status: 'active',
+        exclusiveKeywords: [],
+        alertSent: false,
+      });
+      this.brandName = '';
+      this.brandDealAmount = null;
+      this.brandDealEndDate = '';
+      this.brandDealLinkOrNote = '';
+      this.changeDetector.markForCheck();
+    } catch (error: unknown) {
+      console.error('No se pudo guardar el contrato:', error);
+      this.brandDealError = 'No se pudo guardar el contrato. Inténtalo de nuevo.';
+      this.changeDetector.markForCheck();
+    }
+  }
+
+  async marcarContratoCumplido(id: string): Promise<void> {
+    try {
+      await updateDoc(doc(this.db, 'contracts', id), {
+        status: 'completed',
+        completedAt: Timestamp.now(),
+      });
+    } catch (error: unknown) {
+      console.error(`No se pudo marcar como cumplido el contrato ${id}:`, error);
+      window.alert('No se pudo actualizar el contrato. Inténtalo de nuevo.');
+    }
+  }
+
+  async eliminarContrato(id: string): Promise<void> {
+    if (!window.confirm('¿Eliminar este contrato de marca?')) {
+      return;
+    }
+    try {
+      await deleteDoc(doc(this.db, 'contracts', id));
+    } catch (error: unknown) {
+      console.error(`No se pudo eliminar el contrato ${id}:`, error);
+      window.alert('No se pudo eliminar el contrato. Inténtalo de nuevo.');
+    }
   }
 
   private escucharEstadoSuscripcion(): Unsubscribe {
@@ -228,8 +544,15 @@ export class App implements OnInit, OnDestroy {
   }
 
   escucharPreciosEnTiempoReal(): Unsubscribe {
+    const userId = this.usuarioActual?.uid;
+    if (!userId) {
+      this.priceWatchdogResults = [];
+      return () => {};
+    }
+
     const preciosQuery = query(
       collection(this.db, 'solicitudes_precios'),
+      where('userId', '==', userId),
       orderBy('fecha', 'desc'),
     );
 
@@ -243,9 +566,19 @@ export class App implements OnInit, OnDestroy {
   }
 
   escucharErroresDeAuditoria(): Unsubscribe {
-    const monitoresQuery = query(collection(this.db, 'monitores'));
+    const currentUserId = this.usuarioActual?.uid;
+    if (!currentUserId) {
+      this.auditErrors = [];
+      return () => {};
+    }
+
+    const monitoresQuery = query(
+      collection(this.db, 'monitores'),
+      where('userId', '==', currentUserId),
+    );
     const auditoriasQuery = query(
       collection(this.db, 'solicitudes_auditoria'),
+      where('userId', '==', currentUserId),
       orderBy('fecha', 'desc'),
       limit(10),
     );
@@ -308,22 +641,21 @@ export class App implements OnInit, OnDestroy {
           {
             id: documento.id,
             collectionName: 'monitores' as const,
-            urlVideo:
-              typeof data['url'] === 'string' ? data['url'] : 'URL no disponible',
+            urlVideo: typeof data['url'] === 'string' ? data['url'] : 'URL no disponible',
             errorMessage:
               typeof data['mensajeError'] === 'string'
                 ? data['mensajeError']
                 : typeof data['errorMessage'] === 'string'
                   ? data['errorMessage']
                   : typeof data['warningMessage'] === 'string'
-                  ? data['warningMessage']
-                  : status === 'PENDIENTE'
-                    ? 'La auditoría está en espera de procesamiento.'
-                    : status === 'PROCESANDO'
-                      ? 'La auditoría está en proceso.'
-                    : status === 'PROCESADO'
-                      ? 'La auditoría se procesó correctamente.'
-                      : 'No hay detalles adicionales para esta auditoría.',
+                    ? data['warningMessage']
+                    : status === 'PENDIENTE'
+                      ? 'La auditoría está en espera de procesamiento.'
+                      : status === 'PROCESANDO'
+                        ? 'La auditoría está en proceso.'
+                        : status === 'PROCESADO'
+                          ? 'La auditoría se procesó correctamente.'
+                          : 'No hay detalles adicionales para esta auditoría.',
             status,
             plataforma: this.obtenerPlataformaAuditoria(data['plataforma']),
             userId: data['userId'],
@@ -351,8 +683,7 @@ export class App implements OnInit, OnDestroy {
           {
             id: documento.id,
             collectionName: 'solicitudes_auditoria' as const,
-            urlVideo:
-              typeof data['urlVideo'] === 'string' ? data['urlVideo'] : 'URL no disponible',
+            urlVideo: typeof data['urlVideo'] === 'string' ? data['urlVideo'] : 'URL no disponible',
             errorMessage:
               typeof data['mensajeError'] === 'string'
                 ? data['mensajeError']
@@ -411,9 +742,7 @@ export class App implements OnInit, OnDestroy {
 
   updateDashboardMetrics(scans: any[]): void {
     const currentUserId = this.usuarioActual?.uid;
-    const userScans = currentUserId
-      ? scans.filter((scan) => scan?.userId === currentUserId)
-      : [];
+    const userScans = currentUserId ? scans.filter((scan) => scan?.userId === currentUserId) : [];
 
     this.brokenLinksCount = userScans.reduce((total, scan) => {
       const links = Array.isArray(scan?.links) ? scan.links : null;
@@ -522,10 +851,18 @@ export class App implements OnInit, OnDestroy {
 
   async enviarPrecioAlBot(): Promise<void> {
     if (this.watchdogUrl && this.watchdogExpectedPrice !== null) {
+      const userId = this.usuarioActual?.uid;
+      if (!userId) {
+        console.error('No se puede crear una solicitud de precio sin una sesión autenticada.');
+        window.alert('Inicia sesión antes de activar un monitoreo de precio.');
+        return;
+      }
+
       try {
         console.log('Enviando datos al Price Watchdog de Firebase...');
 
         const solicitudPrecio = {
+          userId,
           urlVideo: this.watchdogUrl,
           precioEsperado: Number(this.watchdogExpectedPrice),
           tiendaPlataforma: this.watchdogPlatform,
@@ -550,14 +887,14 @@ export class App implements OnInit, OnDestroy {
 
   async iniciarAuditoria(plataformaId: string): Promise<void> {
     const plataformaNormalizada = plataformaId.toLowerCase();
-      const plataformasValidas = ['youtube', 'tiktok', 'instagram', 'facebook', 'snapchat'];
-  if (!plataformasValidas.includes(plataformaNormalizada)) {
-    console.error(`Plataforma de auditoría no válida: ${plataformaId}`);
-    window.alert('Selecciona una plataforma válida (YouTube, TikTok, Instagram, Facebook o Snapchat) antes de iniciar la auditoría.');
-    return;
-  }
-
-
+    const plataformasValidas = ['youtube', 'tiktok', 'instagram', 'facebook', 'snapchat'];
+    if (!plataformasValidas.includes(plataformaNormalizada)) {
+      console.error(`Plataforma de auditoría no válida: ${plataformaId}`);
+      window.alert(
+        'Selecciona una plataforma válida (YouTube, TikTok, Instagram, Facebook o Snapchat) antes de iniciar la auditoría.',
+      );
+      return;
+    }
 
     if (!this.usuarioActual) {
       console.error('No se puede iniciar la auditoría sin una sesión autenticada.');
@@ -613,5 +950,4 @@ export class App implements OnInit, OnDestroy {
       this.changeDetector.markForCheck();
     }
   }
-
 }

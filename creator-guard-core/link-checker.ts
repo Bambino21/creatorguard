@@ -10,7 +10,7 @@ export async function auditLink(url: string, fetcher: typeof fetch = fetch): Pro
       signal: AbortSignal.timeout(5000),
     });
 
-    return { url, status: response.status === 200 ? 'ok' : 'roto' };
+    return { url, status: response.status >= 200 && response.status < 400 ? 'ok' : 'roto' };
   } catch {
     return { url, status: 'roto' };
   }

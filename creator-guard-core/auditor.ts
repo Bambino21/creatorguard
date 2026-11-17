@@ -14,6 +14,7 @@ import {
 } from 'firebase-admin/firestore';
 import path from 'node:path';
 import { hasLegalDisclosureRisk } from './disclosures';
+import { checkExpiredContracts } from './brand-deal-tracker';
 import { auditLink } from './link-checker';
 import { NotificationService } from './services/notification-service';
 import { StripePaymentService } from './services/stripe-payment-service';
@@ -27,9 +28,10 @@ const adminApp =
   initializeApp({ credential: cert(serviceAccount) }, 'creatorGuardBot');
 const db = getFirestore(adminApp);
 StripePaymentService.configureFirestore(db);
+NotificationService.configureFirestore(db);
 
 export interface PriceWatchdogResult {
-  store: 'mercado_libre' | 'walmart' | 'liverpool' | 'unknown';
+  store: 'amazon' | 'mercado_libre' | 'walmart' | 'liverpool' | 'unknown';
   detectedPrice: number | null;
   currency: string;
   isAvailable: boolean;
@@ -197,6 +199,9 @@ function isPriceCheckDue(value: unknown, now: Date): boolean {
 function getECommerceStore(url: string): PriceWatchdogResult['store'] {
   try {
     const hostname = new URL(url).hostname.toLowerCase();
+    if (isAmazonDomain(hostname)) {
+      return 'amazon';
+    }
     if (/(^|\.)mercadolibre\.com(?:\.[a-z]{2})?$/.test(hostname)) {
       return 'mercado_libre';
     }
@@ -210,6 +215,12 @@ function getECommerceStore(url: string): PriceWatchdogResult['store'] {
     return 'unknown';
   }
   return 'unknown';
+}
+
+function isAmazonDomain(hostname: string): boolean {
+  return /(^|\.)amazon\.(?:com|com\.mx|com\.br|com\.au|co\.uk|co\.jp|ca|de|es|fr|it|in|nl|se|pl|sg|ae|sa)$/i.test(
+    hostname,
+  );
 }
 
 async function getFirstPriceText(page: Page, selectors: string[]): Promise<string | null> {
@@ -248,14 +259,21 @@ export async function extractECommercePrice(
     currency: 'MXN',
     isAvailable: false,
   };
-  if (store === 'unknown') {
-    return result;
-  }
 
   try {
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20_000 });
 
-    if (store === 'mercado_libre') {
+    if (store === 'amazon') {
+      await detectAmazonAccessBlock(page);
+      result.detectedPrice = parsePrice(
+        await getFirstPriceText(page, [
+          '#corePrice_feature_div .a-price .a-offscreen',
+          '.apexPriceToPay .a-offscreen',
+          '#price_inside_buybox',
+          '.a-price-whole',
+        ]),
+      );
+    } else if (store === 'mercado_libre') {
       const pageText = await page.locator('body').innerText();
       if (/stock indisponible/i.test(pageText)) {
         return result;
@@ -273,11 +291,21 @@ export async function extractECommercePrice(
           '[itemprop="price"]',
         ]),
       );
-    } else {
+    } else if (store === 'liverpool') {
       result.detectedPrice = parsePrice(
         await getFirstPriceText(page, [
           'p.a-product__paragraphQtyPrice',
           '#a-product__paragraphQtyPrice',
+        ]),
+      );
+    } else {
+      result.detectedPrice = parsePrice(
+        await getFirstPriceText(page, [
+          'meta[property="product:price:amount"]',
+          'meta[property="og:price:amount"]',
+          'meta[itemprop="price"]',
+          '[itemprop="price"]',
+          '[data-testid="price"]',
         ]),
       );
     }
@@ -373,6 +401,11 @@ async function main(context: BrowserContext): Promise<void> {
     let page: Awaited<ReturnType<BrowserContext['newPage']>> | undefined;
 
     try {
+      const userId = solicitudData['userId'];
+      if (typeof userId !== 'string' || !userId.trim()) {
+        throw new Error('La solicitud de auditoría no contiene un userId válido.');
+      }
+
       const urlVideoOriginal = solicitudData['url'] ?? solicitudData['urlVideo'];
       const urlVideo =
         typeof urlVideoOriginal === 'string' ? urlVideoOriginal.trim() : '';
@@ -492,6 +525,7 @@ async function main(context: BrowserContext): Promise<void> {
               const matchingMonitors = await db
                 .collection('solicitudes_precios')
                 .where('urlVideo', '==', link)
+                .where('userId', '==', userId)
                 .limit(1)
                 .get();
               const value = matchingMonitors.docs[0]?.data()['precioEsperado'];
@@ -513,6 +547,7 @@ async function main(context: BrowserContext): Promise<void> {
                   userId,
                   'Alerta de cambio de precio',
                   `${priceResult.store}: el precio detectado para ${link} cambió de ${expectedPrice} a ${priceResult.detectedPrice} ${priceResult.currency}.`,
+                  { tipo: 'link_auditor_price', url: link },
                 );
               } else {
                 console.warn(
@@ -572,7 +607,7 @@ async function main(context: BrowserContext): Promise<void> {
         warnings.push('El precio detectado difiere del precio esperado en Price Watchdog.');
       }
       const scanRecord = {
-        userId: typeof solicitudData['userId'] === 'string' ? solicitudData['userId'] : null,
+        userId,
         videoId,
         plataforma: platform,
         tipo: 'linkAuditor',
@@ -698,48 +733,12 @@ async function procesarPrecios(contexto: BrowserContext): Promise<void> {
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
         'Accept-Language': 'es-MX,es;q=0.9',
       });
-      await pagina.goto(urlProducto, { waitUntil: 'domcontentloaded', timeout: 20_000 });
-      await pagina.screenshot({
-        path: path.resolve(process.cwd(), 'debug-amazon-view.png'),
-      });
-      console.log('[Playwright] Título de la página de Amazon:', await pagina.title());
-      await detectAmazonAccessBlock(pagina);
-
-      const selectoresPrecio = [
-        '#corePrice_feature_div .a-price .a-offscreen',
-        '.apexPriceToPay .a-offscreen',
-        '#price_inside_buybox',
-        '.a-price-whole',
-      ];
-      let textoPrecioRaw: string | null = null;
-
-      for (const selectorPrecio of selectoresPrecio) {
-        console.log(`[Playwright] Buscando precio con selector: ${selectorPrecio}`);
-        const elementoPrecio = pagina.locator(selectorPrecio).first();
-        if (!(await elementoPrecio.isVisible())) {
-          continue;
-        }
-
-        const texto = await elementoPrecio.textContent();
-        if (texto?.trim()) {
-          textoPrecioRaw = texto;
-          break;
-        }
+      const resultadoPrecio = await extractECommercePrice(urlProducto, pagina);
+      if (!resultadoPrecio.isAvailable || resultadoPrecio.detectedPrice === null) {
+        throw new Error(`No se pudo extraer el precio actual de ${resultadoPrecio.store}.`);
       }
 
-      if (!textoPrecioRaw) {
-        throw new Error(
-          `No se encontró un precio visible con los selectores: ${selectoresPrecio.join(', ')}`,
-        );
-      }
-
-      const textoLimpio = textoPrecioRaw.replace(/MXN|[$,\s]/gi, '').replace(/[^\d.]/g, '');
-      const precioExtraido = Number(textoLimpio);
-      if (!Number.isFinite(precioExtraido)) {
-        throw new Error(`El texto del precio no es válido: ${textoPrecioRaw}`);
-      }
-
-      precioReal = precioExtraido;
+      precioReal = resultadoPrecio.detectedPrice;
       resultadoSemaforo = precioReal === precioEsperado ? 'match' : 'changed';
       mensajeSemaforo =
         resultadoSemaforo === 'match'
@@ -789,13 +788,17 @@ async function procesarPrecios(contexto: BrowserContext): Promise<void> {
         `[Firebase] Solicitud ${solicitud.id} actualizada con resultado ${resultadoSemaforo}. ` +
           `Próximo chequeo: ${proximoChequeo.toISOString()}.`,
       );
-      if (resultadoSemaforo === 'changed') {
+      if (
+        resultadoSemaforo === 'changed' &&
+        (datosPrecio['resultadoSemaforo'] !== 'changed' || datosPrecio['precioReal'] !== precioReal)
+      ) {
         const userId = datosPrecio['userId'];
         if (typeof userId === 'string') {
           await NotificationService.sendAlert(
             userId,
             'Alerta de cambio de precio',
             `El precio de ${urlProducto} (${plataforma}) cambió de ${precioEsperado} a ${precioReal} MXN.`,
+            { tipo: 'price_watchdog', url: urlProducto },
           );
         } else {
           console.warn(
@@ -838,6 +841,13 @@ const context = await browser.newContext({
         await procesarPrecios(context);
       } catch (error: unknown) {
         console.error('Error durante el procesamiento de precios:', error);
+      }
+
+      try {
+        const expiredContracts = await checkExpiredContracts(db);
+        console.log(`Brand Deal Tracker: ${expiredContracts} contrato(s) vencido(s) procesado(s).`);
+      } catch (error: unknown) {
+        console.error('Error durante la revisión de contratos vencidos:', error);
       }
 
       console.log('Ciclo finalizado. Próxima revisión en 10 segundos...');

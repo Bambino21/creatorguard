@@ -20,6 +20,7 @@ const {
   subscriptionState,
   signInWithPopupMock,
   signOutMock,
+  updateDocMock,
   whereMock,
 } = vi.hoisted(() => ({
   addDocMock: vi.fn(),
@@ -55,12 +56,15 @@ const {
   queryMock: vi.fn(),
   signInWithPopupMock: vi.fn(),
   signOutMock: vi.fn(),
+  updateDocMock: vi.fn(),
   subscriptionState: { status: 'inactive' },
   whereMock: vi.fn(),
 }));
 
 vi.mock('firebase/auth', () => ({
-  GoogleAuthProvider: vi.fn(),
+  GoogleAuthProvider: class {
+    providerId = 'google.com';
+  },
   onAuthStateChanged: onAuthStateChangedMock,
   signInWithPopup: signInWithPopupMock,
   signOut: signOutMock,
@@ -78,6 +82,7 @@ vi.mock('firebase/firestore', async (importOriginal) => {
     onSnapshot: onSnapshotMock,
     orderBy: orderByMock,
     query: queryMock,
+    updateDoc: updateDocMock,
     where: whereMock,
   };
 });
@@ -102,6 +107,7 @@ describe('App', () => {
     queryMock.mockReturnValue({ name: 'mock-query' });
     addDocMock.mockResolvedValue({ id: 'request-1' });
     deleteDocMock.mockResolvedValue(undefined);
+    updateDocMock.mockResolvedValue(undefined);
     signInWithPopupMock.mockResolvedValue(undefined);
     signOutMock.mockResolvedValue(undefined);
     await TestBed.configureTestingModule({
@@ -131,10 +137,175 @@ describe('App', () => {
     expect(onSnapshotMock.mock.results[1]?.value).toHaveBeenCalledOnce();
     expect(onSnapshotMock.mock.results[2]?.value).toHaveBeenCalledOnce();
     expect(onSnapshotMock.mock.results[3]?.value).toHaveBeenCalledOnce();
+    expect(onSnapshotMock.mock.results[4]?.value).toHaveBeenCalledOnce();
+    expect(onSnapshotMock.mock.results[5]?.value).toHaveBeenCalledOnce();
+  });
+
+  it('should create, list, complete, and delete contracts for the signed-in user', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const app = fixture.componentInstance;
+
+    expect(collectionMock).toHaveBeenCalledWith({ name: 'mock-db' }, 'contracts');
+    expect(whereMock).toHaveBeenCalledWith('userId', '==', 'user-1');
+
+    app.brandName = 'Acme';
+    app.brandDealAmount = 1250;
+    app.brandDealStartDate = '2026-01-01';
+    app.brandDealEndDate = '2026-12-01';
+    app.brandDealLinkOrNote = 'https://example.com/campaign';
+    await app.crearContrato();
+
+    expect(addDocMock).toHaveBeenCalledWith(collectionMock.mock.results[1]?.value, {
+      userId: 'user-1',
+      brandName: 'Acme',
+      campaignName: 'Acme',
+      amount: 1250,
+      startDate: Timestamp.fromDate(new Date('2026-01-01T00:00:00')),
+      endDate: Timestamp.fromDate(new Date('2026-12-01T23:59:59.999')),
+      linkOrNote: 'https://example.com/campaign',
+      status: 'active',
+      exclusiveKeywords: [],
+      alertSent: false,
+    });
+
+    const contractsListener = onSnapshotMock.mock.calls[5]?.[1] as unknown as
+      | ((snapshot: {
+          docs: Array<{ id: string; data: () => Record<string, unknown> }>;
+        }) => void)
+      | undefined;
+    if (!contractsListener) {
+      throw new Error('Contracts Firestore listener was not registered');
+    }
+    contractsListener({
+      docs: [
+        {
+          id: 'contract-1',
+          data: () => ({
+            userId: 'user-1',
+            brandName: 'Acme',
+            campaignName: 'Acme',
+            amount: 1250,
+            startDate: Timestamp.fromDate(new Date('2026-01-01T00:00:00')),
+            endDate: Timestamp.fromDate(new Date('2026-12-01T23:59:59.999')),
+            linkOrNote: 'https://example.com/campaign',
+            status: 'active',
+          }),
+        },
+      ],
+    });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.contracts-panel')?.textContent).toContain('Acme');
+    expect(fixture.nativeElement.querySelector('.contracts-panel')?.textContent).toContain(
+      '1,250.00',
+    );
+
+    await app.marcarContratoCumplido('contract-1');
+    expect(updateDocMock).toHaveBeenCalledWith(
+      { name: 'mock-document' },
+      expect.objectContaining({ status: 'completed', completedAt: expect.any(Timestamp) }),
+    );
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    await app.eliminarContrato('contract-1');
+    expect(deleteDocMock).toHaveBeenCalledWith({ name: 'mock-document' });
+    fixture.destroy();
+  });
+
+  it('should listen to and render only the current user alerts', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    expect(collectionMock).toHaveBeenCalledWith({ name: 'mock-db' }, 'alertas');
+    expect(whereMock).toHaveBeenCalledWith('userId', '==', 'user-1');
+
+    const alertsListener = onSnapshotMock.mock.calls[4]?.[1] as unknown as
+      | ((snapshot: {
+          docs: Array<{ id: string; data: () => Record<string, unknown> }>;
+        }) => void)
+      | undefined;
+    if (!alertsListener) {
+      throw new Error('Alerts Firestore listener was not registered');
+    }
+
+    alertsListener({
+      docs: [
+        {
+          id: 'alert-1',
+          data: () => ({
+            userId: 'user-1',
+            tipo: 'price_watchdog',
+            mensaje: 'El precio cambió.',
+            url: 'https://example.com/product',
+            leida: false,
+            createdAt: Timestamp.fromDate(new Date('2026-01-01T12:00:00Z')),
+          }),
+        },
+      ],
+    });
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.alerts-panel')?.textContent).toContain(
+      'El precio cambió.',
+    );
+    expect(fixture.nativeElement.querySelector('.alerts-panel')?.textContent).toContain(
+      'https://example.com/product',
+    );
+    await fixture.componentInstance.marcarAlertaLeida('alert-1');
+    expect(updateDocMock).toHaveBeenCalledWith({ name: 'mock-document' }, { leida: true });
+    fixture.destroy();
+  });
+
+  it('should download the authenticated creator PDF report', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      headers: new Headers({ 'Content-Type': 'application/pdf' }),
+      blob: vi.fn().mockResolvedValue(new Blob(['%PDF-1.4 report'], { type: 'application/pdf' })),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const originalCreateObjectURL = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+    const originalRevokeObjectURL = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
+    const createObjectURLMock = vi.fn().mockReturnValue('blob:creator-report');
+    const revokeObjectURLMock = vi.fn();
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: createObjectURLMock,
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      value: revokeObjectURLMock,
+    });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    try {
+      await fixture.componentInstance.descargarReportePDF();
+      expect(fetchMock).toHaveBeenCalledWith('/api/reports/pdf', {
+        headers: { Authorization: 'Bearer test-id-token' },
+      });
+      expect(createObjectURLMock).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'application/pdf' }),
+      );
+      expect(clickSpy).toHaveBeenCalledOnce();
+      expect(revokeObjectURLMock).toHaveBeenCalledWith('blob:creator-report');
+      expect(fixture.componentInstance.reportDownloadError).toBe('');
+    } finally {
+      if (originalCreateObjectURL) {
+        Object.defineProperty(URL, 'createObjectURL', originalCreateObjectURL);
+      } else {
+        Reflect.deleteProperty(URL, 'createObjectURL');
+      }
+      if (originalRevokeObjectURL) {
+        Object.defineProperty(URL, 'revokeObjectURL', originalRevokeObjectURL);
+      } else {
+        Reflect.deleteProperty(URL, 'revokeObjectURL');
+      }
+      fixture.destroy();
+    }
   });
 
   it('should save price-watch requests to the CreatorGuard Firestore database', async () => {
     const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
     const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
     fixture.componentInstance.watchdogUrl = 'https://example.com/product';
     fixture.componentInstance.watchdogExpectedPrice = '19.99';
@@ -144,6 +315,7 @@ describe('App', () => {
 
     expect(collectionMock).toHaveBeenCalledWith({ name: 'mock-db' }, 'solicitudes_precios');
     expect(addDocMock).toHaveBeenCalledWith(collectionMock.mock.results[0]?.value, {
+      userId: 'user-1',
       urlVideo: 'https://example.com/product',
       precioEsperado: 19.99,
       tiendaPlataforma: 'Amazon',
@@ -154,6 +326,57 @@ describe('App', () => {
     expect(alertSpy).toHaveBeenCalledWith('¡Monitoreo de precio activado con éxito!');
     expect(fixture.componentInstance.watchdogUrl).toBe('');
     expect(fixture.componentInstance.watchdogExpectedPrice).toBeNull();
+  });
+
+  it('should calculate the risk semaphore from completed audit results', () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance;
+    fixture.detectChanges();
+    app.auditErrors = [
+      {
+        id: 'safe-audit',
+        collectionName: 'monitores',
+        urlVideo: 'https://instagram.com/creator',
+        errorMessage: '',
+        status: 'PROCESADO',
+        plataforma: 'instagram',
+        resultadoLegal: 'SEGURO',
+        enlacesRotos: 0,
+      },
+      {
+        id: 'review-audit',
+        collectionName: 'monitores',
+        urlVideo: 'https://facebook.com/creator',
+        errorMessage: '',
+        status: 'WARNING',
+        plataforma: 'facebook',
+      },
+      {
+        id: 'danger-audit',
+        collectionName: 'monitores',
+        urlVideo: 'https://snapchat.com/creator',
+        errorMessage: '',
+        status: 'PROCESADO',
+        plataforma: 'snapchat',
+        resultadoLegal: 'RIESGO',
+        enlacesRotos: 1,
+      },
+      {
+        id: 'pending-audit',
+        collectionName: 'monitores',
+        urlVideo: 'https://youtube.com/creator',
+        errorMessage: '',
+        status: 'PENDIENTE',
+        plataforma: 'youtube',
+      },
+    ];
+
+    fixture.changeDetectorRef.detectChanges();
+
+    expect(app.totalSeguro).toBe(1);
+    expect(app.totalRiesgo).toBe(1);
+    expect(app.totalPeligro).toBe(1);
+    fixture.destroy();
   });
 
   it('should delete a price-watch card after confirmation', async () => {
@@ -254,6 +477,7 @@ describe('App', () => {
     expect(signInWithPopupMock.mock.calls[0]?.[0]).toEqual(
       expect.objectContaining({ name: 'mock-auth' }),
     );
+    expect(signInWithPopupMock.mock.calls[0]?.[1]).toEqual({ providerId: 'google.com' });
     expect(signOutMock).toHaveBeenCalledWith(expect.objectContaining({ name: 'mock-auth' }));
     fixture.destroy();
   });
