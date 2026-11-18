@@ -7,7 +7,7 @@ const servers: Array<ReturnType<ReturnType<typeof express>['listen']>> = [];
 
 async function postCheckout(
   router: ReturnType<typeof createStripeRouter>,
-  options: { token?: string; body: Record<string, unknown> },
+  options: { token?: string; origin?: string; body: Record<string, unknown> },
 ): Promise<Response> {
   const app = express();
   app.use(express.json());
@@ -23,9 +23,35 @@ async function postCheckout(
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
+      ...(options.origin ? { Origin: options.origin } : {}),
       ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
     },
     body: JSON.stringify(options.body),
+  });
+}
+
+async function postWebhook(
+  router: ReturnType<typeof createStripeRouter>,
+  payload: string,
+): Promise<Response> {
+  const app = express();
+  app.use('/api/stripe/webhook', express.raw({ type: 'application/json' }));
+  app.use(express.json());
+  app.use('/api/stripe', router);
+  const server = app.listen(0, '127.0.0.1');
+  servers.push(server);
+  await new Promise<void>((resolve, reject) => {
+    server.once('listening', resolve);
+    server.once('error', reject);
+  });
+  const address = server.address() as AddressInfo;
+  return fetch(`http://127.0.0.1:${address.port}/api/stripe/webhook`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Stripe-Signature': 't=1,v1=test-signature',
+    },
+    body: payload,
   });
 }
 
@@ -58,6 +84,29 @@ describe('POST /api/stripe/create-checkout-session', () => {
       url: 'https://checkout.stripe.com/c/pay/session-1',
     });
     expect(createCheckoutSession).toHaveBeenCalledWith('creator-1', 'price-monthly');
+  });
+
+  it('passes the browser origin to Checkout URL generation', async () => {
+    const createCheckoutSession = vi
+      .fn()
+      .mockResolvedValue({ url: 'https://checkout.stripe.com/c/pay/session-1' });
+    const router = createStripeRouter(
+      vi.fn().mockResolvedValue({ uid: 'creator-1' }),
+      createCheckoutSession,
+    );
+
+    const response = await postCheckout(router, {
+      token: 'valid-token',
+      origin: 'http://localhost:4201',
+      body: { userId: 'creator-1', priceId: 'price-monthly' },
+    });
+
+    expect(response.status).toBe(200);
+    expect(createCheckoutSession).toHaveBeenCalledWith(
+      'creator-1',
+      'price-monthly',
+      'http://localhost:4201',
+    );
   });
 
   it('rejects requests without a Firebase ID token', async () => {
@@ -103,6 +152,33 @@ describe('POST /api/stripe/create-checkout-session', () => {
     expect(response.status).toBe(500);
     await expect(response.json()).resolves.toEqual({
       error: 'Error al generar la sesión de pago',
+    });
+  });
+
+  describe('POST /api/stripe/webhook', () => {
+    it('forwards the raw request body and Stripe signature to the webhook handler', async () => {
+      const handleWebhookEvent = vi.fn().mockResolvedValue(true);
+      const router = createStripeRouter(vi.fn(), undefined, handleWebhookEvent);
+      const payload = JSON.stringify({ type: 'checkout.session.completed' });
+
+      const response = await postWebhook(router, payload);
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toEqual({ received: true });
+      expect(handleWebhookEvent).toHaveBeenCalledWith(
+        Buffer.from(payload),
+        't=1,v1=test-signature',
+      );
+    });
+
+    it('rejects webhook events that fail signature validation', async () => {
+      const handleWebhookEvent = vi.fn().mockResolvedValue(false);
+      const router = createStripeRouter(vi.fn(), undefined, handleWebhookEvent);
+
+      const response = await postWebhook(router, '{"type":"checkout.session.completed"}');
+
+      expect(response.status).toBe(400);
+      expect(handleWebhookEvent).toHaveBeenCalledOnce();
     });
   });
 });

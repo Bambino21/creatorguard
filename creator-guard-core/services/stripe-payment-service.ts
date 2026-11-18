@@ -50,6 +50,31 @@ function getRawPayload(payload: unknown): string {
   return JSON.stringify(payload);
 }
 
+function getFrontendOrigin(requestOrigin?: string): string {
+  if (requestOrigin) {
+    try {
+      const origin = new URL(requestOrigin);
+      if (
+        (origin.protocol === 'https:' || origin.protocol === 'http:') &&
+        !origin.username &&
+        !origin.password
+      ) {
+        return origin.origin;
+      }
+    } catch {
+      console.warn('Se ignoró un Origin inválido al crear el Checkout de Stripe.');
+    }
+  }
+  return 'http://localhost:4201';
+}
+
+function getCheckoutRedirectUrl(
+  configuredUrl: string | undefined,
+  fallback: string,
+): string {
+  return configuredUrl?.trim() || fallback;
+}
+
 function verifyStripeSignature(
   rawPayload: string,
   signatureHeader: string,
@@ -90,6 +115,7 @@ export class StripePaymentService {
   static async createCheckoutSession(
     userId: string,
     priceId: string,
+    requestOrigin?: string,
   ): Promise<CheckoutSessionResult | null> {
     try {
       if (!userId.trim() || !priceId.trim()) {
@@ -113,15 +139,23 @@ export class StripePaymentService {
         return { id, url: checkoutUrl.toString(), simulated: true };
       }
 
-      if (!secretKey?.startsWith('sk_test_')) {
-        console.error('Se rechazó la clave de Stripe: solo se permiten claves sk_test_.');
+      const requiredKeyPrefix = isDevelopment ? 'sk_test_' : 'sk_live_';
+      if (!secretKey?.startsWith(requiredKeyPrefix)) {
+        console.error(
+          `Se rechazó la clave de Stripe: ${process.env.NODE_ENV === 'production' ? 'producción' : 'desarrollo'} requiere una clave ${requiredKeyPrefix}.`,
+        );
         return null;
       }
 
-      const successUrl =
-        process.env.STRIPE_SUCCESS_URL ??
-        'http://localhost:4200/payment/success?session_id={CHECKOUT_SESSION_ID}';
-      const cancelUrl = process.env.STRIPE_CANCEL_URL ?? 'http://localhost:4200/payment/cancel';
+      const frontendOrigin = getFrontendOrigin(requestOrigin);
+      const successUrl = getCheckoutRedirectUrl(
+        process.env.STRIPE_SUCCESS_URL,
+        `${frontendOrigin}/payment/success?session_id={CHECKOUT_SESSION_ID}`,
+      );
+      const cancelUrl = getCheckoutRedirectUrl(
+        process.env.STRIPE_CANCEL_URL,
+        `${frontendOrigin}/payment/cancel`,
+      );
       const form = new URLSearchParams({
         mode: 'subscription',
         'line_items[0][price]': priceId,

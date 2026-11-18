@@ -45,7 +45,10 @@ const {
     if (reference.name === 'mock-document') {
       onNext({
         exists: () => true,
-        data: () => ({ subscriptionStatus: subscriptionState.status }),
+        data: () => ({
+          isPremium: subscriptionState.isPremium,
+          subscriptionStatus: subscriptionState.status,
+        }),
       });
     }
     return vi.fn();
@@ -60,7 +63,7 @@ const {
   signInWithRedirectMock: vi.fn(),
   signOutMock: vi.fn(),
   updateDocMock: vi.fn(),
-  subscriptionState: { status: 'inactive' },
+  subscriptionState: { status: 'inactive', isPremium: false },
   whereMock: vi.fn(),
 }));
 
@@ -93,6 +96,15 @@ vi.mock('@angular/fire/firestore', async (importOriginal) => {
   };
 });
 
+function getSnapshotListener<T>(collectionName: string): ((snapshot: T) => void) | undefined {
+  const queryReference = queryMock.mock.results.find(
+    ({ value }) => value?.collectionName === collectionName,
+  )?.value;
+  return onSnapshotMock.mock.calls.find(([reference]) => reference === queryReference)?.[1] as
+    | ((snapshot: T) => void)
+    | undefined;
+}
+
 describe('App', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
@@ -105,12 +117,20 @@ describe('App', () => {
       getIdToken: vi.fn().mockResolvedValue('test-id-token'),
     };
     subscriptionState.status = 'inactive';
-    collectionMock.mockReturnValue({ name: 'mock-collection' });
+    subscriptionState.isPremium = false;
+    collectionMock.mockImplementation(
+      (_db: unknown, collectionName: string) => ({ name: 'mock-collection', collectionName }),
+    );
     docMock.mockReturnValue({ name: 'mock-document' });
     limitMock.mockReturnValue({ limit: 1 });
     orderByMock.mockReturnValue({ orderBy: ['timestamp', 'desc'] });
     whereMock.mockReturnValue({ where: ['userId', '==', 'user-1'] });
-    queryMock.mockReturnValue({ name: 'mock-query' });
+    queryMock.mockImplementation(
+      (reference: { collectionName?: string }) => ({
+        name: 'mock-query',
+        collectionName: reference.collectionName,
+      }),
+    );
     addDocMock.mockResolvedValue({ id: 'request-1' });
     deleteDocMock.mockResolvedValue(undefined);
     updateDocMock.mockResolvedValue(undefined);
@@ -132,7 +152,7 @@ describe('App', () => {
     const app = fixture.componentInstance;
     fixture.detectChanges();
     expect(app).toBeTruthy();
-    expect(collectionMock).toHaveBeenCalledWith({ name: 'mock-db' }, 'solicitudes_precios');
+    expect(collectionMock).not.toHaveBeenCalledWith({ name: 'mock-db' }, 'solicitudes_precios');
     expect(collectionMock).toHaveBeenCalledWith({ name: 'mock-db' }, 'monitores');
     expect(onSnapshotMock).toHaveBeenCalledWith(
       queryMock.mock.results[0]?.value,
@@ -141,12 +161,9 @@ describe('App', () => {
     expect(collectionMock).toHaveBeenCalledWith({ name: 'mock-db' }, 'scans_history');
     expect(whereMock).toHaveBeenCalledWith('userId', '==', 'user-1');
     fixture.destroy();
-    expect(onSnapshotMock.mock.results[0]?.value).toHaveBeenCalledOnce();
-    expect(onSnapshotMock.mock.results[1]?.value).toHaveBeenCalledOnce();
-    expect(onSnapshotMock.mock.results[2]?.value).toHaveBeenCalledOnce();
-    expect(onSnapshotMock.mock.results[3]?.value).toHaveBeenCalledOnce();
-    expect(onSnapshotMock.mock.results[4]?.value).toHaveBeenCalledOnce();
-    expect(onSnapshotMock.mock.results[5]?.value).toHaveBeenCalledOnce();
+    for (const result of onSnapshotMock.mock.results) {
+      expect(result.value).toHaveBeenCalledOnce();
+    }
   });
 
   it('should create, list, complete, and delete contracts for the signed-in user', async () => {
@@ -164,7 +181,10 @@ describe('App', () => {
     app.brandDealLinkOrNote = 'https://example.com/campaign';
     await app.crearContrato();
 
-    expect(addDocMock).toHaveBeenCalledWith(collectionMock.mock.results[1]?.value, {
+    const contractsCollection = collectionMock.mock.results.find(
+      ({ value }) => value?.collectionName === 'contracts',
+    )?.value;
+    expect(addDocMock).toHaveBeenCalledWith(contractsCollection, {
       userId: 'user-1',
       brandName: 'Acme',
       campaignName: 'Acme',
@@ -177,11 +197,9 @@ describe('App', () => {
       alertSent: false,
     });
 
-    const contractsListener = onSnapshotMock.mock.calls[6]?.[1] as unknown as
-      | ((snapshot: {
-          docs: Array<{ id: string; data: () => Record<string, unknown> }>;
-        }) => void)
-      | undefined;
+    const contractsListener = getSnapshotListener<{
+      docs: Array<{ id: string; data: () => Record<string, unknown> }>;
+    }>('contracts');
     if (!contractsListener) {
       throw new Error('Contracts Firestore listener was not registered');
     }
@@ -200,12 +218,33 @@ describe('App', () => {
             status: 'active',
           }),
         },
+        {
+          id: 'contract-expired-active',
+          data: () => ({
+            userId: 'user-1',
+            brandName: 'Acme',
+            campaignName: 'Acme',
+            amount: 1250,
+            startDate: Timestamp.fromDate(new Date('2025-01-01T00:00:00')),
+            endDate: Timestamp.fromDate(new Date('2025-12-01T23:59:59.999')),
+            linkOrNote: 'https://acme.example/campaign',
+            status: 'expired',
+            enlaceSigueActivo: true,
+            videoUrl: 'https://youtube.com/watch?v=video-1',
+          }),
+        },
       ],
     });
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.contracts-panel')?.textContent).toContain('Acme');
     expect(fixture.nativeElement.querySelector('.contracts-panel')?.textContent).toContain(
       '1,250.00',
+    );
+    expect(fixture.nativeElement.querySelector('.contracts-panel')?.textContent).toContain(
+      'Contrato vencido — Enlace activo detectado (regalando publicidad)',
+    );
+    expect(fixture.nativeElement.querySelector('.contracts-panel')?.textContent).toContain(
+      'Ver video afectado',
     );
 
     await app.marcarContratoCumplido('contract-1');
@@ -225,11 +264,9 @@ describe('App', () => {
     expect(collectionMock).toHaveBeenCalledWith({ name: 'mock-db' }, 'alertas');
     expect(whereMock).toHaveBeenCalledWith('userId', '==', 'user-1');
 
-    const alertsListener = onSnapshotMock.mock.calls[5]?.[1] as unknown as
-      | ((snapshot: {
-          docs: Array<{ id: string; data: () => Record<string, unknown> }>;
-        }) => void)
-      | undefined;
+    const alertsListener = getSnapshotListener<{
+      docs: Array<{ id: string; data: () => Record<string, unknown> }>;
+    }>('alertas');
     if (!alertsListener) {
       throw new Error('Alerts Firestore listener was not registered');
     }
@@ -247,6 +284,17 @@ describe('App', () => {
             createdAt: Timestamp.fromDate(new Date('2026-01-01T12:00:00Z')),
           }),
         },
+        {
+          id: 'alert-contract-critical',
+          data: () => ({
+            userId: 'user-1',
+            tipo: 'contract_expiration_critical',
+            mensaje: 'Contrato vencido: enlace publicado.',
+            url: 'https://youtube.com/watch?v=video-1',
+            leida: false,
+            createdAt: Timestamp.fromDate(new Date('2026-01-02T12:00:00Z')),
+          }),
+        },
       ],
     });
     fixture.detectChanges();
@@ -256,6 +304,9 @@ describe('App', () => {
     );
     expect(fixture.nativeElement.querySelector('.alerts-panel')?.textContent).toContain(
       'https://example.com/product',
+    );
+    expect(fixture.nativeElement.querySelector('.alerts-panel')?.textContent).toContain(
+      'Contrato vencido — Enlace activo detectado (regalando publicidad)',
     );
     await fixture.componentInstance.marcarAlertaLeida('alert-1');
     expect(updateDocMock).toHaveBeenCalledWith({ name: 'mock-document' }, { leida: true });
@@ -345,7 +396,10 @@ describe('App', () => {
     await fixture.componentInstance.enviarPrecioAlBot();
 
     expect(collectionMock).toHaveBeenCalledWith({ name: 'mock-db' }, 'solicitudes_precios');
-    expect(addDocMock).toHaveBeenCalledWith(collectionMock.mock.results[0]?.value, {
+    const priceCollection = collectionMock.mock.results.find(
+      ({ value }) => value?.collectionName === 'solicitudes_precios',
+    )?.value;
+    expect(addDocMock).toHaveBeenCalledWith(priceCollection, {
       userId: 'user-1',
       urlVideo: 'https://example.com/product',
       precioEsperado: 19.99,
@@ -357,6 +411,80 @@ describe('App', () => {
     expect(alertSpy).toHaveBeenCalledWith('¡Monitoreo de precio activado con éxito!');
     expect(fixture.componentInstance.watchdogUrl).toBe('');
     expect(fixture.componentInstance.watchdogExpectedPrice).toBeNull();
+  });
+
+  it('should render price trend and recent history only for the current user', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    const subscriptionListener = onSnapshotMock.mock.calls.find(
+      ([reference]) => reference.name === 'mock-document',
+    )?.[1] as unknown as (snapshot: {
+      exists: () => boolean;
+      data: () => Record<string, unknown>;
+    }) => void;
+    subscriptionListener({
+      exists: () => true,
+      data: () => ({ isPremium: true }),
+    });
+    const priceListener = getSnapshotListener<{
+      docs: Array<{ id: string; data: () => Record<string, unknown> }>;
+    }>('solicitudes_precios');
+    if (!priceListener) {
+      throw new Error('Price Watchdog Firestore listener was not registered');
+    }
+
+    priceListener({
+      docs: [
+        {
+          id: 'price-1',
+          data: () => ({
+            userId: 'user-1',
+            urlVideo: 'https://shop.example/item',
+            precioEsperado: 100,
+            precioAnterior: 100,
+            precioReal: 125,
+            variacionPorcentual: 25,
+            tendenciaPrecio: 'SUBIO',
+            resultadoSemaforo: 'changed',
+            mensajeSemaforo: 'El precio cambió.',
+            historialPrecios: [
+              {
+                precio: 100,
+                fecha: Timestamp.fromDate(new Date('2026-11-18T12:00:00Z')),
+                tienda: 'Amazon',
+              },
+              {
+                precio: 125,
+                fecha: Timestamp.fromDate(new Date('2026-11-19T12:00:00Z')),
+                tienda: 'Amazon',
+              },
+            ],
+          }),
+        },
+        {
+          id: 'other-user-price',
+          data: () => ({
+            userId: 'user-2',
+            urlVideo: 'https://shop.example/private',
+            precioReal: 999,
+          }),
+        },
+      ],
+    });
+    fixture.detectChanges();
+
+    const cards = fixture.nativeElement.querySelectorAll('.price-semaphore .semaphore-card');
+    expect(cards).toHaveLength(1);
+    expect(cards[0]?.textContent).toContain('Precio actual:');
+    expect(cards[0]?.textContent).toContain('125.00');
+    expect(cards[0]?.textContent).toContain('Precio anterior / esperado:');
+    expect(cards[0]?.textContent).toContain('100.00');
+    expect(cards[0]?.textContent).toMatch(/Subió\s+25%/);
+    expect(cards[0]?.textContent).toContain('Historial reciente (2)');
+    expect(cards[0]?.textContent).toContain('Amazon');
+    expect(cards[0]?.textContent).not.toContain('999.00');
+    fixture.destroy();
   });
 
   it('should show the Firebase error code when saving a price-watch request fails', async () => {
@@ -435,6 +563,17 @@ describe('App', () => {
         enlacesRotos: 1,
       },
       {
+        id: 'out-of-stock-audit',
+        collectionName: 'monitores',
+        urlVideo: 'https://youtube.com/watch?v=product',
+        errorMessage: '',
+        status: 'PROCESADO',
+        plataforma: 'youtube',
+        resultadoLegal: 'SEGURO',
+        enlacesRotos: 0,
+        enlacesAgotados: 1,
+      },
+      {
         id: 'pending-audit',
         collectionName: 'monitores',
         urlVideo: 'https://youtube.com/creator',
@@ -448,7 +587,7 @@ describe('App', () => {
 
     expect(app.totalSeguro).toBe(1);
     expect(app.totalRiesgo).toBe(1);
-    expect(app.totalPeligro).toBe(1);
+    expect(app.totalPeligro).toBe(2);
     fixture.destroy();
   });
 
@@ -788,9 +927,9 @@ describe('App', () => {
   it('should render all Link Auditor monitor statuses from Firestore', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
-    const auditListener = onSnapshotMock.mock.calls[2]?.[1] as unknown as
-      | ((snapshot: { docs: Array<{ id: string; data: () => Record<string, unknown> }> }) => void)
-      | undefined;
+    const auditListener = getSnapshotListener<{
+      docs: Array<{ id: string; data: () => Record<string, unknown> }>;
+    }>('monitores');
 
     if (!auditListener) {
       throw new Error('Audit Firestore listener was not registered');
@@ -897,6 +1036,11 @@ describe('App', () => {
             plataforma: 'youtube',
             url: 'https://example.com/legal-risk',
             resultadoLegal: 'RIESGO',
+            nivelRiesgo: 'ALTO',
+            mensajeLegal:
+              'Peligro de multa: el video menciona una marca pero no tiene aviso legal',
+            sugerenciaLegal:
+              'Añade #publicidad o #ad al inicio de la descripción del video.',
             enlacesTotales: 2,
             enlacesRotos: 0,
           }),
@@ -912,6 +1056,21 @@ describe('App', () => {
             resultadoLegal: 'SEGURO',
             enlacesTotales: 3,
             enlacesRotos: 1,
+            enlacesAgotados: 2,
+          }),
+        },
+        {
+          id: 'audit-out-of-stock',
+          data: () => ({
+            userId: 'user-1',
+            status: 'PROCESADO',
+            tipo: 'linkAuditor',
+            plataforma: 'youtube',
+            url: 'https://example.com/out-of-stock',
+            resultadoLegal: 'SEGURO',
+            enlacesTotales: 1,
+            enlacesRotos: 0,
+            enlacesAgotados: 1,
           }),
         },
         {
@@ -932,7 +1091,7 @@ describe('App', () => {
     fixture.detectChanges();
 
     const cards = fixture.nativeElement.querySelectorAll('.audit-error-card');
-    expect(cards).toHaveLength(11);
+    expect(cards).toHaveLength(12);
     expect(cards[0]?.textContent).toContain('ERROR');
     expect(cards[0]?.textContent).toContain('URL de video no válida');
     expect(cards[0]?.textContent).toContain('Instagram');
@@ -944,15 +1103,28 @@ describe('App', () => {
     expect(cards[2]?.textContent).toContain('Enlaces rotos: 0');
     expect(cards[2]?.textContent).toContain('Sin riesgo legal detectado');
     expect(cards[8]?.textContent).toContain('Auditoría en proceso');
-    expect(cards[9]?.textContent).toContain('Riesgo legal detectado');
+    expect(cards[9]?.textContent).toContain('Peligro legal alto');
+    expect(cards[9]?.textContent).toContain(
+      'Peligro de multa: el video menciona una marca pero no tiene aviso legal',
+    );
+    expect(cards[9]?.textContent).toContain(
+      'Añade #publicidad o #ad al inicio de la descripción del video.',
+    );
+    expect(cards[10]?.textContent).toContain(
+      'Productos agotados: 2 — estás perdiendo comisiones',
+    );
+    expect(cards[11]?.textContent).toContain(
+      'Productos agotados: 1 — estás perdiendo comisiones',
+    );
     expect(cards[3]?.textContent).toContain('MATCH');
     expect(cards[3]?.textContent).toContain('YouTube');
     expect(cards[4]?.textContent).toContain('CHANGED');
     expect(cards[4]?.textContent).toContain('TikTok');
     expect(fixture.componentInstance.enlacesCorrectos).toBe(1);
     expect(fixture.componentInstance.patrociniosVencen).toBe(1);
-    expect(fixture.componentInstance.riesgoMulta).toBe(3);
-    expect(cards.item(10)?.textContent).not.toContain('other-user');
+    expect(fixture.componentInstance.riesgoMulta).toBe(4);
+    expect(fixture.componentInstance.totalPeligro).toBe(4);
+    expect(cards.item(11)?.textContent).not.toContain('other-user');
     fixture.destroy();
   });
 
@@ -995,25 +1167,28 @@ describe('App', () => {
     fixture.destroy();
   });
 
-  it('should unlock premium dashboard features in local development', () => {
+  it('should keep premium features locked without a real subscription', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
 
     expect(docMock).toHaveBeenCalledWith({ name: 'mock-db' }, 'users', 'user-1');
-    expect(fixture.componentInstance.hasPremiumAccess).toBe(true);
-    expect(fixture.nativeElement.querySelector('.price-watchdog-box')).not.toBeNull();
-    expect(fixture.nativeElement.querySelector('.premium-upsell')).toBeNull();
-    expect(fixture.nativeElement.querySelector('.premium-metrics-preview')).toBeNull();
-    expect(fixture.nativeElement.querySelector('.premium-watchdog-preview')).toBeNull();
+    expect(fixture.componentInstance.hasPremiumAccess).toBe(false);
+    expect(fixture.nativeElement.querySelector('.price-watchdog-box')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.premium-upsell')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.premium-metrics-preview')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.premium-watchdog-preview')).not.toBeNull();
 
-    const subscriptionListener = onSnapshotMock.mock.calls[0]?.[1] as unknown as (snapshot: {
+    const subscriptionListener = onSnapshotMock.mock.calls.find(
+      ([reference]) => reference.name === 'mock-document',
+    )?.[1] as unknown as (snapshot: {
       exists: () => boolean;
       data: () => Record<string, unknown>;
     }) => void;
     subscriptionState.status = 'active';
+    subscriptionState.isPremium = false;
     subscriptionListener({
       exists: () => true,
-      data: () => ({ subscriptionStatus: 'active' }),
+      data: () => ({ isPremium: false, subscriptionStatus: 'active' }),
     });
     fixture.detectChanges();
 
@@ -1022,6 +1197,28 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('.premium-upsell')).toBeNull();
     expect(fixture.nativeElement.querySelector('.premium-metrics-preview')).toBeNull();
     expect(fixture.nativeElement.querySelector('.premium-watchdog-preview')).toBeNull();
+    fixture.destroy();
+  });
+
+  it('should grant premium access when Firestore marks the user premium', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const subscriptionListener = onSnapshotMock.mock.calls.find(
+      ([reference]) => reference.name === 'mock-document',
+    )?.[1] as unknown as (snapshot: {
+      exists: () => boolean;
+      data: () => Record<string, unknown>;
+    }) => void;
+
+    subscriptionListener({
+      exists: () => true,
+      data: () => ({ isPremium: true, subscriptionStatus: 'inactive' }),
+    });
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.isSubscribed).toBe(true);
+    expect(fixture.componentInstance.hasPremiumAccess).toBe(true);
+    expect(fixture.nativeElement.querySelector('.price-watchdog-box')).not.toBeNull();
     fixture.destroy();
   });
 

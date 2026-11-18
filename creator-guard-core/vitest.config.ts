@@ -9,6 +9,9 @@ export default defineConfig({
     environment: 'node',
     include: [
       'tests/auditor.spec.ts',
+      'tests/brand-deal-tracker.spec.ts',
+      'tests/disclosures.spec.ts',
+      'tests/link-checker.spec.ts',
       'tests/notification-service.spec.ts',
       'tests/pdf-report-generator.spec.ts',
       'tests/stripe-routes.spec.ts',

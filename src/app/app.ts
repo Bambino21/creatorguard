@@ -61,6 +61,29 @@ interface BrandDeal {
   endDate: Timestamp;
   linkOrNote: string;
   status: 'active' | 'pending' | 'expired' | 'completed';
+  enlaceSigueActivo?: boolean;
+  videoUrl?: string | null;
+}
+
+interface PriceHistoryEntry {
+  precio: number;
+  fecha: Date;
+  tienda: string;
+}
+
+interface PriceWatchdogCard {
+  id: string;
+  userId: string;
+  urlVideo: string;
+  precioEsperado?: number;
+  precioReal?: number;
+  precioAnterior?: number | null;
+  variacionPorcentual?: number | null;
+  tendenciaPrecio?: 'SUBIO' | 'BAJO' | 'ESTABLE';
+  historialPrecios: PriceHistoryEntry[];
+  resultadoSemaforo?: 'match' | 'changed' | 'error';
+  mensajeSemaforo?: string;
+  [field: string]: unknown;
 }
 
 @Component({
@@ -110,14 +133,18 @@ export class App implements OnInit, OnDestroy {
     userId?: string;
     enlacesTotales?: number;
     enlacesRotos?: number;
+    enlacesAgotados?: number;
     resultadoLegal?: string;
+    nivelRiesgo?: string;
+    mensajeLegal?: string;
+    sugerenciaLegal?: string;
   }[] = [];
 
   // Variables para la Herramienta 2: Price Watchdog
   watchdogUrl: string = '';
   watchdogExpectedPrice: any = null;
   watchdogPlatform: string = 'Amazon';
-  priceWatchdogResults: any[] = [];
+  priceWatchdogResults: PriceWatchdogCard[] = [];
   alertas: CreatorAlert[] = [];
   brandDeals: BrandDeal[] = [];
   isDownloadingReport = false;
@@ -133,11 +160,7 @@ export class App implements OnInit, OnDestroy {
   deletingCardIds = new Set<string>();
 
   get hasPremiumAccess(): boolean {
-    return (
-      this.isSubscribed ||
-      this.usuarioActual?.isAnonymous === true ||
-      (typeof window !== 'undefined' && window.location.hostname === 'localhost')
-    );
+    return this.isSubscribed;
   }
 
   get totalPeligro(): number {
@@ -146,7 +169,8 @@ export class App implements OnInit, OnDestroy {
       return (
         status === 'ERROR' ||
         card.resultadoLegal === 'RIESGO' ||
-        (typeof card.enlacesRotos === 'number' && card.enlacesRotos > 0)
+        (typeof card.enlacesRotos === 'number' && card.enlacesRotos > 0) ||
+        (typeof card.enlacesAgotados === 'number' && card.enlacesAgotados > 0)
       );
     }).length;
   }
@@ -156,7 +180,8 @@ export class App implements OnInit, OnDestroy {
       (card) =>
         card.status.toUpperCase() === 'PROCESADO' &&
         card.resultadoLegal === 'SEGURO' &&
-        card.enlacesRotos === 0,
+        card.enlacesRotos === 0 &&
+        (card.enlacesAgotados ?? 0) === 0,
     ).length;
   }
 
@@ -167,11 +192,13 @@ export class App implements OnInit, OnDestroy {
       const esPeligrosa =
         status === 'ERROR' ||
         card.resultadoLegal === 'RIESGO' ||
-        (typeof card.enlacesRotos === 'number' && card.enlacesRotos > 0);
+        (typeof card.enlacesRotos === 'number' && card.enlacesRotos > 0) ||
+        (typeof card.enlacesAgotados === 'number' && card.enlacesAgotados > 0);
       const esSegura =
         status === 'PROCESADO' &&
         card.resultadoLegal === 'SEGURO' &&
-        card.enlacesRotos === 0;
+        card.enlacesRotos === 0 &&
+        (card.enlacesAgotados ?? 0) === 0;
       return esFinalizada && !esPeligrosa && !esSegura;
     }).length;
   }
@@ -497,6 +524,8 @@ export class App implements OnInit, OnDestroy {
               endDate: data['endDate'],
               linkOrNote: data['linkOrNote'],
               status: data['status'] as BrandDeal['status'],
+              enlaceSigueActivo: data['enlaceSigueActivo'] === true,
+              videoUrl: typeof data['videoUrl'] === 'string' ? data['videoUrl'] : null,
             }];
           })
           .sort((a, b) => a.endDate.toMillis() - b.endDate.toMillis());
@@ -595,8 +624,9 @@ export class App implements OnInit, OnDestroy {
     return onSnapshot(
       doc(this.db, 'users', userId),
       (snapshot) => {
+        const subscription = snapshot.exists() ? snapshot.data() : {};
         const isSubscribed =
-          snapshot.exists() && snapshot.data()['subscriptionStatus'] === 'active';
+          subscription['isPremium'] === true || subscription['subscriptionStatus'] === 'active';
         this.isSubscribed = isSubscribed;
         this.sincronizarAccesoWatchdog();
         this.changeDetector.detectChanges();
@@ -634,10 +664,58 @@ export class App implements OnInit, OnDestroy {
     );
 
     return onSnapshot(preciosQuery, (snapshot) => {
-      this.priceWatchdogResults = snapshot.docs.map((documento) => ({
-        id: documento.id,
-        ...documento.data(),
-      }));
+      this.priceWatchdogResults = snapshot.docs.flatMap((documento) => {
+        const data = documento.data();
+        if (data['userId'] !== userId) {
+          return [];
+        }
+        if (typeof data['urlVideo'] !== 'string') {
+          console.error(`La solicitud de precio ${documento.id} no tiene una URL válida.`);
+          return [];
+        }
+
+        const history = Array.isArray(data['historialPrecios'])
+          ? data['historialPrecios'].flatMap((entry: unknown) => {
+              if (entry === null || typeof entry !== 'object') {
+                return [];
+              }
+              const measurement = entry as Record<string, unknown>;
+              const dateValue = measurement['fecha'];
+              const date =
+                dateValue instanceof Timestamp
+                  ? dateValue.toDate()
+                  : dateValue instanceof Date
+                    ? dateValue
+                    : typeof dateValue === 'string'
+                      ? new Date(dateValue)
+                      : null;
+              if (
+                typeof measurement['precio'] !== 'number' ||
+                !Number.isFinite(measurement['precio']) ||
+                !date ||
+                Number.isNaN(date.getTime()) ||
+                typeof measurement['tienda'] !== 'string'
+              ) {
+                return [];
+              }
+              return [{
+                precio: measurement['precio'],
+                fecha: date,
+                tienda: measurement['tienda'],
+              }];
+            })
+          : [];
+
+        return [
+          {
+            ...data,
+            id: documento.id,
+            userId,
+            urlVideo: data['urlVideo'],
+            historialPrecios: history.slice(-20),
+          },
+        ];
+      });
       this.changeDetector.detectChanges();
     });
   }
@@ -682,13 +760,15 @@ export class App implements OnInit, OnDestroy {
           if (
             status === 'ERROR' ||
             card.resultadoLegal === 'RIESGO' ||
-            (typeof card.enlacesRotos === 'number' && card.enlacesRotos > 0)
+            (typeof card.enlacesRotos === 'number' && card.enlacesRotos > 0) ||
+            (typeof card.enlacesAgotados === 'number' && card.enlacesAgotados > 0)
           ) {
             totals.riesgoMulta += 1;
           } else if (
             status === 'PROCESADO' &&
             card.resultadoLegal === 'SEGURO' &&
-            card.enlacesRotos === 0
+            card.enlacesRotos === 0 &&
+            (card.enlacesAgotados ?? 0) === 0
           ) {
             totals.enlacesCorrectos += 1;
           }
@@ -740,8 +820,18 @@ export class App implements OnInit, OnDestroy {
               typeof data['enlacesTotales'] === 'number' ? data['enlacesTotales'] : undefined,
             enlacesRotos:
               typeof data['enlacesRotos'] === 'number' ? data['enlacesRotos'] : undefined,
+            enlacesAgotados:
+              typeof data['enlacesAgotados'] === 'number'
+                ? data['enlacesAgotados']
+                : undefined,
             resultadoLegal:
               typeof data['resultadoLegal'] === 'string' ? data['resultadoLegal'] : undefined,
+            nivelRiesgo:
+              typeof data['nivelRiesgo'] === 'string' ? data['nivelRiesgo'] : undefined,
+            mensajeLegal:
+              typeof data['mensajeLegal'] === 'string' ? data['mensajeLegal'] : undefined,
+            sugerenciaLegal:
+              typeof data['sugerenciaLegal'] === 'string' ? data['sugerenciaLegal'] : undefined,
           },
         ];
       });
@@ -780,8 +870,18 @@ export class App implements OnInit, OnDestroy {
               typeof data['enlacesTotales'] === 'number' ? data['enlacesTotales'] : undefined,
             enlacesRotos:
               typeof data['enlacesRotos'] === 'number' ? data['enlacesRotos'] : undefined,
+            enlacesAgotados:
+              typeof data['enlacesAgotados'] === 'number'
+                ? data['enlacesAgotados']
+                : undefined,
             resultadoLegal:
               typeof data['resultadoLegal'] === 'string' ? data['resultadoLegal'] : undefined,
+            nivelRiesgo:
+              typeof data['nivelRiesgo'] === 'string' ? data['nivelRiesgo'] : undefined,
+            mensajeLegal:
+              typeof data['mensajeLegal'] === 'string' ? data['mensajeLegal'] : undefined,
+            sugerenciaLegal:
+              typeof data['sugerenciaLegal'] === 'string' ? data['sugerenciaLegal'] : undefined,
           },
         ];
       });

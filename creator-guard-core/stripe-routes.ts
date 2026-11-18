@@ -3,15 +3,39 @@ import { StripePaymentService } from './services/stripe-payment-service';
 
 type AuthenticatedUser = { uid: string };
 type VerifyIdToken = (token: string) => Promise<AuthenticatedUser>;
-type CreateCheckoutSession = (userId: string, priceId: string) => Promise<{ url: string } | null>;
+type CreateCheckoutSession = (
+  userId: string,
+  priceId: string,
+  origin?: string,
+) => Promise<{ url: string } | null>;
+type HandleWebhookEvent = (payload: unknown, signature: string) => Promise<boolean>;
 
 export function createStripeRouter(
   verifyIdToken: VerifyIdToken,
   createCheckoutSession: CreateCheckoutSession = StripePaymentService.createCheckoutSession.bind(
     StripePaymentService,
   ),
+  handleWebhookEvent: HandleWebhookEvent = StripePaymentService.handleWebhookEvent.bind(
+    StripePaymentService,
+  ),
 ): Router {
   const router = Router();
+
+  router.post('/webhook', async (req, res) => {
+    const signature = req.get('stripe-signature');
+    if (!signature || !Buffer.isBuffer(req.body)) {
+      res.status(400).json({ error: 'Se requiere una firma y el cuerpo original del webhook.' });
+      return;
+    }
+
+    const accepted = await handleWebhookEvent(req.body, signature);
+    if (!accepted) {
+      res.status(400).json({ error: 'No se pudo validar o procesar el webhook de Stripe.' });
+      return;
+    }
+
+    res.status(200).json({ received: true });
+  });
 
   router.post('/create-checkout-session', async (req, res) => {
     const authorization = req.get('authorization');
@@ -57,7 +81,10 @@ export function createStripeRouter(
     }
 
     try {
-      const session = await createCheckoutSession(authenticatedUser.uid, priceId);
+      const requestOrigin = req.get('origin');
+      const session = requestOrigin
+        ? await createCheckoutSession(authenticatedUser.uid, priceId, requestOrigin)
+        : await createCheckoutSession(authenticatedUser.uid, priceId);
       if (!session?.url) {
         throw new Error('Stripe no devolvió una URL de Checkout.');
       }

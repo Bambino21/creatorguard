@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import { chromium } from 'playwright-extra';
 import stealthPlugin from 'puppeteer-extra-plugin-stealth';
 import { type BrowserContext, type Page } from '@playwright/test';
@@ -5,27 +6,35 @@ import { type BrowserContext, type Page } from '@playwright/test';
 // Activar el plugin de evasión de inmediato
 chromium.use(stealthPlugin());
 
-import { cert, getApps, initializeApp } from 'firebase-admin/app';
+import { applicationDefault, getApps, initializeApp } from 'firebase-admin/app';
 import {
   getFirestore,
   Timestamp,
   type DocumentData,
   type QueryDocumentSnapshot,
 } from 'firebase-admin/firestore';
-import path from 'node:path';
-import { hasLegalDisclosureRisk } from './disclosures';
+import { assessLegalDisclosure } from './disclosures';
 import { checkExpiredContracts } from './brand-deal-tracker';
 import { auditLink } from './link-checker';
 import { NotificationService } from './services/notification-service';
 import { StripePaymentService } from './services/stripe-payment-service';
-import { getVideoPlatform, type VideoPlatform } from './video-platform';
+import { createPriceMeasurementResult, dispatchPriceChangeAlert } from './price-history';
+import {
+  extractHttpLinks,
+  extractYouTubeDescription,
+  getVideoPlatform,
+  type VideoPlatform,
+} from './video-platform';
 
-const serviceAccount = require(
-  path.resolve(process.cwd(), 'creatorguard-2f508-firebase-adminsdk-fbsvc-51bdaa5fa7.json'),
-);
 const adminApp =
   getApps().find((app) => app.name === 'creatorGuardBot') ??
-  initializeApp({ credential: cert(serviceAccount) }, 'creatorGuardBot');
+  initializeApp(
+    {
+      credential: applicationDefault(),
+      projectId: process.env.FIREBASE_PROJECT_ID ?? 'creatorguard-2f508',
+    },
+    'creatorGuardBot',
+  );
 const db = getFirestore(adminApp);
 StripePaymentService.configureFirestore(db);
 NotificationService.configureFirestore(db);
@@ -46,6 +55,12 @@ if (
   PRICE_WATCHDOG_INTERVAL_MINUTES < 1
 ) {
   throw new Error('PRICE_WATCHDOG_INTERVAL_MINUTES debe ser un entero positivo.');
+}
+const BRAND_DEAL_SCAN_INTERVAL_MS = Number(
+  process.env.BRAND_DEAL_SCAN_INTERVAL_MS ?? 7 * 24 * 60 * 60 * 1000,
+);
+if (!Number.isSafeInteger(BRAND_DEAL_SCAN_INTERVAL_MS) || BRAND_DEAL_SCAN_INTERVAL_MS < 1) {
+  throw new Error('BRAND_DEAL_SCAN_INTERVAL_MS debe ser un entero positivo.');
 }
 
 interface VideoPlatformSelectors {
@@ -451,7 +466,8 @@ async function main(context: BrowserContext): Promise<void> {
         });
       }
           // 1. Declaración única y limpia de la descripción en el ámbito correcto
-    let descriptionText = '';
+    let descriptionText =
+      platform === 'youtube' ? (extractYouTubeDescription(await page.content()) ?? '') : '';
 
     // --- EXTRACTOR REAL MULTIPLATAFORMA ---
     if (platform === 'instagram' || platform === 'facebook' || platform === 'snapchat') {
@@ -478,7 +494,7 @@ async function main(context: BrowserContext): Promise<void> {
     }
 
     const videoContainer = await findFirstVisible(page, selectors.videoContainer);
-    if (!videoContainer && (platform === 'youtube' || platform === 'tiktok')) {
+    if (!videoContainer && platform === 'tiktok') {
       throw new Error(`No se encontró el contenedor del video de ${platform}.`);
     }
 
@@ -496,13 +512,18 @@ async function main(context: BrowserContext): Promise<void> {
         selectors.description
       ) ?? (platform === 'tiktok' ? videoContainer : null);
 
-      if (!descriptionLocator && (platform === 'youtube' || platform === 'tiktok')) {
+      if (!descriptionLocator && platform === 'tiktok') {
         throw new Error(`No se encontró la descripción del video de ${platform}.`);
       }
 
-      if (descriptionLocator) {
+      if (descriptionLocator && !descriptionText) {
         descriptionText = await descriptionLocator.innerText();
       }
+    }
+    if (platform === 'youtube' && !descriptionText.trim()) {
+      throw new Error(
+        'No se pudo extraer la descripción de YouTube del reproductor ni de los metadatos HTML.',
+      );
     }
 
     const linkContainer = videoContainer ?? page.locator('body');
@@ -512,6 +533,9 @@ async function main(context: BrowserContext): Promise<void> {
     const links = rawAnchors.filter(
       (href): href is string => href.startsWith('http://') || href.startsWith('https://'),
     );
+    if (platform === 'youtube') {
+      links.push(...extractHttpLinks(descriptionText));
+    }
 
     const eCommercePriceChecks = await Promise.all(
       [...new Set(links)]
@@ -590,17 +614,22 @@ async function main(context: BrowserContext): Promise<void> {
         : new URL(urlVideo).origin;
       const auditedLinks = await Promise.all(links.map((link) => auditLink(link)));
       const brokenLinks = auditedLinks.filter((link) => link.status === 'roto').length;
-      const legalRisk = hasLegalDisclosureRisk(descriptionText, links);
+      const outOfStockLinks = auditedLinks.filter((link) => link.isOutOfStock).length;
+      const legalAssessment = assessLegalDisclosure(descriptionText, links);
+      const legalRisk = legalAssessment.legalRisk;
       const warnings = [];
       if (brokenLinks > 0) {
         warnings.push(
           `Se detectaron ${brokenLinks} enlace${brokenLinks === 1 ? '' : 's'} roto${brokenLinks === 1 ? '' : 's'}.`,
         );
       }
-      if (legalRisk) {
+      if (outOfStockLinks > 0) {
         warnings.push(
-          'Riesgo de multa: se detectaron enlaces externos a marcas comerciales sin una etiqueta de divulgación publicitaria obligatoria.',
+          `Productos agotados: ${outOfStockLinks} — estás perdiendo comisiones.`,
         );
+      }
+      if (legalAssessment.mensajeLegal) {
+        warnings.push(legalAssessment.mensajeLegal);
       }
       const triggerPriceAlert = eCommercePriceChecks.some((check) => check.triggerPriceAlert);
       if (triggerPriceAlert) {
@@ -614,9 +643,14 @@ async function main(context: BrowserContext): Promise<void> {
         channelUrl,
         links: auditedLinks,
         brokenLinks,
+        enlacesAgotados: outOfStockLinks,
+        description: descriptionText,
         timestamp: Timestamp.now(),
-        hasErrors: brokenLinks > 0 || legalRisk,
+        hasErrors: brokenLinks > 0 || outOfStockLinks > 0 || legalRisk,
         legalRisk,
+        nivelRiesgo: legalRisk ? 'ALTO' : 'BAJO',
+        mensajeLegal: legalAssessment.mensajeLegal,
+        sugerenciaLegal: legalAssessment.sugerenciaLegal,
         eCommercePriceChecks,
         triggerPriceAlert,
         warningMessage: warnings.length > 0 ? warnings.join(' ') : null,
@@ -628,10 +662,18 @@ async function main(context: BrowserContext): Promise<void> {
       const reportReference = await db.collection('scans_history').add(scanRecord);
       console.log(`Reporte guardado en Firestore. ID del documento: ${reportReference.id}`);
       await solicitud.ref.update({
+        userId,
         status: 'PROCESADO',
         resultadoLegal: legalRisk ? 'RIESGO' : 'SEGURO',
+        nivelRiesgo: legalRisk ? 'ALTO' : 'BAJO',
+        mensajeLegal: legalAssessment.mensajeLegal,
+        sugerenciaLegal: legalAssessment.sugerenciaLegal,
         enlacesTotales: auditedLinks.length,
         enlacesRotos: brokenLinks,
+        enlacesAgotados: outOfStockLinks,
+        videoUrl: urlVideo,
+        descripcionVideo: descriptionText,
+        enlacesDetectados: auditedLinks.map((link) => link.url),
         warningMessage: scanRecord.warningMessage,
         mensajeError: null,
         errorMessage: null,
@@ -739,11 +781,16 @@ async function procesarPrecios(contexto: BrowserContext): Promise<void> {
       }
 
       precioReal = resultadoPrecio.detectedPrice;
-      resultadoSemaforo = precioReal === precioEsperado ? 'match' : 'changed';
+      const precioBase =
+        typeof datosPrecio['precioReal'] === 'number' &&
+        Number.isFinite(datosPrecio['precioReal'])
+          ? datosPrecio['precioReal']
+          : precioEsperado;
+      resultadoSemaforo = precioReal === precioBase ? 'match' : 'changed';
       mensajeSemaforo =
         resultadoSemaforo === 'match'
           ? 'El precio coincide perfectamente con lo esperado.'
-          : `Alerta: El precio cambió. Esperado: ${precioEsperado}, encontrado: ${precioReal}.`;
+          : `Alerta: El precio cambió. Anterior/esperado: ${precioBase}, encontrado: ${precioReal}.`;
       console.log(`[Playwright] Precio encontrado: ${precioReal}.`);
     } catch (error: unknown) {
       mensajeSemaforo =
@@ -776,35 +823,50 @@ async function procesarPrecios(contexto: BrowserContext): Promise<void> {
       const proximoChequeo = new Date(
         ultimaVerificacion.getTime() + PRICE_WATCHDOG_INTERVAL_MINUTES * 60_000,
       );
-      await solicitud.ref.update({
+      const userId = datosPrecio['userId'];
+      const priceMeasurement =
+        precioReal !== null
+          ? createPriceMeasurementResult({
+              currentPrice: precioReal,
+              previousPrice: datosPrecio['precioReal'],
+              expectedPrice: precioEsperado,
+              history: datosPrecio['historialPrecios'],
+              date: ultimaVerificacion,
+              store:
+                typeof plataforma === 'string' && plataforma.trim()
+                  ? plataforma
+                  : 'Tienda desconocida',
+              userId: typeof userId === 'string' ? userId : '',
+              url: urlProducto,
+            })
+          : null;
+      const updateData: Record<string, unknown> = {
         status: 'activo',
-        precioReal,
         resultadoSemaforo,
         mensajeSemaforo,
+        ultimaRevision: ultimaVerificacion,
         ultimaVerificacion,
         proximoChequeo,
-      });
+      };
+      if (precioReal !== null) {
+        updateData['precioReal'] = precioReal;
+      }
+      if (priceMeasurement) {
+        Object.assign(updateData, priceMeasurement.state);
+      }
+      await solicitud.ref.update(updateData);
       console.log(
         `[Firebase] Solicitud ${solicitud.id} actualizada con resultado ${resultadoSemaforo}. ` +
           `Próximo chequeo: ${proximoChequeo.toISOString()}.`,
       );
-      if (
-        resultadoSemaforo === 'changed' &&
-        (datosPrecio['resultadoSemaforo'] !== 'changed' || datosPrecio['precioReal'] !== precioReal)
-      ) {
-        const userId = datosPrecio['userId'];
-        if (typeof userId === 'string') {
-          await NotificationService.sendAlert(
-            userId,
-            'Alerta de cambio de precio',
-            `El precio de ${urlProducto} (${plataforma}) cambió de ${precioEsperado} a ${precioReal} MXN.`,
-            { tipo: 'price_watchdog', url: urlProducto },
-          );
-        } else {
-          console.warn(
-            `No se envió la alerta para la solicitud ${solicitud.id}: no tiene userId válido.`,
-          );
-        }
+      if (priceMeasurement?.alert) {
+        await dispatchPriceChangeAlert(priceMeasurement.alert, (userId, title, message, options) =>
+          NotificationService.sendAlert(userId, title, message, options),
+        );
+      } else if (precioReal !== null && (typeof userId !== 'string' || !userId.trim())) {
+        console.warn(
+          `No se envió la alerta para la solicitud ${solicitud.id}: no tiene userId válido.`,
+        );
       }
     } catch (error: unknown) {
       console.error(`[Firebase] No se pudo actualizar la solicitud ${solicitud.id}:`, error);
@@ -815,7 +877,7 @@ async function procesarPrecios(contexto: BrowserContext): Promise<void> {
 async function ejecutar(): Promise<void> {
   const browser = await chromium.launch({
     channel: 'chrome',
-    headless: false,
+    headless: process.env.HEADLESS !== 'false',
     args: [
         '--disable-blink-features=AutomationControlled',
         '--no-sandbox',
@@ -829,6 +891,7 @@ const context = await browser.newContext({
 
 
   try {
+    let nextBrandDealScanAt = 0;
     while (true) {
       console.log('Iniciando un nuevo ciclo de revisión...');
       try {
@@ -843,11 +906,14 @@ const context = await browser.newContext({
         console.error('Error durante el procesamiento de precios:', error);
       }
 
-      try {
-        const expiredContracts = await checkExpiredContracts(db);
-        console.log(`Brand Deal Tracker: ${expiredContracts} contrato(s) vencido(s) procesado(s).`);
-      } catch (error: unknown) {
-        console.error('Error durante la revisión de contratos vencidos:', error);
+      if (Date.now() >= nextBrandDealScanAt) {
+        nextBrandDealScanAt = Date.now() + BRAND_DEAL_SCAN_INTERVAL_MS;
+        try {
+          const expiredContracts = await checkExpiredContracts(db);
+          console.log(`Brand Deal Tracker: ${expiredContracts} contrato(s) vencido(s) procesado(s).`);
+        } catch (error: unknown) {
+          console.error('Error durante la revisión de contratos vencidos:', error);
+        }
       }
 
       console.log('Ciclo finalizado. Próxima revisión en 10 segundos...');

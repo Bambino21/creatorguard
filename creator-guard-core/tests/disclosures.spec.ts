@@ -1,5 +1,10 @@
-import { expect, test } from '@playwright/test';
-import { hasLegalDisclosureRisk } from '../disclosures';
+import { expect, test } from 'vitest';
+import {
+  assessLegalDisclosure,
+  hasLegalDisclosureRisk,
+  LEGAL_DISCLOSURE_SUGGESTION,
+  LEGAL_DISCLOSURE_WARNING,
+} from '../disclosures';
 
 test('detects external brand links without an advertising disclosure', () => {
   expect(hasLegalDisclosureRisk('Mira este producto', ['https://brand.example/product'])).toBe(
@@ -7,15 +12,42 @@ test('detects external brand links without an advertising disclosure', () => {
   );
 });
 
+test('detects sponsorship and brand mentions without external links', () => {
+  const assessment = assessLegalDisclosure('Gracias a Acme por este producto.', []);
+
+  expect(assessment).toEqual({
+    legalRisk: true,
+    mensajeLegal: LEGAL_DISCLOSURE_WARNING,
+    sugerenciaLegal: LEGAL_DISCLOSURE_SUGGESTION,
+  });
+  expect(hasLegalDisclosureRisk('Usa mi código de descuento para Acme.', [])).toBe(true);
+  expect(hasLegalDisclosureRisk('Estoy probando Acme.', [])).toBe(true);
+});
+
+test('does not flag sponsorship mentions when the description includes #publicidad', () => {
+  const assessment = assessLegalDisclosure(
+    '#publicidad Gracias a Acme por este producto.',
+    [],
+  );
+
+  expect(assessment).toEqual({
+    legalRisk: false,
+    mensajeLegal: null,
+    sugerenciaLegal: null,
+  });
+});
+
 test('does not flag descriptions with any required disclosure', () => {
   const disclosures = [
     '#Ad',
     '#Ads',
+    '#Patrocinado',
     '#Patrocinio',
     '#Publicidad',
+    'Publicidad pagada',
     '#Promo',
-    'Patrocinado',
-    'Sponsored by Acme',
+    'Paid partnership with Acme',
+    '#Sponsored',
     '#PublicidadPagada',
     '#Anuncio',
     '#Colab',

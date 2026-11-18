@@ -32,6 +32,10 @@ StripePaymentService.configureFirestore(firestore);
 
 const app = express();
 app.disable('x-powered-by');
+app.use(
+  '/api/stripe/webhook',
+  express.raw({ type: 'application/json', limit: '1mb' }),
+);
 app.use(express.json({ limit: '32kb' }));
 app.use(
   '/api/stripe',

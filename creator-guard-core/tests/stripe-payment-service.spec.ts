@@ -37,7 +37,7 @@ describe('StripePaymentService', () => {
   });
 
   it('creates a real test-mode session when configured with a test key', async () => {
-    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('NODE_ENV', 'development');
     vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_local');
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
@@ -57,9 +57,69 @@ describe('StripePaymentService', () => {
     expect(fetchMock.mock.calls[0]?.[1]?.headers.Authorization).toBe('Bearer sk_test_local');
   });
 
-  it('rejects live keys and does not request Stripe', async () => {
+  it('uses configured success and cancel URLs for Checkout', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_local');
+    vi.stubEnv(
+      'STRIPE_SUCCESS_URL',
+      'https://creator.example/payment/success?session_id={CHECKOUT_SESSION_ID}',
+    );
+    vi.stubEnv('STRIPE_CANCEL_URL', 'https://creator.example/payment/cancel');
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ id: 'cs_test_123', url: 'https://checkout.stripe.com/session' }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await StripePaymentService.createCheckoutSession('creator-1', 'price-test');
+
+    const body = new URLSearchParams(fetchMock.mock.calls[0]?.[1]?.body as string);
+    expect(body.get('success_url')).toBe(
+      'https://creator.example/payment/success?session_id={CHECKOUT_SESSION_ID}',
+    );
+    expect(body.get('cancel_url')).toBe('https://creator.example/payment/cancel');
+  });
+
+  it('falls back to a safe request origin or localhost:4201', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_local');
+    vi.stubEnv('STRIPE_SUCCESS_URL', '');
+    vi.stubEnv('STRIPE_CANCEL_URL', '');
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ id: 'cs_test_123', url: 'https://checkout.stripe.com/session' }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await StripePaymentService.createCheckoutSession(
+      'creator-1',
+      'price-test',
+      'https://creator.example/path?ignored=true',
+    );
+
+    let body = new URLSearchParams(fetchMock.mock.calls[0]?.[1]?.body as string);
+    expect(body.get('success_url')).toBe(
+      'https://creator.example/payment/success?session_id={CHECKOUT_SESSION_ID}',
+    );
+    expect(body.get('cancel_url')).toBe('https://creator.example/payment/cancel');
+
+    fetchMock.mockClear();
+    await StripePaymentService.createCheckoutSession(
+      'creator-1',
+      'price-test',
+      'javascript:alert(1)',
+    );
+
+    body = new URLSearchParams(fetchMock.mock.calls[0]?.[1]?.body as string);
+    expect(body.get('success_url')).toBe(
+      'http://localhost:4201/payment/success?session_id={CHECKOUT_SESSION_ID}',
+    );
+    expect(body.get('cancel_url')).toBe('http://localhost:4201/payment/cancel');
+  });
+
+  it('rejects test keys in production and does not request Stripe', async () => {
     vi.stubEnv('NODE_ENV', 'production');
-    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_live_not-allowed');
+    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_local');
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -68,6 +128,21 @@ describe('StripePaymentService', () => {
       StripePaymentService.createCheckoutSession('creator-1', 'price-test'),
     ).resolves.toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('creates a live-mode Checkout session in production when configured with a live key', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_live_configured');
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ id: 'cs_live_123', url: 'https://checkout.stripe.com/c/pay/session-1' }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(
+      StripePaymentService.createCheckoutSession('creator-1', 'price-live'),
+    ).resolves.toMatchObject({ id: 'cs_live_123', simulated: false });
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 
   it('activates the user subscription only for a valid signed completion event', async () => {

@@ -670,6 +670,12 @@
           <strong>{{ alerta.tipo }}</strong>
           <p>{{ alerta.mensaje }}</p>
           <p *ngIf="alerta.url">{{ alerta.url }}</p>
+          <strong
+            *ngIf="alerta.tipo === 'contract_expiration_critical'"
+            class="contract-expired-active-badge"
+          >
+            Contrato vencido — Enlace activo detectado (regalando publicidad)
+          </strong>
           <time>{{ alerta.createdAt.toDate() | date: 'short' }}</time>
         </div>
         <button
@@ -742,6 +748,15 @@
           </p>
           <p *ngIf="contrato.linkOrNote">{{ contrato.linkOrNote }}</p>
           <span class="contract-status">{{ contrato.status }}</span>
+          <strong
+            *ngIf="contrato.status === 'expired' && contrato.enlaceSigueActivo"
+            class="contract-expired-active-badge"
+          >
+            Contrato vencido — Enlace activo detectado (regalando publicidad)
+          </strong>
+          <a *ngIf="contrato.videoUrl" [href]="contrato.videoUrl" target="_blank" rel="noopener">
+            Ver video afectado
+          </a>
         </div>
         <div class="contract-actions">
           <button
@@ -1100,7 +1115,15 @@
           </button>
         </div>
         <span>{{ tarjeta.urlVideo }}</span>
-        <p>{{ tarjeta.errorMessage }}</p>
+        <p *ngIf="tarjeta.mensajeLegal; else auditMessage" role="status" aria-live="polite">
+          {{ tarjeta.mensajeLegal }}
+        </p>
+        <ng-template #auditMessage>
+          <p>{{ tarjeta.errorMessage }}</p>
+        </ng-template>
+        <p *ngIf="tarjeta.sugerenciaLegal" class="legal-disclosure-suggestion">
+          {{ tarjeta.sugerenciaLegal }}
+        </p>
         <p *ngIf="tarjeta.status === 'PROCESANDO'" role="status" aria-live="polite">
           ⏳ Auditoría en proceso…
         </p>
@@ -1108,12 +1131,23 @@
           Enlaces totales: {{ tarjeta.enlacesTotales }}
         </p>
         <p *ngIf="tarjeta.enlacesRotos !== undefined">Enlaces rotos: {{ tarjeta.enlacesRotos }}</p>
+        <p
+          *ngIf="tarjeta.enlacesAgotados !== undefined && tarjeta.enlacesAgotados > 0"
+          class="audit-result-risk"
+          role="status"
+        >
+          Productos agotados: {{ tarjeta.enlacesAgotados }} — estás perdiendo comisiones
+        </p>
         <span
           *ngIf="tarjeta.resultadoLegal === 'RIESGO'"
           class="audit-platform-badge audit-result-risk"
           role="status"
-          >⚠ Riesgo legal detectado</span
         >
+          ⚠
+          {{
+            tarjeta.nivelRiesgo === 'ALTO' ? 'Peligro legal alto' : 'Riesgo legal detectado'
+          }}
+        </span>
         <span
           *ngIf="tarjeta.resultadoLegal === 'SEGURO'"
           class="audit-platform-badge audit-result-safe"
@@ -1237,9 +1271,34 @@
             </button>
           </div>
           <p><strong>URL:</strong> {{ tarjeta.urlVideo }}</p>
-          <p><strong>Precio esperado:</strong> {{ tarjeta.precioEsperado }}</p>
-          <p><strong>Precio encontrado por el bot:</strong> {{ tarjeta.precioReal }}</p>
+          <p><strong>Precio actual:</strong> {{ tarjeta.precioReal | number: '1.2-2' }}</p>
+          <p>
+            <strong>Precio anterior / esperado:</strong>
+            {{ tarjeta.precioAnterior ?? tarjeta.precioEsperado | number: '1.2-2' }}
+          </p>
+          <p *ngIf="tarjeta.tendenciaPrecio === 'SUBIO'">
+            Subió
+            <ng-container *ngIf="tarjeta.variacionPorcentual !== null">
+              {{ tarjeta.variacionPorcentual | number: '1.0-2' }}%
+            </ng-container>
+          </p>
+          <p *ngIf="tarjeta.tendenciaPrecio === 'BAJO'">
+            Bajó
+            <ng-container *ngIf="tarjeta.variacionPorcentual !== null">
+              {{ tarjeta.variacionPorcentual | number: '1.0-2' }}%
+            </ng-container>
+          </p>
+          <p *ngIf="tarjeta.tendenciaPrecio === 'ESTABLE'">Sin cambios</p>
           <p>{{ tarjeta.mensajeSemaforo }}</p>
+          <details *ngIf="tarjeta.historialPrecios.length">
+            <summary>Historial reciente ({{ tarjeta.historialPrecios.length }})</summary>
+            <ul>
+              <li *ngFor="let medicion of tarjeta.historialPrecios">
+                {{ medicion.fecha | date: 'short' }} ·
+                {{ medicion.precio | number: '1.2-2' }} · {{ medicion.tienda }}
+              </li>
+            </ul>
+          </details>
           <p
             *ngIf="tarjeta.resultadoSemaforo === 'match'"
             class="semaphore-recommendation semaphore-recommendation-match"
