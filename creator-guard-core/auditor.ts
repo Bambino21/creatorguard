@@ -13,6 +13,7 @@ import {
   type DocumentData,
   type QueryDocumentSnapshot,
 } from 'firebase-admin/firestore';
+import path from 'node:path';
 import { assessLegalDisclosure } from './disclosures';
 import { checkExpiredContracts } from './brand-deal-tracker';
 import { auditLink } from './link-checker';
@@ -876,7 +877,6 @@ async function procesarPrecios(contexto: BrowserContext): Promise<void> {
 
 async function ejecutar(): Promise<void> {
   const browser = await chromium.launch({
-    channel: 'chrome',
     headless: process.env.HEADLESS !== 'false',
     args: [
         '--disable-blink-features=AutomationControlled',

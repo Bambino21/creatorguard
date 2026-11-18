@@ -10,18 +10,14 @@ type CreateCheckoutSession = (
 ) => Promise<{ url: string } | null>;
 type HandleWebhookEvent = (payload: unknown, signature: string) => Promise<boolean>;
 
-export function createStripeRouter(
-  verifyIdToken: VerifyIdToken,
-  createCheckoutSession: CreateCheckoutSession = StripePaymentService.createCheckoutSession.bind(
-    StripePaymentService,
-  ),
+export function createStripeWebhookRouter(
   handleWebhookEvent: HandleWebhookEvent = StripePaymentService.handleWebhookEvent.bind(
     StripePaymentService,
   ),
 ): Router {
   const router = Router();
 
-  router.post('/webhook', async (req, res) => {
+  router.post('/', async (req, res) => {
     const signature = req.get('stripe-signature');
     if (!signature || !Buffer.isBuffer(req.body)) {
       res.status(400).json({ error: 'Se requiere una firma y el cuerpo original del webhook.' });
@@ -36,6 +32,21 @@ export function createStripeRouter(
 
     res.status(200).json({ received: true });
   });
+
+  return router;
+}
+
+export function createStripeRouter(
+  verifyIdToken: VerifyIdToken,
+  createCheckoutSession: CreateCheckoutSession = StripePaymentService.createCheckoutSession.bind(
+    StripePaymentService,
+  ),
+  handleWebhookEvent: HandleWebhookEvent = StripePaymentService.handleWebhookEvent.bind(
+    StripePaymentService,
+  ),
+): Router {
+  const router = Router();
+  router.use('/webhook', createStripeWebhookRouter(handleWebhookEvent));
 
   router.post('/create-checkout-session', async (req, res) => {
     const authorization = req.get('authorization');

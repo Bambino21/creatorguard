@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { StripePaymentService } from './services/stripe-payment-service';
 import { createPdfReportRouter } from './pdf-report-routes';
-import { createStripeRouter } from './stripe-routes';
+import { createStripeRouter, createStripeWebhookRouter } from './stripe-routes';
 
 const serviceAccountPath =
   process.env.FIREBASE_SERVICE_ACCOUNT_PATH ??
@@ -33,7 +33,7 @@ StripePaymentService.configureFirestore(firestore);
 const app = express();
 app.disable('x-powered-by');
 app.use(
-  '/api/stripe/webhook',
+  ['/api/stripe/webhook', '/webhook'],
   express.raw({ type: 'application/json', limit: '1mb' }),
 );
 app.use(express.json({ limit: '32kb' }));
@@ -44,6 +44,7 @@ app.use(
     return { uid: decodedToken.uid };
   }),
 );
+app.use('/webhook', createStripeWebhookRouter());
 app.use(
   '/api/reports/pdf',
   createPdfReportRouter(

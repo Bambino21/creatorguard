@@ -1,7 +1,7 @@
 import express from 'express';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createStripeRouter } from '../stripe-routes';
+import { createStripeRouter, createStripeWebhookRouter } from '../stripe-routes';
 
 const servers: Array<ReturnType<ReturnType<typeof express>['listen']>> = [];
 
@@ -31,13 +31,14 @@ async function postCheckout(
 }
 
 async function postWebhook(
-  router: ReturnType<typeof createStripeRouter>,
+  router: ReturnType<typeof createStripeWebhookRouter> | ReturnType<typeof createStripeRouter>,
   payload: string,
+  direct = false,
 ): Promise<Response> {
   const app = express();
-  app.use('/api/stripe/webhook', express.raw({ type: 'application/json' }));
+  app.use(['/api/stripe/webhook', '/webhook'], express.raw({ type: 'application/json' }));
   app.use(express.json());
-  app.use('/api/stripe', router);
+  app.use(direct ? '/webhook' : '/api/stripe', router);
   const server = app.listen(0, '127.0.0.1');
   servers.push(server);
   await new Promise<void>((resolve, reject) => {
@@ -45,7 +46,7 @@ async function postWebhook(
     server.once('error', reject);
   });
   const address = server.address() as AddressInfo;
-  return fetch(`http://127.0.0.1:${address.port}/api/stripe/webhook`, {
+  return fetch(`http://127.0.0.1:${address.port}${direct ? '/webhook' : '/api/stripe/webhook'}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -179,6 +180,20 @@ describe('POST /api/stripe/create-checkout-session', () => {
 
       expect(response.status).toBe(400);
       expect(handleWebhookEvent).toHaveBeenCalledOnce();
+    });
+
+    it('accepts the Hosting short path /webhook as well', async () => {
+      const handleWebhookEvent = vi.fn().mockResolvedValue(true);
+      const router = createStripeWebhookRouter(handleWebhookEvent);
+      const payload = JSON.stringify({ type: 'checkout.session.completed' });
+
+      const response = await postWebhook(router, payload, true);
+
+      expect(response.status).toBe(200);
+      expect(handleWebhookEvent).toHaveBeenCalledWith(
+        Buffer.from(payload),
+        't=1,v1=test-signature',
+      );
     });
   });
 });
