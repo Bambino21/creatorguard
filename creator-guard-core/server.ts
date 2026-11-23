@@ -3,30 +3,18 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 import express from 'express';
-import { applicationDefault, cert, getApps, initializeApp } from 'firebase-admin/app';
+import { getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
-import { existsSync } from 'node:fs';
-import path from 'node:path';
 import { StripePaymentService } from './services/stripe-payment-service';
 import { creatorGuardCors } from './cors-middleware';
+import { getFirebaseAdminConfiguration } from './firebase-admin-config';
 import { createPdfReportRouter } from './pdf-report-routes';
 import { createStripeRouter, createStripeWebhookRouter } from './stripe-routes';
 
-const serviceAccountPath =
-  process.env.FIREBASE_SERVICE_ACCOUNT_PATH ??
-  path.resolve(process.cwd(), 'creatorguard-2f508-firebase-adminsdk-fbsvc-51bdaa5fa7.json');
 const adminApp =
   getApps().find((app) => app.name === 'creatorGuardApi') ??
-  initializeApp(
-    {
-      credential: existsSync(serviceAccountPath)
-        ? cert(require(serviceAccountPath))
-        : applicationDefault(),
-      ...(process.env.FIREBASE_PROJECT_ID ? { projectId: process.env.FIREBASE_PROJECT_ID } : {}),
-    },
-    'creatorGuardApi',
-  );
+  initializeApp(getFirebaseAdminConfiguration(), 'creatorGuardApi');
 const adminAuth = getAuth(adminApp);
 const firestore = getFirestore(adminApp);
 StripePaymentService.configureFirestore(firestore);

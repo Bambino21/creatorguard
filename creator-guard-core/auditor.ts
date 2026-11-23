@@ -6,7 +6,7 @@ import { type BrowserContext, type Page } from '@playwright/test';
 // Activar el plugin de evasión de inmediato
 chromium.use(stealthPlugin());
 
-import { applicationDefault, getApps, initializeApp } from 'firebase-admin/app';
+import { getApps, initializeApp } from 'firebase-admin/app';
 import {
   getFirestore,
   Timestamp,
@@ -14,6 +14,7 @@ import {
   type QueryDocumentSnapshot,
 } from 'firebase-admin/firestore';
 import path from 'node:path';
+import { getFirebaseAdminConfiguration } from './firebase-admin-config';
 import { assessLegalDisclosure } from './disclosures';
 import { checkExpiredContracts } from './brand-deal-tracker';
 import { auditLink } from './link-checker';
@@ -29,13 +30,7 @@ import {
 
 const adminApp =
   getApps().find((app) => app.name === 'creatorGuardBot') ??
-  initializeApp(
-    {
-      credential: applicationDefault(),
-      projectId: process.env.FIREBASE_PROJECT_ID ?? 'creatorguard-2f508',
-    },
-    'creatorGuardBot',
-  );
+  initializeApp(getFirebaseAdminConfiguration(), 'creatorGuardBot');
 const db = getFirestore(adminApp);
 StripePaymentService.configureFirestore(db);
 NotificationService.configureFirestore(db);
