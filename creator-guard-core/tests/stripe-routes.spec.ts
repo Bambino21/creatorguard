@@ -57,6 +57,7 @@ async function postWebhook(
 }
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await Promise.all(
     servers.splice(0).map(
       (server) =>
@@ -110,6 +111,25 @@ describe('POST /api/stripe/create-checkout-session', () => {
     );
   });
 
+  it('uses the trimmed STRIPE_PRICE_ID when the request omits priceId', async () => {
+    vi.stubEnv('STRIPE_PRICE_ID', '  price_from_render \r\n');
+    const createCheckoutSession = vi
+      .fn()
+      .mockResolvedValue({ url: 'https://checkout.stripe.com/c/pay/session-1' });
+    const router = createStripeRouter(
+      vi.fn().mockResolvedValue({ uid: 'creator-1' }),
+      createCheckoutSession,
+    );
+
+    const response = await postCheckout(router, {
+      token: 'valid-token',
+      body: { userId: 'creator-1' },
+    });
+
+    expect(response.status).toBe(200);
+    expect(createCheckoutSession).toHaveBeenCalledWith('creator-1', 'price_from_render');
+  });
+
   it('rejects requests without a Firebase ID token', async () => {
     const createCheckoutSession = vi.fn();
     const router = createStripeRouter(vi.fn(), createCheckoutSession);
@@ -138,10 +158,12 @@ describe('POST /api/stripe/create-checkout-session', () => {
     expect(createCheckoutSession).not.toHaveBeenCalled();
   });
 
-  it('returns a descriptive server error when checkout creation fails', async () => {
+  it('returns the actionable checkout error while redacting secret keys', async () => {
     const router = createStripeRouter(
       vi.fn().mockResolvedValue({ uid: 'creator-1' }),
-      vi.fn().mockResolvedValue(null),
+      vi.fn().mockRejectedValue(
+        new Error('Stripe rejected invalid key sk_live_example_secret_123'),
+      ),
     );
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
@@ -151,8 +173,27 @@ describe('POST /api/stripe/create-checkout-session', () => {
     });
 
     expect(response.status).toBe(500);
+    const responseBody = await response.json();
+    expect(responseBody).toEqual({
+      error: 'Stripe rejected invalid key [REDACTED_STRIPE_KEY]',
+    });
+    expect(JSON.stringify(responseBody)).not.toContain('sk_live_example_secret_123');
+  });
+
+  it('returns a useful message when the Checkout service returns no session', async () => {
+    const router = createStripeRouter(
+      vi.fn().mockResolvedValue({ uid: 'creator-1' }),
+      vi.fn().mockResolvedValue(null),
+    );
+
+    const response = await postCheckout(router, {
+      token: 'valid-token',
+      body: { userId: 'creator-1', priceId: 'price-monthly' },
+    });
+
+    expect(response.status).toBe(500);
     await expect(response.json()).resolves.toEqual({
-      error: 'Error al generar la sesión de pago',
+      error: 'Stripe no devolvió una URL de Checkout.',
     });
   });
 

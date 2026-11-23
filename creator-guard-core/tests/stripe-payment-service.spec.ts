@@ -38,7 +38,7 @@ describe('StripePaymentService', () => {
 
   it('creates a real test-mode session when configured with a test key', async () => {
     vi.stubEnv('NODE_ENV', 'development');
-    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_local');
+    vi.stubEnv('STRIPE_SECRET_KEY', '  sk_test_local \r\n');
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ id: 'cs_test_123', url: 'https://checkout.stripe.test/session' }),
@@ -57,14 +57,36 @@ describe('StripePaymentService', () => {
     expect(fetchMock.mock.calls[0]?.[1]?.headers.Authorization).toBe('Bearer sk_test_local');
   });
 
+  it('returns Stripe API error details while redacting the secret key', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_private_key');
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 401,
+      json: async () => ({
+        error: { message: 'Invalid API Key provided: sk_test_private_key' },
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    await expect(
+      StripePaymentService.createCheckoutSession('creator-1', 'price-test'),
+    ).rejects.toThrow('Invalid API Key provided: [REDACTED_STRIPE_KEY]');
+    expect(errorSpy).toHaveBeenCalledWith(
+      'No se pudo crear la sesión de Checkout de Stripe:',
+      'Invalid API Key provided: [REDACTED_STRIPE_KEY]',
+    );
+  });
+
   it('uses configured success and cancel URLs for Checkout', async () => {
     vi.stubEnv('NODE_ENV', 'development');
     vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_local');
     vi.stubEnv(
       'STRIPE_SUCCESS_URL',
-      'https://creator.example/payment/success?session_id={CHECKOUT_SESSION_ID}',
+      '  https://creator.example/payment/success?session_id={CHECKOUT_SESSION_ID} \r\n',
     );
-    vi.stubEnv('STRIPE_CANCEL_URL', 'https://creator.example/payment/cancel');
+    vi.stubEnv('STRIPE_CANCEL_URL', '  https://creator.example/payment/cancel \r\n');
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ id: 'cs_test_123', url: 'https://checkout.stripe.com/session' }),
@@ -117,16 +139,14 @@ describe('StripePaymentService', () => {
     expect(body.get('cancel_url')).toBe('http://localhost:4201/payment/cancel');
   });
 
-  it('rejects test keys in production and does not request Stripe', async () => {
+  it('rejects test keys in production with a configuration error', async () => {
     vi.stubEnv('NODE_ENV', 'production');
     vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_local');
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-
     await expect(
       StripePaymentService.createCheckoutSession('creator-1', 'price-test'),
-    ).resolves.toBeNull();
+    ).rejects.toThrow('production requires a sk_live_ secret key');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

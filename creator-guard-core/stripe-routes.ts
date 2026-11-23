@@ -1,5 +1,8 @@
 import { Router } from 'express';
-import { StripePaymentService } from './services/stripe-payment-service';
+import {
+  sanitizeStripeErrorMessage,
+  StripePaymentService,
+} from './services/stripe-payment-service';
 
 type AuthenticatedUser = { uid: string };
 type VerifyIdToken = (token: string) => Promise<AuthenticatedUser>;
@@ -74,7 +77,7 @@ export function createStripeRouter(
     const requestBody = body as Record<string, unknown>;
     const requestedUserId = requestBody['userId'];
     const suppliedPriceId = requestBody['priceId'];
-    const configuredPriceId = process.env.STRIPE_PRICE_ID;
+    const configuredPriceId = process.env.STRIPE_PRICE_ID?.trim();
     const priceId =
       typeof suppliedPriceId === 'string' && suppliedPriceId.trim()
         ? suppliedPriceId.trim()
@@ -113,8 +116,12 @@ export function createStripeRouter(
 
       res.status(200).json({ url: checkoutUrl.toString() });
     } catch (error: unknown) {
-      console.error('Error al generar la sesión de pago:', error);
-      res.status(500).json({ error: 'Error al generar la sesión de pago' });
+      const errorMessage =
+        error instanceof Error
+          ? sanitizeStripeErrorMessage(error.message)
+          : 'Unknown error while creating Stripe Checkout.';
+      console.error('Error al generar la sesión de pago:', errorMessage);
+      res.status(500).json({ error: errorMessage });
     }
   });
 

@@ -40,6 +40,19 @@ function isPlaceholder(value: string | undefined): boolean {
   );
 }
 
+function getTrimmedEnv(name: string): string | undefined {
+  const value = process.env[name]?.trim();
+  return value || undefined;
+}
+
+export function sanitizeStripeErrorMessage(message: string): string {
+  const secretKey = getTrimmedEnv('STRIPE_SECRET_KEY');
+  return message
+    .replace(/\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9_]+\b/gi, '[REDACTED_STRIPE_KEY]')
+    .replace(/\bwhsec_[A-Za-z0-9_]+\b/gi, '[REDACTED_STRIPE_SECRET]')
+    .replace(secretKey ?? '\u0000', '[REDACTED_STRIPE_KEY]');
+}
+
 function getRawPayload(payload: unknown): string {
   if (typeof payload === 'string') {
     return payload;
@@ -122,12 +135,11 @@ export class StripePaymentService {
         throw new Error('userId y priceId son obligatorios para crear el Checkout.');
       }
 
-      const secretKey = process.env.STRIPE_SECRET_KEY;
+      const secretKey = getTrimmedEnv('STRIPE_SECRET_KEY');
       const isDevelopment = process.env.NODE_ENV !== 'production';
       if (isPlaceholder(secretKey)) {
         if (!isDevelopment) {
-          console.error('STRIPE_SECRET_KEY no está configurada en producción.');
-          return null;
+          throw new Error('Stripe configuration error: STRIPE_SECRET_KEY is missing or invalid.');
         }
 
         const id = `cs_test_simulated_${randomUUID().replaceAll('-', '')}`;
@@ -141,19 +153,18 @@ export class StripePaymentService {
 
       const requiredKeyPrefix = isDevelopment ? 'sk_test_' : 'sk_live_';
       if (!secretKey?.startsWith(requiredKeyPrefix)) {
-        console.error(
-          `Se rechazó la clave de Stripe: ${process.env.NODE_ENV === 'production' ? 'producción' : 'desarrollo'} requiere una clave ${requiredKeyPrefix}.`,
+        throw new Error(
+          `Stripe configuration error: ${process.env.NODE_ENV === 'production' ? 'production' : 'development'} requires a ${requiredKeyPrefix} secret key.`,
         );
-        return null;
       }
 
       const frontendOrigin = getFrontendOrigin(requestOrigin);
       const successUrl = getCheckoutRedirectUrl(
-        process.env.STRIPE_SUCCESS_URL,
+        getTrimmedEnv('STRIPE_SUCCESS_URL'),
         `${frontendOrigin}/payment/success?session_id={CHECKOUT_SESSION_ID}`,
       );
       const cancelUrl = getCheckoutRedirectUrl(
-        process.env.STRIPE_CANCEL_URL,
+        getTrimmedEnv('STRIPE_CANCEL_URL'),
         `${frontendOrigin}/payment/cancel`,
       );
       const form = new URLSearchParams({
@@ -176,7 +187,19 @@ export class StripePaymentService {
         signal: AbortSignal.timeout(STRIPE_REQUEST_TIMEOUT_MS),
       });
       if (!response.ok) {
-        throw new Error(`Stripe respondió con HTTP ${response.status}.`);
+        const stripeResponse: unknown = await response.json().catch(() => undefined);
+        const stripeMessage =
+          stripeResponse !== null &&
+          typeof stripeResponse === 'object' &&
+          'error' in stripeResponse &&
+          stripeResponse.error !== null &&
+          typeof stripeResponse.error === 'object' &&
+          'message' in stripeResponse.error &&
+          typeof stripeResponse.error.message === 'string'
+            ? stripeResponse.error.message.trim()
+            : '';
+        const message = stripeMessage || `Stripe returned HTTP ${response.status}.`;
+        throw new Error(sanitizeStripeErrorMessage(message));
       }
 
       const session = (await response.json()) as StripeCheckoutSession;
@@ -185,14 +208,18 @@ export class StripePaymentService {
       }
       return { id: session.id, url: session.url, simulated: false };
     } catch (error: unknown) {
-      console.error('No se pudo crear la sesión de Checkout de Stripe:', error);
-      return null;
+      if (error instanceof Error) {
+        console.error('No se pudo crear la sesión de Checkout de Stripe:', error.message);
+        throw error;
+      }
+      console.error('No se pudo crear la sesión de Checkout de Stripe por un error desconocido.');
+      throw new Error('Stripe Checkout failed due to an unknown error.');
     }
   }
 
   static async handleWebhookEvent(payload: unknown, signature: string): Promise<boolean> {
     try {
-      const secret = process.env.STRIPE_WEBHOOK_SECRET;
+      const secret = getTrimmedEnv('STRIPE_WEBHOOK_SECRET');
       if (!secret || isPlaceholder(secret)) {
         console.error('STRIPE_WEBHOOK_SECRET no está configurada; se rechaza el evento.');
         return false;

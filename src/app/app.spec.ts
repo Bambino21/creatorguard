@@ -1265,6 +1265,34 @@ describe('App', () => {
     fixture.destroy();
   });
 
+  it('should display the Stripe API error returned by the backend', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 500,
+        headers: new Headers({ 'Content-Type': 'application/json' }),
+        json: vi.fn().mockResolvedValue({
+          error: 'No such price: price_invalid. Check STRIPE_PRICE_ID.',
+        }),
+      }),
+    );
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await fixture.componentInstance.initiateSubscription();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.subscriptionError).toContain(
+      'No such price: price_invalid. Check STRIPE_PRICE_ID.',
+    );
+    expect(fixture.nativeElement.querySelector('[role="alert"]')?.textContent).toContain(
+      'No such price: price_invalid. Check STRIPE_PRICE_ID.',
+    );
+    fixture.destroy();
+  });
+
   it('should block audits and show an alert when the plan video limit is reached', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
