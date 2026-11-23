@@ -10,6 +10,7 @@ export default defineConfig({
     include: [
       'tests/auditor.spec.ts',
       'tests/brand-deal-tracker.spec.ts',
+      'tests/cors-middleware.spec.ts',
       'tests/disclosures.spec.ts',
       'tests/link-checker.spec.ts',
       'tests/notification-service.spec.ts',

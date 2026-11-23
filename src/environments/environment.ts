@@ -1,6 +1,7 @@
 import type { FirebaseOptions } from 'firebase/app';
 
-export const environment: { firebaseConfig: FirebaseOptions } = {
+export const environment: { firebaseConfig: FirebaseOptions; apiUrl: string } = {
+  apiUrl: '',
   firebaseConfig: {
     apiKey: 'AIzaSyBo9_iLGfS9OXo22DZRuysRtvJD0lug-mo',
     authDomain: 'creatorguard-2f508.firebaseapp.com',

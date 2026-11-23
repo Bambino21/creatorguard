@@ -9,6 +9,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { StripePaymentService } from './services/stripe-payment-service';
+import { creatorGuardCors } from './cors-middleware';
 import { createPdfReportRouter } from './pdf-report-routes';
 import { createStripeRouter, createStripeWebhookRouter } from './stripe-routes';
 
@@ -32,6 +33,7 @@ StripePaymentService.configureFirestore(firestore);
 
 const app = express();
 app.disable('x-powered-by');
+app.use(creatorGuardCors);
 app.use(
   ['/api/stripe/webhook', '/webhook'],
   express.raw({ type: 'application/json', limit: '1mb' }),

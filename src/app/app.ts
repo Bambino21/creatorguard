@@ -27,6 +27,7 @@ import {
   type Unsubscribe as AuthUnsubscribe,
   type User,
 } from 'firebase/auth';
+import { environment } from '../environments/environment';
 const PRICE_CARD_EXIT_TRANSITION_MS = 180;
 
 function getErrorDetails(error: unknown): string {
@@ -95,6 +96,7 @@ interface PriceWatchdogCard {
 export class App implements OnInit, OnDestroy {
   private readonly auth = inject(Auth);
   private readonly db = inject(Firestore);
+  private readonly apiBaseUrl = environment.apiUrl.replace(/\/+$/, '');
 
   urlVideo: string = '';
   plataformaSeleccionada: Exclude<AuditPlatform, 'desconocido'> = 'youtube';
@@ -304,7 +306,7 @@ export class App implements OnInit, OnDestroy {
     this.changeDetector.markForCheck();
     try {
       const idToken = await user.getIdToken();
-      const response = await fetch('/api/reports/pdf', {
+      const response = await fetch(`${this.apiBaseUrl}/api/reports/pdf`, {
         headers: { Authorization: `Bearer ${idToken}` },
       });
       if (!response.ok) {
@@ -963,7 +965,7 @@ export class App implements OnInit, OnDestroy {
 
     try {
       const idToken = await user.getIdToken();
-      const response = await fetch('/api/stripe/create-checkout-session', {
+      const response = await fetch(`${this.apiBaseUrl}/api/stripe/create-checkout-session`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${idToken}`,

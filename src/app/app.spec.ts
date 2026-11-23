@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { Auth } from '@angular/fire/auth';
 import { Firestore, Timestamp } from '@angular/fire/firestore';
+import { afterEach } from 'vitest';
 import { App } from './app';
 
 const {
@@ -106,8 +107,16 @@ function getSnapshotListener<T>(collectionName: string): ((snapshot: T) => void)
 }
 
 describe('App', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   beforeEach(async () => {
     vi.clearAllMocks();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockRejectedValue(new Error('Unexpected network request in unit test')),
+    );
     authInstance.currentUser = { uid: 'user-1' };
     authState.user = {
       uid: 'user-1',
