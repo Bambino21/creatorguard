@@ -87,6 +87,15 @@ interface PriceWatchdogCard {
   [field: string]: unknown;
 }
 
+interface ToolGuide {
+  icon: string;
+  title: string;
+  originalName: string;
+  purpose: string;
+  steps: [string, string, string];
+  example: string;
+}
+
 @Component({
   selector: 'app-root',
   imports: [DatePipe, DecimalPipe, FormsModule, NgFor, NgIf, NgTemplateOutlet],
@@ -120,6 +129,64 @@ export class App implements OnInit, OnDestroy {
   subscriptionError = '';
   autenticacionLista = false;
   isQuickGuideOpen = false;
+  readonly toolGuides: ToolGuide[] = [
+    {
+      icon: '🔗',
+      title: '1. Revisor de Enlaces Rotos y Agotados',
+      originalName: 'Link Auditor',
+      purpose:
+        'Si recomiendas un producto en tu video y la página deja de existir o el producto se agota, pierdes comisiones cada vez que alguien hace clic.',
+      steps: [
+        'Copia el enlace de tu video de YouTube o TikTok.',
+        'Pégalo en el cuadro “URL del video” y presiona “Auditar video”.',
+        'Si algún enlace está caído o agotado, la app te avisa en rojo para que lo cambies por uno disponible.',
+      ],
+      example:
+        'Tu video recomienda una cafetera. La tienda la agota y CreatorGuard te avisa para que pongas otro enlace disponible.',
+    },
+    {
+      icon: '💸',
+      title: '2. Vigilante de Precios de Productos',
+      originalName: 'Price Watchdog',
+      purpose:
+        'Si hiciste una reseña diciendo “este producto cuesta $300” y la tienda le sube o baja el precio, tus seguidores se confunden o puedes perder ventas.',
+      steps: [
+        'Pega el enlace del producto (Amazon, Mercado Libre u otra tienda).',
+        'Escribe el precio actual y elige la tienda.',
+        'Presiona “Vigilar precio”; la app lo revisará automáticamente y te avisará si el precio cambia.',
+      ],
+      example:
+        'Recomendaste unos audífonos a $300. Si la tienda cambia el precio, recibirás una alerta para revisar tu recomendación.',
+    },
+    {
+      icon: '🤝',
+      title: '3. Control de Patrocinios Vencidos',
+      originalName: 'Brand Deal Tracker',
+      purpose:
+        'Cuando una marca te paga por poner su enlace durante uno o tres meses y se te olvida quitarlo al terminar el contrato, le estás regalando publicidad gratis.',
+      steps: [
+        'Escribe el nombre de la marca y pega el enlace de tu video patrocinado.',
+        'Elige la fecha en que vence tu contrato.',
+        'Cuando llegue esa fecha, la app revisa si el enlace sigue puesto y te alerta para que lo quites o cobres una renovación.',
+      ],
+      example:
+        'Tu acuerdo con una marca vence el 30 de junio. Si el enlace sigue en tu video, CreatorGuard te avisa para que lo retires o negocies una renovación.',
+    },
+    {
+      icon: '🛡️',
+      title: '4. Semáforo Legal de Publicidad',
+      originalName: 'Disclosures Compliance',
+      purpose:
+        'Por ley, si una marca te pagó o te regaló un producto, debes avisarlo en la descripción o te pueden multar.',
+      steps: [
+        'Al auditar tu video, la app lee automáticamente la descripción y busca marcas o promociones.',
+        'Si detecta una marca sin aviso legal, enciende el Semáforo Rojo: “Peligro de multa”.',
+        'Copia la etiqueta #publicidad que te sugiere la app y pégala en tu descripción para pasar al Semáforo Verde.',
+      ],
+      example:
+        'Mencionas una marca que te pagó, pero no incluyes un aviso. La app te recomienda agregar #publicidad.',
+    },
+  ];
   enlacesCorrectos = 0;
   patrociniosVencen = 0;
   riesgoMulta = 0;

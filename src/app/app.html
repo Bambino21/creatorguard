@@ -106,10 +106,6 @@
     text-align: center;
   }
 
-  .guide-grid + .guide-heading {
-    margin-top: 36px;
-  }
-
   .guide-heading h2 {
     margin: 0;
     font-size: clamp(22px, 3vw, 30px);
@@ -122,60 +118,73 @@
     line-height: 1.6;
   }
 
+  .guide-tools-title {
+    margin: 28px 0 14px;
+    font-size: 19px;
+    font-weight: 740;
+    text-align: center;
+  }
+
   .guide-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px;
   }
 
-  .guide-card,
-  .guide-step {
+  .guide-card {
+    padding: 19px;
     border: 1px solid #e7ebf3;
     border-radius: 16px;
     background: #fff;
     box-shadow: 0 8px 28px #26334d08;
   }
 
-  .guide-card {
-    padding: 19px;
-  }
-
-  .guide-card h3,
-  .guide-step h3 {
+  .guide-card h3 {
     margin: 0;
     font-size: 15px;
     font-weight: 730;
     line-height: 1.4;
   }
 
-  .guide-card p,
-  .guide-step p {
+  .guide-card h3 small {
+    color: #8994a8;
+  }
+
+  .guide-card p {
     margin: 8px 0 0;
     color: #69758b;
     font-size: 13px;
     line-height: 1.6;
   }
 
-  .guide-steps {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 14px;
-    margin-top: 34px;
+  .guide-how-to {
+    margin-top: 16px;
+    border-top: 1px solid #e7ebf3;
   }
 
-  .guide-step {
-    padding: 20px;
-  }
-
-  .guide-step-number {
-    display: inline-flex;
-    margin-bottom: 12px;
-    padding: 5px 10px;
-    border-radius: 999px;
-    background: #eef2ff;
+  .guide-how-to summary {
+    padding: 13px 0 2px;
     color: #5146c7;
-    font-size: 11px;
-    font-weight: 750;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  .guide-how-to ol {
+    display: grid;
+    gap: 9px;
+    margin: 12px 0;
+    padding-left: 22px;
+    color: #536078;
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  .guide-example {
+    padding: 11px 12px;
+    border-radius: 10px;
+    background: #f5f6fb;
+    color: #536078;
   }
 
   .avatar {
@@ -764,14 +773,6 @@
       flex-wrap: wrap;
     }
 
-    .guide-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .guide-steps {
-      grid-template-columns: 1fr;
-      margin-top: 26px;
-    }
   }
 
   @media (max-width: 440px) {
@@ -1620,66 +1621,27 @@
 <ng-template #productGuide>
   <section class="product-guide" aria-labelledby="product-guide-title">
     <div class="guide-heading">
-      <p class="eyebrow">Tu copiloto para cuidar tus ingresos</p>
       <h2 id="product-guide-title">
-        ¿Qué es CreatorGuard? Protege tus ingresos y evita multas en tus videos
+        ¿Qué es CreatorGuard? Tu asistente para no perder dinero ni recibir multas en tus videos
       </h2>
-      <p>Cuatro herramientas sencillas para cuidar los enlaces y acuerdos que compartes.</p>
+      <p>
+        Si subes videos recomendando productos o trabajando con marcas, CreatorGuard revisa tus
+        descripciones por ti y te avisa cuando algo falla.
+      </p>
     </div>
+    <h2 class="guide-tools-title">¿Cómo funciona cada herramienta?</h2>
     <div class="guide-grid">
-      <article class="guide-card">
-        <span class="guide-card-icon" aria-hidden="true">🔗</span>
-        <h3>Recupera comisiones perdidas (Link Auditor)</h3>
-        <p>Te avisa si los enlaces de tus videos murieron o el producto se agotó.</p>
-      </article>
-      <article class="guide-card">
-        <span class="guide-card-icon" aria-hidden="true">💸</span>
-        <h3>Vigila precios de tus reseñas (Price Watchdog)</h3>
-        <p>Te alerta cuando el producto que recomiendas sube o baja de precio.</p>
-      </article>
-      <article class="guide-card">
-        <span class="guide-card-icon" aria-hidden="true">🤝</span>
-        <h3>No regales publicidad gratis (Brand Deal Tracker)</h3>
-        <p>Te recuerda quitar el enlace de una marca cuando vence tu contrato de patrocinio.</p>
-      </article>
-      <article class="guide-card">
-        <span class="guide-card-icon" aria-hidden="true">🛡️</span>
-        <h3>Evita multas por publicidad (Semáforo Legal)</h3>
-        <p>
-          Detecta si mencionas una marca sin poner <strong>#publicidad</strong> y te sugiere
-          añadir ese texto.
-        </p>
-      </article>
-    </div>
-
-    <div class="guide-heading">
-      <h2>¿Cómo usar CreatorGuard en 1 minuto?</h2>
-      <p>Sigue estos tres pasos para revisar y corregir tus contenidos.</p>
-    </div>
-    <div class="guide-steps">
-      <article class="guide-step">
-        <span class="guide-step-number">PASO 1</span>
-        <h3>Pega el enlace de tu video o producto</h3>
-        <p>
-          Copia la URL de tu video de YouTube o TikTok, o la del producto de Amazon o Mercado
-          Libre, y pégala en el panel.
-        </p>
-      </article>
-      <article class="guide-step">
-        <span class="guide-step-number">PASO 2</span>
-        <h3>Revisa tu Semáforo y Alertas</h3>
-        <p>
-          El bot revisa enlaces, precios, contratos y avisos legales; te marca en verde o rojo qué
-          debes corregir.
-        </p>
-      </article>
-      <article class="guide-step">
-        <span class="guide-step-number">PASO 3</span>
-        <h3>Corrige y descarga tu Reporte PDF</h3>
-        <p>
-          Agrega <strong>#publicidad</strong>, actualiza links agotados o quita patrocinios
-          vencidos y descarga tu reporte ejecutivo.
-        </p>
+      <article class="guide-card" *ngFor="let tool of toolGuides">
+        <span class="guide-card-icon" aria-hidden="true">{{ tool.icon }}</span>
+        <h3>{{ tool.title }} <small>({{ tool.originalName }})</small></h3>
+        <p><strong>¿Para qué sirve?</strong> {{ tool.purpose }}</p>
+        <details class="guide-how-to">
+          <summary>¿Cómo se usa esta herramienta?</summary>
+          <ol>
+            <li *ngFor="let step of tool.steps">{{ step }}</li>
+          </ol>
+          <p class="guide-example"><strong>Ejemplo:</strong> {{ tool.example }}</p>
+        </details>
       </article>
     </div>
   </section>

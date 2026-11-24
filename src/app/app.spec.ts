@@ -699,15 +699,15 @@ describe('App', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('#dashboard-quick-guide .guide-card')).toBeTruthy();
     expect(
-      fixture.nativeElement.querySelectorAll('#dashboard-quick-guide .guide-step'),
-    ).toHaveLength(3);
+      fixture.nativeElement.querySelectorAll('#dashboard-quick-guide .guide-how-to'),
+    ).toHaveLength(4);
     fixture.componentInstance.toggleQuickGuide();
     fixture.detectChanges();
     expect(quickGuide?.hidden).toBe(true);
     fixture.destroy();
   });
 
-  it('should explain CreatorGuard and render its three-step tutorial before sign-in', () => {
+  it('should explain all four tools and their instructions before sign-in', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const authListener = onAuthStateChangedMock.mock.calls[0]?.[1] as
@@ -723,18 +723,31 @@ describe('App', () => {
     const guide = fixture.nativeElement.querySelector('.auth-welcome .product-guide');
 
     expect(guide?.textContent).toContain(
-      '¿Qué es CreatorGuard? Protege tus ingresos y evita multas en tus videos',
+      '¿Qué es CreatorGuard? Tu asistente para no perder dinero ni recibir multas en tus videos',
     );
+    expect(guide?.textContent).toContain(
+      'Si subes videos recomendando productos o trabajando con marcas, CreatorGuard revisa tus descripciones por ti y te avisa cuando algo falla.',
+    );
+    expect(guide?.textContent).toContain('¿Cómo funciona cada herramienta?');
     expect(guide?.querySelectorAll('.guide-card')).toHaveLength(4);
-    expect(guide?.textContent).toContain('Recupera comisiones perdidas (Link Auditor)');
-    expect(guide?.textContent).toContain('Vigila precios de tus reseñas (Price Watchdog)');
-    expect(guide?.textContent).toContain('No regales publicidad gratis (Brand Deal Tracker)');
-    expect(guide?.textContent).toContain('Evita multas por publicidad (Semáforo Legal)');
-    expect(guide?.textContent).toContain('¿Cómo usar CreatorGuard en 1 minuto?');
-    expect(guide?.querySelectorAll('.guide-step')).toHaveLength(3);
-    expect(guide?.textContent).toContain('PASO 1');
-    expect(guide?.textContent).toContain('PASO 2');
-    expect(guide?.textContent).toContain('PASO 3');
+    expect(guide?.textContent).toContain('1. Revisor de Enlaces Rotos y Agotados (Link Auditor)');
+    expect(guide?.textContent).toContain(
+      '2. Vigilante de Precios de Productos (Price Watchdog)',
+    );
+    expect(guide?.textContent).toContain(
+      '3. Control de Patrocinios Vencidos (Brand Deal Tracker)',
+    );
+    expect(guide?.textContent).toContain(
+      '4. Semáforo Legal de Publicidad (Disclosures Compliance)',
+    );
+    expect(guide?.textContent).toContain('¿Para qué sirve?');
+    expect(guide?.querySelectorAll('.guide-how-to')).toHaveLength(4);
+    expect(guide?.querySelectorAll('.guide-how-to ol li')).toHaveLength(12);
+    expect(guide?.textContent).toContain('¿Cómo se usa esta herramienta?');
+    expect(guide?.textContent).toContain('Ejemplo:');
+    expect(guide?.textContent).toContain('URL del video');
+    expect(guide?.textContent).toContain('Vigilar precio');
+    expect(guide?.textContent).toContain('#publicidad');
     fixture.destroy();
   });
 
