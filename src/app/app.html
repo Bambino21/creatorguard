@@ -1697,7 +1697,7 @@
     <div class="price-semaphore">
       <h3>Semáforo del Monitor de Precios</h3>
       <div class="semaphore-placeholder" *ngIf="!priceWatchdogResults?.length">
-        <p>Esperando que indiques un producto para activar el canal Chrome...</p>
+        <p>Esperando que indiques un producto para vigilar su precio…</p>
       </div>
       <div class="semaphore-results">
         <article
@@ -1870,6 +1870,9 @@
           {{ tool.title }} <small>({{ tool.originalName }})</small>
         </h3>
         <p><strong>¿Para qué sirve?</strong> {{ tool.purpose }}</p>
+        <p class="guide-source-scope">
+          <strong>Qué puedes revisar:</strong> {{ tool.supportedSources }}
+        </p>
         <details class="guide-how-to">
           <summary>¿Cómo se usa esta herramienta?</summary>
           <ol>

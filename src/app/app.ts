@@ -18,7 +18,6 @@ import {
   type Unsubscribe,
 } from '@angular/fire/firestore';
 import {
-  getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
   signInAnonymously,
@@ -95,6 +94,7 @@ interface ToolGuide {
   colorClasses: string;
   badgeClasses: string;
   purpose: string;
+  supportedSources: string;
   steps: [string, string, string];
   example: string;
 }
@@ -143,6 +143,8 @@ export class App implements OnInit, OnDestroy {
       badgeClasses: 'badge-blue bg-blue-600 text-white',
       purpose:
         'Si recomiendas un producto en tu video y la página deja de existir o el producto se agota, pierdes comisiones cada vez que alguien hace clic.',
+      supportedSources:
+        'Videos de YouTube, TikTok, Instagram, Facebook o Snapchat; revisa enlaces de Amazon, Mercado Libre, Walmart, AliExpress y cualquier tienda online.',
       steps: [
         'Copia el enlace de tu video o publicación en YouTube, TikTok, Instagram, Facebook o Snapchat.',
         'Pégalo en el cuadro “URL del video” y presiona “Auditar video”.',
@@ -160,6 +162,8 @@ export class App implements OnInit, OnDestroy {
       badgeClasses: 'badge-emerald bg-emerald-600 text-white',
       purpose:
         'Si hiciste una reseña diciendo “este producto cuesta $300” y la tienda le sube o baja el precio, tus seguidores se confunden o puedes perder ventas.',
+      supportedSources:
+        'Precios con lectura específica en Amazon, Mercado Libre, Walmart y Liverpool; otras tiendas, como AliExpress, solo si muestran el precio en un formato compatible.',
       steps: [
         'Pega el enlace del producto (Amazon, Mercado Libre, Walmart, Liverpool, AliExpress u otra tienda online).',
         'Escribe el precio actual y elige la tienda.',
@@ -177,6 +181,8 @@ export class App implements OnInit, OnDestroy {
       badgeClasses: 'badge-amber bg-amber-600 text-white',
       purpose:
         'Cuando una marca te paga por poner su enlace durante uno o tres meses y se te olvida quitarlo al terminar el contrato, le estás regalando publicidad gratis.',
+      supportedSources:
+        'Videos y publicaciones auditables de YouTube, TikTok, Instagram, Facebook o Snapchat; puedes registrar el enlace del acuerdo.',
       steps: [
         'Escribe el nombre de la marca y pega el enlace de tu video patrocinado en YouTube, TikTok, Instagram, Facebook o Snapchat.',
         'Elige la fecha en que vence tu contrato.',
@@ -194,6 +200,8 @@ export class App implements OnInit, OnDestroy {
       badgeClasses: 'badge-rose bg-rose-600 text-white',
       purpose:
         'Por ley, si una marca te pagó o te regaló un producto, debes avisarlo en la descripción o te pueden multar.',
+      supportedSources:
+        'Revisa descripciones de YouTube, TikTok, Instagram, Facebook y Snapchat. X/Twitter, blogs y otras páginas aún no se admiten como fuentes de video.',
       steps: [
         'Al auditar tu video, la app lee automáticamente la descripción y busca marcas o promociones.',
         'Si detecta una marca sin aviso legal, enciende el Semáforo Rojo: “Peligro de multa”.',
@@ -306,13 +314,6 @@ export class App implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
-    void getRedirectResult(this.auth).catch((error: unknown) => {
-      console.error('No se pudo completar el inicio de sesión por redirección:', error);
-      this.authError =
-        'No se pudo completar el inicio de sesión. Verifica que Google esté habilitado y que localhost esté autorizado en Firebase.';
-      this.changeDetector.markForCheck();
-    });
-
     this.unsubscribeAuthListener = onAuthStateChanged(
       this.auth,
       (usuario) => {

@@ -11,7 +11,6 @@ const {
   docMock,
   authInstance,
   authState,
-  getRedirectResultMock,
   firestoreInstance,
   limitMock,
   onSnapshotMock,
@@ -39,7 +38,6 @@ const {
       getIdToken: vi.fn().mockResolvedValue('test-id-token'),
     } as Record<string, unknown> | null,
   },
-  getRedirectResultMock: vi.fn(),
   firestoreInstance: { name: 'mock-db' },
   limitMock: vi.fn(),
   onSnapshotMock: vi.fn((reference: { name?: string }, onNext: (snapshot: unknown) => void) => {
@@ -73,7 +71,6 @@ vi.mock('firebase/auth', () => ({
     providerId = 'google.com';
     setCustomParameters = vi.fn();
   },
-  getRedirectResult: getRedirectResultMock,
   onAuthStateChanged: onAuthStateChangedMock,
   signInAnonymously: signInAnonymouslyMock,
   signInWithPopup: signInWithPopupMock,
@@ -145,7 +142,6 @@ describe('App', () => {
     updateDocMock.mockResolvedValue(undefined);
     signInWithPopupMock.mockResolvedValue(undefined);
     signInAnonymouslyMock.mockResolvedValue({ user: { uid: 'demo-user-1' } });
-    getRedirectResultMock.mockResolvedValue(null);
     signOutMock.mockResolvedValue(undefined);
     await TestBed.configureTestingModule({
       imports: [App],
@@ -752,6 +748,9 @@ describe('App', () => {
     expect(guide?.textContent).toContain('X/Twitter, blogs');
     expect(guide?.textContent).toContain('Amazon, Mercado Libre, Walmart y Liverpool');
     expect(guide?.textContent).toContain('AliExpress y otras tiendas');
+    expect(guide?.querySelectorAll('.guide-source-scope')).toHaveLength(4);
+    expect(guide?.textContent).toContain('revisa enlaces de Amazon, Mercado Libre, Walmart');
+    expect(guide?.textContent).toContain('no se admiten como fuentes de video');
     const toolCards = Array.from(guide?.querySelectorAll('[data-tool-order]') ?? []) as HTMLElement[];
     expect(toolCards.map((card) => card.dataset['toolOrder'])).toEqual(['1', '2', '3', '4']);
     expect(toolCards[0]?.classList.contains('border-blue-500')).toBe(true);
