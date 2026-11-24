@@ -37,6 +37,7 @@
 
   .topbar {
     justify-content: space-between;
+    gap: 18px;
     padding-bottom: 30px;
     border-bottom: 1px solid #e5eaf2;
   }
@@ -73,6 +74,108 @@
     gap: 11px;
     color: #536078;
     font-size: 13px;
+  }
+
+  .quick-guide-toggle {
+    flex-shrink: 0;
+    padding: 9px 13px;
+    border: 1px solid #dedcfb;
+    border-radius: 10px;
+    background: #f7f6ff;
+    color: #5146c7;
+    cursor: pointer;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .quick-guide-toggle:focus-visible {
+    outline: 3px solid rgb(99 102 241 / 35%);
+    outline-offset: 3px;
+  }
+
+  .welcome-page-content {
+    display: grid;
+    width: min(100%, 1120px);
+    gap: 36px;
+    justify-items: center;
+  }
+
+  .guide-heading {
+    margin: 0 auto 20px;
+    text-align: center;
+  }
+
+  .guide-grid + .guide-heading {
+    margin-top: 36px;
+  }
+
+  .guide-heading h2 {
+    margin: 0;
+    font-size: clamp(22px, 3vw, 30px);
+    font-weight: 760;
+    line-height: 1.2;
+  }
+
+  .guide-heading p {
+    margin: 9px 0 0;
+    line-height: 1.6;
+  }
+
+  .guide-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .guide-card,
+  .guide-step {
+    border: 1px solid #e7ebf3;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 8px 28px #26334d08;
+  }
+
+  .guide-card {
+    padding: 19px;
+  }
+
+  .guide-card h3,
+  .guide-step h3 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 730;
+    line-height: 1.4;
+  }
+
+  .guide-card p,
+  .guide-step p {
+    margin: 8px 0 0;
+    color: #69758b;
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  .guide-steps {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    margin-top: 34px;
+  }
+
+  .guide-step {
+    padding: 20px;
+  }
+
+  .guide-step-number {
+    display: inline-flex;
+    margin-bottom: 12px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: #eef2ff;
+    color: #5146c7;
+    font-size: 11px;
+    font-weight: 750;
   }
 
   .avatar {
@@ -660,6 +763,15 @@
     .contract-actions {
       flex-wrap: wrap;
     }
+
+    .guide-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .guide-steps {
+      grid-template-columns: 1fr;
+      margin-top: 26px;
+    }
   }
 
   @media (max-width: 440px) {
@@ -685,6 +797,20 @@
 
     .summary-row {
       padding: 20px;
+    }
+
+    .topbar {
+      align-items: flex-start;
+      flex-wrap: wrap;
+    }
+
+    .account {
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .guide-grid {
+      grid-template-columns: 1fr;
     }
   }
 </style>
@@ -714,6 +840,15 @@
         <p class="brand-caption">Tu espacio de cumplimiento para creadores</p>
       </div>
     </div>
+    <button
+        class="quick-guide-toggle"
+        type="button"
+        aria-controls="dashboard-quick-guide"
+        [attr.aria-expanded]="isQuickGuideOpen"
+        (click)="toggleQuickGuide()"
+    >
+        📘 Guía rápida / Cómo funciona
+    </button>
     <div class="account">
       <span class="account-label">{{ usuarioActual.displayName || usuarioActual.email }}</span>
       <img
@@ -737,6 +872,15 @@
     <p class="welcome-copy">
       Revisa el estado legal de tus contenidos y mantén tus colaboraciones al día.
     </p>
+  </section>
+
+  <section
+    id="dashboard-quick-guide"
+    class="dashboard-guide"
+    aria-label="Guía rápida de CreatorGuard"
+    [hidden]="!isQuickGuideOpen"
+  >
+    <ng-container *ngTemplateOutlet="productGuide"></ng-container>
   </section>
 
   <section *ngIf="alertas.length" class="alerts-panel" aria-labelledby="alerts-title">
@@ -1416,6 +1560,7 @@
 
 <ng-template #autenticacion>
   <main class="auth-welcome" *ngIf="autenticacionLista; else authLoading">
+    <div class="welcome-page-content">
     <section class="auth-welcome-card" aria-labelledby="auth-welcome-title">
       <span class="auth-welcome-mark" aria-hidden="true">CG</span>
       <p class="eyebrow">Protege tus colaboraciones</p>
@@ -1457,6 +1602,8 @@
         El acceso demo crea un usuario anónimo de Firebase con UID propio.
       </p>
     </section>
+    <ng-container *ngTemplateOutlet="productGuide"></ng-container>
+    </div>
   </main>
 </ng-template>
 
@@ -1468,4 +1615,72 @@
       <p class="welcome-copy">Verificando tu sesión…</p>
     </section>
   </main>
+</ng-template>
+
+<ng-template #productGuide>
+  <section class="product-guide" aria-labelledby="product-guide-title">
+    <div class="guide-heading">
+      <p class="eyebrow">Tu copiloto para cuidar tus ingresos</p>
+      <h2 id="product-guide-title">
+        ¿Qué es CreatorGuard? Protege tus ingresos y evita multas en tus videos
+      </h2>
+      <p>Cuatro herramientas sencillas para cuidar los enlaces y acuerdos que compartes.</p>
+    </div>
+    <div class="guide-grid">
+      <article class="guide-card">
+        <span class="guide-card-icon" aria-hidden="true">🔗</span>
+        <h3>Recupera comisiones perdidas (Link Auditor)</h3>
+        <p>Te avisa si los enlaces de tus videos murieron o el producto se agotó.</p>
+      </article>
+      <article class="guide-card">
+        <span class="guide-card-icon" aria-hidden="true">💸</span>
+        <h3>Vigila precios de tus reseñas (Price Watchdog)</h3>
+        <p>Te alerta cuando el producto que recomiendas sube o baja de precio.</p>
+      </article>
+      <article class="guide-card">
+        <span class="guide-card-icon" aria-hidden="true">🤝</span>
+        <h3>No regales publicidad gratis (Brand Deal Tracker)</h3>
+        <p>Te recuerda quitar el enlace de una marca cuando vence tu contrato de patrocinio.</p>
+      </article>
+      <article class="guide-card">
+        <span class="guide-card-icon" aria-hidden="true">🛡️</span>
+        <h3>Evita multas por publicidad (Semáforo Legal)</h3>
+        <p>
+          Detecta si mencionas una marca sin poner <strong>#publicidad</strong> y te sugiere
+          añadir ese texto.
+        </p>
+      </article>
+    </div>
+
+    <div class="guide-heading">
+      <h2>¿Cómo usar CreatorGuard en 1 minuto?</h2>
+      <p>Sigue estos tres pasos para revisar y corregir tus contenidos.</p>
+    </div>
+    <div class="guide-steps">
+      <article class="guide-step">
+        <span class="guide-step-number">PASO 1</span>
+        <h3>Pega el enlace de tu video o producto</h3>
+        <p>
+          Copia la URL de tu video de YouTube o TikTok, o la del producto de Amazon o Mercado
+          Libre, y pégala en el panel.
+        </p>
+      </article>
+      <article class="guide-step">
+        <span class="guide-step-number">PASO 2</span>
+        <h3>Revisa tu Semáforo y Alertas</h3>
+        <p>
+          El bot revisa enlaces, precios, contratos y avisos legales; te marca en verde o rojo qué
+          debes corregir.
+        </p>
+      </article>
+      <article class="guide-step">
+        <span class="guide-step-number">PASO 3</span>
+        <h3>Corrige y descarga tu Reporte PDF</h3>
+        <p>
+          Agrega <strong>#publicidad</strong>, actualiza links agotados o quita patrocinios
+          vencidos y descarga tu reporte ejecutivo.
+        </p>
+      </article>
+    </div>
+  </section>
 </ng-template>

@@ -1,4 +1,4 @@
-import { DatePipe, DecimalPipe, NgFor, NgIf } from '@angular/common';
+import { DatePipe, DecimalPipe, NgFor, NgIf, NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectorRef, Component, inject, OnDestroy, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Auth } from '@angular/fire/auth';
@@ -89,7 +89,7 @@ interface PriceWatchdogCard {
 
 @Component({
   selector: 'app-root',
-  imports: [DatePipe, DecimalPipe, FormsModule, NgFor, NgIf],
+  imports: [DatePipe, DecimalPipe, FormsModule, NgFor, NgIf, NgTemplateOutlet],
   styleUrl: './app.css',
   templateUrl: './app.html',
 })
@@ -119,6 +119,7 @@ export class App implements OnInit, OnDestroy {
   isSubscribing = false;
   subscriptionError = '';
   autenticacionLista = false;
+  isQuickGuideOpen = false;
   enlacesCorrectos = 0;
   patrociniosVencen = 0;
   riesgoMulta = 0;
@@ -163,6 +164,10 @@ export class App implements OnInit, OnDestroy {
 
   get hasPremiumAccess(): boolean {
     return this.isSubscribed;
+  }
+
+  toggleQuickGuide(): void {
+    this.isQuickGuideOpen = !this.isQuickGuideOpen;
   }
 
   get totalPeligro(): number {

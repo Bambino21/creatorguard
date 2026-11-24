@@ -688,6 +688,53 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('.logout-button')?.textContent).toContain(
       'Cerrar sesión',
     );
+    expect(fixture.nativeElement.querySelector('.quick-guide-toggle')?.textContent).toContain(
+      'Guía rápida / Cómo funciona',
+    );
+    const quickGuide = fixture.nativeElement.querySelector(
+      '#dashboard-quick-guide',
+    ) as HTMLElement | null;
+    expect(quickGuide?.hidden).toBe(true);
+    fixture.componentInstance.toggleQuickGuide();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('#dashboard-quick-guide .guide-card')).toBeTruthy();
+    expect(
+      fixture.nativeElement.querySelectorAll('#dashboard-quick-guide .guide-step'),
+    ).toHaveLength(3);
+    fixture.componentInstance.toggleQuickGuide();
+    fixture.detectChanges();
+    expect(quickGuide?.hidden).toBe(true);
+    fixture.destroy();
+  });
+
+  it('should explain CreatorGuard and render its three-step tutorial before sign-in', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const authListener = onAuthStateChangedMock.mock.calls[0]?.[1] as
+      | ((user: unknown) => void)
+      | undefined;
+
+    if (!authListener) {
+      throw new Error('Firebase Auth state listener was not registered');
+    }
+
+    authListener(null);
+    fixture.detectChanges();
+    const guide = fixture.nativeElement.querySelector('.auth-welcome .product-guide');
+
+    expect(guide?.textContent).toContain(
+      '¿Qué es CreatorGuard? Protege tus ingresos y evita multas en tus videos',
+    );
+    expect(guide?.querySelectorAll('.guide-card')).toHaveLength(4);
+    expect(guide?.textContent).toContain('Recupera comisiones perdidas (Link Auditor)');
+    expect(guide?.textContent).toContain('Vigila precios de tus reseñas (Price Watchdog)');
+    expect(guide?.textContent).toContain('No regales publicidad gratis (Brand Deal Tracker)');
+    expect(guide?.textContent).toContain('Evita multas por publicidad (Semáforo Legal)');
+    expect(guide?.textContent).toContain('¿Cómo usar CreatorGuard en 1 minuto?');
+    expect(guide?.querySelectorAll('.guide-step')).toHaveLength(3);
+    expect(guide?.textContent).toContain('PASO 1');
+    expect(guide?.textContent).toContain('PASO 2');
+    expect(guide?.textContent).toContain('PASO 3');
     fixture.destroy();
   });
 
