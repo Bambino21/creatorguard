@@ -26,8 +26,13 @@ import { NotificationService } from './services/notification-service';
 import { StripePaymentService } from './services/stripe-payment-service';
 import { createPriceMeasurementResult, dispatchPriceChangeAlert } from './price-history';
 import {
+  extractProductPageData,
+  getECommerceStore,
+  type StoreName,
+} from './store-scrapers';
+import {
   extractHttpLinks,
-  extractYouTubeDescription,
+  extractVideoDescriptionFromHtml,
   getVideoPlatform,
   type VideoPlatform,
 } from './video-platform';
@@ -40,7 +45,7 @@ StripePaymentService.configureFirestore(db);
 NotificationService.configureFirestore(db);
 
 export interface PriceWatchdogResult {
-  store: 'amazon' | 'mercado_libre' | 'walmart' | 'liverpool' | 'unknown';
+  store: StoreName;
   detectedPrice: number | null;
   currency: string;
   isAvailable: boolean;
@@ -73,8 +78,18 @@ interface VideoPlatformSelectors {
 const VIDEO_PLATFORM_SELECTORS: Record<VideoPlatform, VideoPlatformSelectors> = {
   youtube: {
     videoContainer: ['ytd-watch-flexy'],
-    description: ['ytd-text-inline-expander'],
-    expandButton: ['tp-yt-paper-button#expand', 'ytd-text-inline-expander #expand'],
+    description: [
+      '#description-inline-expander',
+      'ytd-text-inline-expander',
+      'yt-attributed-string#content-text',
+      '#description',
+    ],
+    expandButton: [
+      '#description-inline-expander #expand',
+      'tp-yt-paper-button#expand',
+      'ytd-text-inline-expander #expand',
+      '#expand',
+    ],
     channel: ['ytd-video-owner-renderer a[href]'],
   },
   tiktok: {
@@ -211,33 +226,6 @@ function isPriceCheckDue(value: unknown, now: Date): boolean {
   return !nextCheck || nextCheck.getTime() <= now.getTime();
 }
 
-function getECommerceStore(url: string): PriceWatchdogResult['store'] {
-  try {
-    const hostname = new URL(url).hostname.toLowerCase();
-    if (isAmazonDomain(hostname)) {
-      return 'amazon';
-    }
-    if (/(^|\.)mercadolibre\.com(?:\.[a-z]{2})?$/.test(hostname)) {
-      return 'mercado_libre';
-    }
-    if (/(^|\.)walmart\.com(?:\.[a-z]{2})?$/.test(hostname)) {
-      return 'walmart';
-    }
-    if (/(^|\.)liverpool\.com\.mx$/.test(hostname)) {
-      return 'liverpool';
-    }
-  } catch {
-    return 'unknown';
-  }
-  return 'unknown';
-}
-
-function isAmazonDomain(hostname: string): boolean {
-  return /(^|\.)amazon\.(?:com|com\.mx|com\.br|com\.au|co\.uk|co\.jp|ca|de|es|fr|it|in|nl|se|pl|sg|ae|sa)$/i.test(
-    hostname,
-  );
-}
-
 async function getFirstPriceText(page: Page, selectors: string[]): Promise<string | null> {
   for (const selector of selectors) {
     const element = page.locator(selector).first();
@@ -259,15 +247,27 @@ function parsePrice(text: string | null): number | null {
     return null;
   }
 
-  const parsedPrice = Number.parseFloat(text.replace(/MXN/gi, '').replace(/[$,\s]/g, ''));
-  return Number.isFinite(parsedPrice) ? parsedPrice : null;
+  let normalized = text.replace(/[^\d,.-]/g, '');
+  if (!normalized) return null;
+  if (normalized.includes(',') && normalized.includes('.')) {
+    normalized =
+      normalized.lastIndexOf(',') > normalized.lastIndexOf('.')
+        ? normalized.replace(/\./g, '').replace(',', '.')
+        : normalized.replace(/,/g, '');
+  } else if (normalized.includes(',')) {
+    normalized = /,\d{1,2}$/.test(normalized)
+      ? normalized.replace(',', '.')
+      : normalized.replace(/,/g, '');
+  }
+  const parsedPrice = Number(normalized);
+  return Number.isFinite(parsedPrice) && parsedPrice >= 0 ? parsedPrice : null;
 }
 
 export async function extractECommercePrice(
   url: string,
   page: Page,
 ): Promise<PriceWatchdogResult> {
-  const store = getECommerceStore(url);
+  let store = getECommerceStore(url);
   const result: PriceWatchdogResult = {
     store,
     detectedPrice: null,
@@ -279,6 +279,12 @@ export async function extractECommercePrice(
     await validatePublicHttpUrl(url);
     await protectPageRequests(page);
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20_000 });
+    const resolvedStore = getECommerceStore(page.url());
+    if (resolvedStore !== 'unknown') {
+      store = resolvedStore;
+      result.store = store;
+    }
+    const pageData = extractProductPageData(await page.content());
 
     if (store === 'amazon') {
       await detectAmazonAccessBlock(page);
@@ -287,7 +293,6 @@ export async function extractECommercePrice(
           '#corePrice_feature_div .a-price .a-offscreen',
           '.apexPriceToPay .a-offscreen',
           '#price_inside_buybox',
-          '.a-price-whole',
         ]),
       );
     } else if (store === 'mercado_libre') {
@@ -327,7 +332,10 @@ export async function extractECommercePrice(
       );
     }
 
-    result.isAvailable = result.detectedPrice !== null;
+    result.detectedPrice ??= pageData.price;
+    result.currency = pageData.currency ?? result.currency;
+    result.isAvailable =
+      result.detectedPrice !== null && pageData.availability !== 'out_of_stock';
   } catch (error: unknown) {
     console.error(`No se pudo extraer el precio de ${store} (${url}):`, error);
     result.detectedPrice = null;
@@ -455,7 +463,10 @@ async function main(context: BrowserContext): Promise<void> {
       page = await context.newPage();
       page.setDefaultTimeout(10_000);
       page.setDefaultNavigationTimeout(20_000);
+      await page.setExtraHTTPHeaders({ 'Accept-Language': 'es-MX,es;q=0.9,en;q=0.8' });
       await page.goto(urlVideo, { waitUntil: 'domcontentloaded', timeout: 20_000 });
+      let descriptionText =
+        extractVideoDescriptionFromHtml(platform, await page.content()) ?? '';
 
       if (platform === 'tiktok') {
         await page.screenshot({ path: path.resolve(process.cwd(), 'debug-tiktok-view.png') });
@@ -476,25 +487,31 @@ async function main(context: BrowserContext): Promise<void> {
         if (isTikTokShortLink) {
           await page.waitForURL((url) => isTikTokLongVideoUrl(url), { timeout: 8_000 });
         }
-        await waitForTikTokContainer(
-          page,
-          ['[data-e2e="browse-video"]', 'video', ...selectors.videoContainer],
-          10_000,
-        );
-        await page.waitForSelector(selectors.description.join(', '), {
-          state: 'attached',
-          timeout: 8_000,
-        });
+        if (!descriptionText) {
+          try {
+            await waitForTikTokContainer(
+              page,
+              ['[data-e2e="browse-video"]', 'video', ...selectors.videoContainer],
+              10_000,
+            );
+            descriptionText =
+              extractVideoDescriptionFromHtml(platform, await page.content()) ?? '';
+          } catch (error: unknown) {
+            descriptionText =
+              extractVideoDescriptionFromHtml(platform, await page.content()) ?? '';
+            if (!descriptionText) throw error;
+            console.warn(
+              'TikTok no expuso el contenedor; se usará la descripción pública de metadatos.',
+            );
+          }
+        }
       }
-          // 1. Declaración única y limpia de la descripción en el ámbito correcto
-    let descriptionText =
-      platform === 'youtube' ? (extractYouTubeDescription(await page.content()) ?? '') : '';
 
-    // --- EXTRACTOR REAL MULTIPLATAFORMA ---
-    if (platform === 'instagram' || platform === 'facebook' || platform === 'snapchat') {
+    if (
+      !descriptionText &&
+      (platform === 'instagram' || platform === 'facebook' || platform === 'snapchat')
+    ) {
       console.log(`[Playwright] Ejecutando extractor para la plataforma: ${platform}`);
-
-      await esperarTiempoHumanoAleatorio();
 
       descriptionText = await page.evaluate((sel) => {
         const metaDesc = document.querySelector('meta[property="og:description"]') ||
@@ -515,7 +532,10 @@ async function main(context: BrowserContext): Promise<void> {
     }
 
     const videoContainer = await findFirstVisible(page, selectors.videoContainer);
-    if (!videoContainer && platform === 'tiktok') {
+    const descriptionLocator =
+      (await findFirstVisible(page, selectors.description)) ??
+      (platform === 'tiktok' ? videoContainer : null);
+    if (!videoContainer && platform === 'tiktok' && !descriptionText) {
       throw new Error(`No se encontró el contenedor del video de ${platform}.`);
     }
 
@@ -526,37 +546,29 @@ async function main(context: BrowserContext): Promise<void> {
       }
     }
 
-    // Si es YouTube o TikTok y no tenemos texto, lo extraemos del DOM
     if (!descriptionText) {
-      const descriptionLocator = await findFirstVisible(
-        page,
-        selectors.description
-      ) ?? (platform === 'tiktok' ? videoContainer : null);
-
       if (!descriptionLocator && platform === 'tiktok') {
         throw new Error(`No se encontró la descripción del video de ${platform}.`);
       }
 
-      if (descriptionLocator && !descriptionText) {
+      if (descriptionLocator) {
         descriptionText = await descriptionLocator.innerText();
       }
     }
-    if (platform === 'youtube' && !descriptionText.trim()) {
+    if (!descriptionText.trim()) {
       throw new Error(
-        'No se pudo extraer la descripción de YouTube del reproductor ni de los metadatos HTML.',
+        `No se pudo extraer la descripción pública de ${platform}. La página puede requerir inicio de sesión, no exponer metadatos o haber bloqueado la lectura automatizada.`,
       );
     }
 
-    const linkContainer = videoContainer ?? page.locator('body');
+    const linkContainer = descriptionLocator ?? videoContainer ?? page.locator('body');
     const rawAnchors = await linkContainer
       .locator('a[href]')
       .evaluateAll((anchors) => anchors.map((anchor) => (anchor as HTMLAnchorElement).href));
     const links = rawAnchors.filter(
       (href): href is string => href.startsWith('http://') || href.startsWith('https://'),
     );
-    if (platform === 'youtube') {
-      links.push(...extractHttpLinks(descriptionText));
-    }
+    links.push(...extractHttpLinks(descriptionText));
 
     const eCommercePriceChecks = await Promise.all(
       [...new Set(links)]

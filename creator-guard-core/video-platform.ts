@@ -5,8 +5,11 @@ const TIKTOK_VIDEO_URL_REGEX =
 
 export type VideoPlatform = 'youtube' | 'tiktok' | 'instagram' | 'facebook' | 'snapchat';
 
-function getAssignedJson(html: string, variableName: string): unknown {
-  const assignment = new RegExp(`(?:var\\s+)?${variableName}\\s*=\\s*`).exec(html);
+function getAssignedJson(html: string, variableNames: string[]): unknown {
+  const names = variableNames.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  const assignment = new RegExp(
+    `(?:(?:var|let|const)\\s+)?(?:window\\s*\\[\\s*["'](?:${names})["']\\s*\\]|(?:${names}))\\s*=\\s*`,
+  ).exec(html);
   if (!assignment) {
     return null;
   }
@@ -51,6 +54,34 @@ function getAssignedJson(html: string, variableName: string): unknown {
   return null;
 }
 
+function getTextValue(value: unknown): string | null {
+  if (typeof value === 'string') {
+    return value.trim() || null;
+  }
+  if (value !== null && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    if (typeof record['content'] === 'string' && record['content'].trim()) {
+      return record['content'].trim();
+    }
+    if (typeof record['simpleText'] === 'string' && record['simpleText'].trim()) {
+      return record['simpleText'].trim();
+    }
+    if (Array.isArray(record['runs'])) {
+      const text = record['runs']
+        .flatMap((run) =>
+          run !== null && typeof run === 'object' && 'text' in run &&
+          typeof run.text === 'string'
+            ? [run.text]
+            : [],
+        )
+        .join('')
+        .trim();
+      return text || null;
+    }
+  }
+  return null;
+}
+
 function getYouTubeDescriptionFromResponse(response: unknown): string | null {
   if (response === null || typeof response !== 'object') {
     return null;
@@ -70,60 +101,150 @@ function getYouTubeDescriptionFromResponse(response: unknown): string | null {
       'playerMicroformatRenderer'
     ];
     if (playerMicroformatRenderer !== null && typeof playerMicroformatRenderer === 'object') {
-      const description = (playerMicroformatRenderer as Record<string, unknown>)['description'];
-      if (description !== null && typeof description === 'object') {
-        const simpleText = (description as Record<string, unknown>)['simpleText'];
-        if (typeof simpleText === 'string' && simpleText.trim()) {
-          return simpleText.trim();
-        }
-        const runs = (description as Record<string, unknown>)['runs'];
-        if (Array.isArray(runs)) {
-          const text = runs
-            .flatMap((run) =>
-              run !== null && typeof run === 'object' && 'text' in run &&
-              typeof run.text === 'string'
-                ? [run.text]
-                : [],
-            )
-            .join('');
-          if (text.trim()) {
-            return text.trim();
-          }
-        }
-      }
+      const description = getTextValue(
+        (playerMicroformatRenderer as Record<string, unknown>)['description'],
+      );
+      if (description) return description;
     }
   }
 
   return null;
 }
 
+function getYouTubeDescriptionFromInitialData(data: unknown): string | null {
+  if (data === null || typeof data !== 'object') return null;
+
+  const record = data as Record<string, unknown>;
+  const secondaryInfo = record['videoSecondaryInfoRenderer'];
+  if (secondaryInfo !== null && typeof secondaryInfo === 'object') {
+    const secondary = secondaryInfo as Record<string, unknown>;
+    const description = getTextValue(secondary['attributedDescription']) ??
+      getTextValue(secondary['description']);
+    if (description) return description;
+  }
+  const primaryInfo = record['videoPrimaryInfoRenderer'];
+  if (primaryInfo !== null && typeof primaryInfo === 'object') {
+    const description = getTextValue(
+      (primaryInfo as Record<string, unknown>)['description'],
+    );
+    if (description) return description;
+  }
+
+  for (const child of Object.values(record)) {
+    if (Array.isArray(child)) {
+      for (const item of child) {
+        const description = getYouTubeDescriptionFromInitialData(item);
+        if (description) return description;
+      }
+    } else if (child !== null && typeof child === 'object') {
+      const description = getYouTubeDescriptionFromInitialData(child);
+      if (description) return description;
+    }
+  }
+  return null;
+}
+
+function decodeHtmlEntities(value: string): string {
+  return value
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;|&#34;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&#(\d+);/g, (_match, decimal: string) =>
+      String.fromCodePoint(Number(decimal)),
+    )
+    .replace(/&#x([\da-f]+);/gi, (_match, hexadecimal: string) =>
+      String.fromCodePoint(Number.parseInt(hexadecimal, 16)),
+    );
+}
+
+function getMetaContent(html: string, acceptedNames: string[]): string | null {
+  const accepted = new Set(acceptedNames.map((name) => name.toLowerCase()));
+  const tags = html.match(/<meta\b[^>]*>/gi) ?? [];
+  for (const tag of tags) {
+    const attributes = new Map<string, string>();
+    for (const match of tag.matchAll(
+      /([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g,
+    )) {
+      attributes.set(
+        (match[1] ?? '').toLowerCase(),
+        decodeHtmlEntities(match[2] ?? match[3] ?? match[4] ?? ''),
+      );
+    }
+    const name = attributes.get('property') ?? attributes.get('name') ?? '';
+    const itemprop = attributes.get('itemprop') ?? '';
+    if (
+      (accepted.has(name.toLowerCase()) || accepted.has(itemprop.toLowerCase())) &&
+      attributes.get('content')?.trim()
+    ) {
+      return attributes.get('content')!.trim();
+    }
+  }
+  return null;
+}
+
+function getJsonLdDescription(html: string): string | null {
+  const scripts = html.match(/<script\b(?=[^>]*type=["']application\/ld\+json["'])[^>]*>[\s\S]*?<\/script>/gi) ?? [];
+  for (const script of scripts) {
+    const json = script.replace(/^<script\b[^>]*>|<\/script>$/gi, '').trim();
+    try {
+      const value: unknown = JSON.parse(json);
+      const description = findJsonLdDescription(value);
+      if (description) return description;
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+function findJsonLdDescription(value: unknown): string | null {
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const description = findJsonLdDescription(item);
+      if (description) return description;
+    }
+    return null;
+  }
+  if (value === null || typeof value !== 'object') return null;
+
+  const record = value as Record<string, unknown>;
+  const description = getTextValue(record['description']) ??
+    getTextValue(record['articleBody']);
+  if (description) return description;
+  return findJsonLdDescription(record['@graph']);
+}
+
 export function extractYouTubeDescription(html: string): string | null {
-  const playerResponse = getAssignedJson(html, 'ytInitialPlayerResponse');
+  const playerResponse = getAssignedJson(html, ['ytInitialPlayerResponse']);
   const descriptionFromPlayer = getYouTubeDescriptionFromResponse(playerResponse);
   if (descriptionFromPlayer) {
     return descriptionFromPlayer;
   }
 
-  const metaTags = html.match(/<meta\b[^>]*>/gi) ?? [];
-  for (const tag of metaTags) {
-    const name = /\b(?:name|property)\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1]?.toLowerCase();
-    if (name !== 'description' && name !== 'og:description') {
-      continue;
-    }
+  const initialData = getAssignedJson(html, ['ytInitialData']);
+  return (
+    getYouTubeDescriptionFromInitialData(initialData) ??
+    getMetaContent(html, ['og:description', 'description']) ??
+    getJsonLdDescription(html)
+  );
+}
 
-    const content = /\bcontent\s*=\s*["']([^"']*)["']/i.exec(tag)?.[1];
-    if (content?.trim()) {
-      return content
-        .replace(/&amp;/gi, '&')
-        .replace(/&quot;/gi, '"')
-        .replace(/&#39;|&apos;/gi, "'")
-        .replace(/&lt;/gi, '<')
-        .replace(/&gt;/gi, '>')
-        .trim();
-    }
+export function extractVideoDescriptionFromHtml(
+  platform: VideoPlatform,
+  html: string,
+): string | null {
+  if (platform === 'youtube') {
+    return extractYouTubeDescription(html);
   }
-
-  return null;
+  return (
+    getMetaContent(html, [
+      'og:description',
+      'description',
+      'twitter:description',
+    ]) ?? getJsonLdDescription(html)
+  );
 }
 
 export function extractHttpLinks(text: string): string[] {
