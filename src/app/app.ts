@@ -42,6 +42,22 @@ function getErrorDetails(error: unknown): string {
   return String(error);
 }
 
+async function getApiResponseError(response: Response): Promise<string> {
+  let message = `HTTP ${response.status}`;
+  if (response.headers.get('content-type')?.includes('application/json')) {
+    const body: unknown = await response.json();
+    if (
+      body !== null &&
+      typeof body === 'object' &&
+      'error' in body &&
+      typeof body.error === 'string'
+    ) {
+      message = body.error;
+    }
+  }
+  return message;
+}
+
 type AuditPlatform = 'tiktok' | 'youtube' | 'instagram' | 'facebook' | 'snapchat' | 'desconocido';
 
 interface CreatorAlert {
@@ -1227,27 +1243,81 @@ export class App implements OnInit, OnDestroy {
       try {
         console.log('Enviando datos al Price Watchdog de Firebase...');
         this.priceWatchSimulationMessage = '';
+        const user = this.usuarioActual;
+        if (!user) {
+          throw new Error('La sesión de usuario ya no está disponible.');
+        }
+        const idToken = await user.getIdToken();
+        const response = await fetch(`${this.apiBaseUrl}/api/price-watchdog`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${idToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            url: this.watchdogUrl,
+            expectedPrice: Number(this.watchdogExpectedPrice),
+            store: this.watchdogPlatform,
+          }),
+        });
+        if (!response.ok) {
+          throw new Error(await getApiResponseError(response));
+        }
+        const payload: unknown = await response.json();
+        if (
+          payload === null ||
+          typeof payload !== 'object' ||
+          !('id' in payload) ||
+          typeof payload.id !== 'string' ||
+          !('status' in payload) ||
+          payload.status !== 'activo'
+        ) {
+          throw new Error('El servidor no confirmó el primer escaneo de precio.');
+        }
 
-        const solicitudPrecio = {
-          userId,
-          urlVideo: this.watchdogUrl,
-          precioEsperado: Number(this.watchdogExpectedPrice),
-          tiendaPlataforma: this.watchdogPlatform,
-          fecha: new Date(),
-          status: 'pendiente',
-        };
-
-        await addDoc(collection(this.db, 'solicitudes_precios'), solicitudPrecio);
-
-        console.log('¡Solicitud de Price Watchdog guardada con éxito en Firebase!');
-        alert('¡Monitoreo de precio activado con éxito!');
+        const expectedPrice = Number(this.watchdogExpectedPrice);
+        const currentPrice =
+          'precioReal' in payload && typeof payload.precioReal === 'number'
+            ? payload.precioReal
+            : undefined;
+        const semaphore =
+          'resultadoSemaforo' in payload &&
+          (payload.resultadoSemaforo === 'match' ||
+            payload.resultadoSemaforo === 'changed' ||
+            payload.resultadoSemaforo === 'error')
+            ? payload.resultadoSemaforo
+            : undefined;
+        const message =
+          'mensajeSemaforo' in payload && typeof payload.mensajeSemaforo === 'string'
+            ? payload.mensajeSemaforo
+            : undefined;
+        this.priceWatchdogResults = [
+          {
+            id: payload.id,
+            userId,
+            urlVideo: this.watchdogUrl,
+            precioEsperado: expectedPrice,
+            ...(currentPrice !== undefined ? { precioReal: currentPrice } : {}),
+            historialPrecios: [],
+            ...(semaphore ? { resultadoSemaforo: semaphore } : {}),
+            ...(message ? { mensajeSemaforo: message } : {}),
+          },
+          ...this.priceWatchdogResults.filter((card) => card.id !== payload.id),
+        ];
 
         this.watchdogUrl = '';
         this.watchdogExpectedPrice = null;
         this.changeDetector.markForCheck();
+        if (semaphore === 'error') {
+          alert(
+            `El monitoreo quedó activo, pero el primer escaneo no pudo obtener el precio: ${message ?? 'revisa el enlace del producto.'}`,
+          );
+        } else {
+          alert('¡Monitoreo de precio activado y primer escaneo completado!');
+        }
       } catch (error: unknown) {
         const details = getErrorDetails(error);
-        console.error(`Error al guardar la solicitud de precio en Firestore (${details}):`, error);
+        console.error(`Error al iniciar el escaneo de precio (${details}):`, error);
         alert(`No se pudo guardar la tarea: ${details}`);
       }
     }
@@ -1370,28 +1440,45 @@ export class App implements OnInit, OnDestroy {
     this.riesgoMulta = 0;
     this.changeDetector.markForCheck();
 
-    console.log('Botón presionado de forma exitosa');
-
     try {
-      console.log('Enviando solicitud de auditoría a Firestore:', {
-        url,
-        userId: this.usuarioActual.uid,
-        plataforma: plataformaNormalizada,
+      const user = this.usuarioActual;
+      if (!user) {
+        throw new Error('La sesión de usuario ya no está disponible.');
+      }
+      const idToken = await user.getIdToken();
+      const response = await fetch(`${this.apiBaseUrl}/api/audit`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ url, platform: plataformaNormalizada }),
       });
-      const solicitudGuardada = await addDoc(collection(this.db, 'monitores'), {
-        url,
-        userId: this.usuarioActual.uid,
-        plataforma: plataformaNormalizada,
-        status: 'PENDIENTE',
-        tipo: 'linkAuditor',
-        ultimaVerificacion: Timestamp.now(),
-        proximoChequeo: Timestamp.now(),
-      });
+      if (!response.ok) {
+        throw new Error(await getApiResponseError(response));
+      }
+      const payload: unknown = await response.json();
+      if (
+        payload === null ||
+        typeof payload !== 'object' ||
+        !('id' in payload) ||
+        typeof payload.id !== 'string' ||
+        !('status' in payload) ||
+        payload.status !== 'PROCESADO'
+      ) {
+        throw new Error(
+          payload !== null &&
+            typeof payload === 'object' &&
+            'mensajeError' in payload &&
+            typeof payload.mensajeError === 'string'
+            ? payload.mensajeError
+            : 'El servidor no confirmó que la auditoría haya terminado.',
+        );
+      }
 
       this.urlVideo = '';
       this.plataformaSeleccionada = 'youtube';
       this.videosMonitoreados += 1;
-      console.log('Solicitud de auditoría guardada con éxito en Firestore:', solicitudGuardada.id);
       this.changeDetector.markForCheck();
     } catch (error: unknown) {
       const details = getErrorDetails(error);

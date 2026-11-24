@@ -8,10 +8,11 @@ chromium.use(stealthPlugin());
 
 import { getApps, initializeApp } from 'firebase-admin/app';
 import {
+  FieldValue,
   getFirestore,
   Timestamp,
   type DocumentData,
-  type QueryDocumentSnapshot,
+  type DocumentSnapshot,
 } from 'firebase-admin/firestore';
 import path from 'node:path';
 import { getFirebaseAdminConfiguration } from './firebase-admin-config';
@@ -67,6 +68,7 @@ const BRAND_DEAL_SCAN_INTERVAL_MS = Number(
 if (!Number.isSafeInteger(BRAND_DEAL_SCAN_INTERVAL_MS) || BRAND_DEAL_SCAN_INTERVAL_MS < 1) {
   throw new Error('BRAND_DEAL_SCAN_INTERVAL_MS debe ser un entero positivo.');
 }
+const PRICE_PROCESSING_LEASE_MS = 5 * 60_000;
 
 interface VideoPlatformSelectors {
   videoContainer: string[];
@@ -226,6 +228,61 @@ function isPriceCheckDue(value: unknown, now: Date): boolean {
   return !nextCheck || nextCheck.getTime() <= now.getTime();
 }
 
+function isPriceProcessingLeaseExpired(value: unknown, now: Date): boolean {
+  const startedAt =
+    value instanceof Timestamp
+      ? value.toDate()
+      : value instanceof Date
+        ? value
+        : undefined;
+  return (
+    !startedAt ||
+    !Number.isFinite(startedAt.getTime()) ||
+    now.getTime() - startedAt.getTime() >= PRICE_PROCESSING_LEASE_MS
+  );
+}
+
+async function claimPriceRequest(
+  solicitud: DocumentSnapshot,
+  force = false,
+): Promise<DocumentData | null> {
+  return db.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(solicitud.ref);
+    if (!snapshot.exists) return null;
+
+    const data = snapshot.data();
+    if (!data) return null;
+    const now = new Date();
+    const status = String(data['status']);
+    if (
+      status === 'PROCESANDO' &&
+      !isPriceProcessingLeaseExpired(data['processingStartedAt'], now)
+    ) {
+      return null;
+    }
+    if (
+      status !== 'PROCESANDO' &&
+      status !== 'pendiente' &&
+      status !== 'activo'
+    ) {
+      return null;
+    }
+    if (
+      status !== 'PROCESANDO' &&
+      !force &&
+      !isPriceCheckDue(data['proximoChequeo'], now)
+    ) {
+      return null;
+    }
+
+    transaction.update(solicitud.ref, {
+      status: 'PROCESANDO',
+      processingStartedAt: Timestamp.now(),
+    });
+    return data;
+  });
+}
+
 async function getFirstPriceText(page: Page, selectors: string[]): Promise<string | null> {
   for (const selector of selectors) {
     const element = page.locator(selector).first();
@@ -364,7 +421,7 @@ async function protectPageRequests(page: Page): Promise<void> {
 }
 
 async function claimAuditRequest(
-  solicitud: QueryDocumentSnapshot,
+  solicitud: DocumentSnapshot,
 ): Promise<DocumentData | null> {
   return db.runTransaction(async (transaction) => {
     const snapshot = await transaction.get(solicitud.ref);
@@ -394,32 +451,48 @@ async function claimAuditRequest(
   });
 }
 
-async function main(context: BrowserContext): Promise<void> {
-  console.log('Buscando hasta 10 monitores PENDIENTE de auditoría en Firestore...');
-  const monitoresSnapshot = await db
-    .collection('monitores')
-    .where('status', '==', 'PENDIENTE')
-    .where('tipo', '==', 'linkAuditor')
-    .limit(10)
-    .get();
-  let solicitudes = monitoresSnapshot.docs;
-
-  if (solicitudes.length < 10) {
-    const solicitudesSnapshot = await db
-      .collection('solicitudes_auditoria')
-      .where('status', '==', 'PENDING')
-      .limit(10 - solicitudes.length)
+async function main(
+  context: BrowserContext,
+  immediateRequest?: { monitorId: string; userId: string },
+): Promise<void> {
+  let solicitudes: DocumentSnapshot[];
+  if (immediateRequest) {
+    const snapshot = await db.collection('monitores').doc(immediateRequest.monitorId).get();
+    const data = snapshot.data();
+    solicitudes =
+      snapshot.exists &&
+      data?.['userId'] === immediateRequest.userId &&
+      data?.['tipo'] === 'linkAuditor' &&
+      data?.['status'] === 'PENDIENTE'
+        ? [snapshot]
+        : [];
+  } else {
+    console.log('Buscando hasta 10 monitores PENDIENTE de auditoría en Firestore...');
+    const monitoresSnapshot = await db
+      .collection('monitores')
+      .where('status', '==', 'PENDIENTE')
+      .where('tipo', '==', 'linkAuditor')
+      .limit(10)
       .get();
-    solicitudes = [...solicitudes, ...solicitudesSnapshot.docs];
-  }
+    solicitudes = monitoresSnapshot.docs;
 
-  if (solicitudes.length < 10) {
-    const solicitudesAntiguas = await db
-      .collection('solicitudes_auditoria')
-      .where('status', '==', 'pendiente')
-      .limit(10 - solicitudes.length)
-      .get();
-    solicitudes = [...solicitudes, ...solicitudesAntiguas.docs];
+    if (solicitudes.length < 10) {
+      const solicitudesSnapshot = await db
+        .collection('solicitudes_auditoria')
+        .where('status', '==', 'PENDING')
+        .limit(10 - solicitudes.length)
+        .get();
+      solicitudes = [...solicitudes, ...solicitudesSnapshot.docs];
+    }
+
+    if (solicitudes.length < 10) {
+      const solicitudesAntiguas = await db
+        .collection('solicitudes_auditoria')
+        .where('status', '==', 'pendiente')
+        .limit(10 - solicitudes.length)
+        .get();
+      solicitudes = [...solicitudes, ...solicitudesAntiguas.docs];
+    }
   }
 
   if (solicitudes.length === 0) {
@@ -784,19 +857,29 @@ const esperarTiempoHumanoAleatorio = () => {
 };
 
 
-async function procesarPrecios(contexto: BrowserContext): Promise<void> {
-  console.log('Buscando solicitudes activas de monitoreo cuyo próximo chequeo ya venció...');
+async function procesarPrecios(
+  contexto: BrowserContext,
+  immediateRequestId?: string,
+): Promise<void> {
+  let solicitudesVencidas: DocumentSnapshot[];
+  if (immediateRequestId) {
+    const snapshot = await db.collection('solicitudes_precios').doc(immediateRequestId).get();
+    solicitudesVencidas = snapshot.exists ? [snapshot] : [];
+  } else {
+    console.log('Buscando solicitudes activas de monitoreo cuyo próximo chequeo ya venció...');
+    await esperarTiempoHumanoAleatorio();
 
-  await esperarTiempoHumanoAleatorio();
-
-  const solicitudesSnapshot = await db
-    .collection('solicitudes_precios')
-    .where('status', 'in', ['pendiente', 'activo'])
-    .get();
-  const ahora = new Date();
-  const solicitudesVencidas = solicitudesSnapshot.docs.filter((solicitud) =>
-    isPriceCheckDue(solicitud.data()['proximoChequeo'], ahora),
-  );
+    const solicitudesSnapshot = await db
+      .collection('solicitudes_precios')
+      .where('status', 'in', ['pendiente', 'activo', 'PROCESANDO'])
+      .get();
+    const ahora = new Date();
+    solicitudesVencidas = solicitudesSnapshot.docs.filter((solicitud) =>
+      solicitud.data()['status'] === 'PROCESANDO'
+        ? isPriceProcessingLeaseExpired(solicitud.data()['processingStartedAt'], ahora)
+        : isPriceCheckDue(solicitud.data()['proximoChequeo'], ahora),
+    );
+  }
 
   if (solicitudesVencidas.length === 0) {
     console.log('No hay solicitudes activas cuyo próximo chequeo haya vencido.');
@@ -806,7 +889,17 @@ async function procesarPrecios(contexto: BrowserContext): Promise<void> {
   console.log(`Se verificarán ${solicitudesVencidas.length} solicitudes de precios vencidas.`);
 
   for (const solicitud of solicitudesVencidas) {
-    const datosPrecio = solicitud.data();
+    let datosPrecio: DocumentData | null;
+    try {
+      datosPrecio = await claimPriceRequest(solicitud, Boolean(immediateRequestId));
+    } catch (error: unknown) {
+      console.error(`No se pudo reclamar la solicitud de precio ${solicitud.id}:`, error);
+      continue;
+    }
+    if (!datosPrecio) {
+      continue;
+    }
+
     const urlProducto = datosPrecio['urlVideo'];
     const precioEsperado = datosPrecio['precioEsperado'];
     const plataforma = datosPrecio['tiendaPlataforma'];
@@ -900,6 +993,7 @@ async function procesarPrecios(contexto: BrowserContext): Promise<void> {
           : null;
       const updateData: Record<string, unknown> = {
         status: 'activo',
+        processingStartedAt: FieldValue.delete(),
         resultadoSemaforo,
         mensajeSemaforo,
         ultimaRevision: ultimaVerificacion,
@@ -981,7 +1075,190 @@ const context = await browser.newContext({
   }
 }
 
-ejecutar().catch((error: unknown) => {
-  console.error('Error al ejecutar la auditoría y procesar los precios:', error);
-  process.exitCode = 1;
-});
+let immediateBrowserPromise: ReturnType<typeof chromium.launch> | undefined;
+
+async function withImmediateBrowserContext<T>(
+  callback: (context: BrowserContext) => Promise<T>,
+): Promise<T> {
+  immediateBrowserPromise ??= chromium.launch({
+    headless: process.env.HEADLESS !== 'false',
+    args: ['--no-sandbox', '--disable-setuid-sandbox'],
+  });
+  let browser: Awaited<ReturnType<typeof chromium.launch>>;
+  try {
+    browser = await immediateBrowserPromise;
+  } catch (error: unknown) {
+    immediateBrowserPromise = undefined;
+    throw error;
+  }
+
+  const context = await browser.newContext({
+    userAgent:
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+    viewport: { width: 1280, height: 720 },
+  });
+  try {
+    return await callback(context);
+  } finally {
+    await context.close();
+  }
+}
+
+async function waitForTerminalRequest(
+  reference: FirebaseFirestore.DocumentReference,
+  terminalStatuses: string[],
+  timeoutMs = 90_000,
+): Promise<DocumentData> {
+  const deadline = Date.now() + timeoutMs;
+  let snapshot = await reference.get();
+  while (
+    snapshot.exists &&
+    !terminalStatuses.includes(String(snapshot.data()?.['status'])) &&
+    Date.now() < deadline
+  ) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    snapshot = await reference.get();
+  }
+  return snapshot.data() ?? {};
+}
+
+export async function processAuditImmediately(input: {
+  userId: string;
+  url: string;
+  platform: VideoPlatform;
+}): Promise<{
+  id: string;
+  status: string;
+  mensajeError?: string;
+}> {
+  const request = await db.collection('monitores').add({
+    userId: input.userId,
+    url: input.url,
+    plataforma: input.platform,
+    status: 'PENDIENTE',
+    tipo: 'linkAuditor',
+    ultimaVerificacion: Timestamp.now(),
+    proximoChequeo: Timestamp.now(),
+  });
+
+  try {
+    await withImmediateBrowserContext((context) =>
+      main(context, { monitorId: request.id, userId: input.userId }),
+    );
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Error desconocido al auditar el video.';
+    console.error(`No se pudo completar inmediatamente la auditoría ${request.id}:`, error);
+    await request.update({
+      status: 'ERROR',
+      mensajeError: message,
+      errorMessage: message,
+      fechaActualizacion: Timestamp.now(),
+    });
+  }
+
+  const data = await waitForTerminalRequest(request, ['PROCESADO', 'ERROR']);
+  const status = typeof data['status'] === 'string' ? data['status'] : 'ERROR';
+  if (status !== 'PROCESADO' && status !== 'ERROR') {
+    const message = 'La auditoría excedió el tiempo máximo de procesamiento.';
+    await request.update({
+      status: 'ERROR',
+      mensajeError: message,
+      errorMessage: message,
+      fechaActualizacion: Timestamp.now(),
+    });
+    return { id: request.id, status: 'ERROR', mensajeError: message };
+  }
+  return {
+    id: request.id,
+    status,
+    ...(typeof data['mensajeError'] === 'string'
+      ? { mensajeError: data['mensajeError'] }
+      : {}),
+  };
+}
+
+export async function processPriceImmediately(input: {
+  userId: string;
+  url: string;
+  expectedPrice: number;
+  store: string;
+}): Promise<{
+  id: string;
+  status: string;
+  resultadoSemaforo?: string;
+  mensajeSemaforo?: string;
+  precioReal?: number | null;
+}> {
+  const request = await db.collection('solicitudes_precios').add({
+    userId: input.userId,
+    urlVideo: input.url,
+    precioEsperado: input.expectedPrice,
+    tiendaPlataforma: input.store,
+    fecha: Timestamp.now(),
+    status: 'pendiente',
+  });
+
+  try {
+    await withImmediateBrowserContext((context) => procesarPrecios(context, request.id));
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Error desconocido al consultar el precio.';
+    console.error(`No se pudo completar el primer escaneo de precio ${request.id}:`, error);
+    await request.update({
+      status: 'activo',
+      processingStartedAt: FieldValue.delete(),
+      resultadoSemaforo: 'error',
+      mensajeSemaforo: message,
+      ultimaRevision: Timestamp.now(),
+      ultimaVerificacion: Timestamp.now(),
+      proximoChequeo: Timestamp.fromMillis(
+        Date.now() + PRICE_WATCHDOG_INTERVAL_MINUTES * 60_000,
+      ),
+    });
+  }
+
+  const data = await waitForTerminalRequest(request, ['activo'], 90_000);
+  const status = typeof data['status'] === 'string' ? data['status'] : 'error';
+  if (status !== 'activo') {
+    const message = 'El primer escaneo de precio excedió el tiempo máximo de procesamiento.';
+    const now = Timestamp.now();
+    await request.update({
+      status: 'activo',
+      processingStartedAt: FieldValue.delete(),
+      resultadoSemaforo: 'error',
+      mensajeSemaforo: message,
+      ultimaRevision: now,
+      ultimaVerificacion: now,
+      proximoChequeo: Timestamp.fromMillis(
+        Date.now() + PRICE_WATCHDOG_INTERVAL_MINUTES * 60_000,
+      ),
+    });
+    return {
+      id: request.id,
+      status: 'activo',
+      resultadoSemaforo: 'error',
+      mensajeSemaforo: message,
+    };
+  }
+  return {
+    id: request.id,
+    status,
+    ...(typeof data['resultadoSemaforo'] === 'string'
+      ? { resultadoSemaforo: data['resultadoSemaforo'] }
+      : {}),
+    ...(typeof data['mensajeSemaforo'] === 'string'
+      ? { mensajeSemaforo: data['mensajeSemaforo'] }
+      : {}),
+    ...(typeof data['precioReal'] === 'number' || data['precioReal'] === null
+      ? { precioReal: data['precioReal'] as number | null }
+      : {}),
+  };
+}
+
+if (require.main === module) {
+  ejecutar().catch((error: unknown) => {
+    console.error('Error al ejecutar la auditoría y procesar los precios:', error);
+    process.exitCode = 1;
+  });
+}

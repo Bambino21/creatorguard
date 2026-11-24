@@ -10,8 +10,10 @@ import { StripePaymentService } from './services/stripe-payment-service';
 import { creatorGuardCors } from './cors-middleware';
 import { getFirebaseAdminConfiguration } from './firebase-admin-config';
 import { createDisclosureRouter } from './disclosure-routes';
+import { createImmediateProcessingRouter } from './immediate-processing-routes';
 import { createPdfReportRouter } from './pdf-report-routes';
 import { createStripeRouter, createStripeWebhookRouter } from './stripe-routes';
+import { processAuditImmediately, processPriceImmediately } from './auditor';
 
 const adminApp =
   getApps().find((app) => app.name === 'creatorGuardApi') ??
@@ -42,6 +44,21 @@ app.use(
     const decodedToken = await adminAuth.verifyIdToken(token);
     return { uid: decodedToken.uid };
   }),
+);
+app.use(
+  '/api',
+  createImmediateProcessingRouter(
+    async (token) => {
+      const decodedToken = await adminAuth.verifyIdToken(token);
+      return { uid: decodedToken.uid };
+    },
+    async (userId) => {
+      const profile = await firestore.collection('users').doc(userId).get();
+      return profile.exists ? profile.data() ?? null : null;
+    },
+    processAuditImmediately,
+    processPriceImmediately,
+  ),
 );
 app.use(
   '/api/reports/pdf',

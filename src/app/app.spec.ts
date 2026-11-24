@@ -390,33 +390,54 @@ describe('App', () => {
     fixture.destroy();
   });
 
-  it('should save price-watch requests to the CreatorGuard Firestore database', async () => {
+  it('should start the first price scan through the authenticated API', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: vi.fn().mockResolvedValue({
+        id: 'price-request-1',
+        status: 'activo',
+        resultadoSemaforo: 'match',
+        precioReal: 19.99,
+        mensajeSemaforo: 'El precio se mantiene estable.',
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
     fixture.componentInstance.isSubscribed = true;
-    fixture.componentInstance.watchdogUrl = 'https://example.com/product';
+    fixture.componentInstance.watchdogUrl = 'https://www.amazon.com/dp/B000000000';
     fixture.componentInstance.watchdogExpectedPrice = '19.99';
     fixture.componentInstance.watchdogPlatform = 'Amazon';
 
     await fixture.componentInstance.enviarPrecioAlBot();
 
-    expect(collectionMock).toHaveBeenCalledWith({ name: 'mock-db' }, 'solicitudes_precios');
-    const priceCollection = collectionMock.mock.results.find(
-      ({ value }) => value?.collectionName === 'solicitudes_precios',
-    )?.value;
-    expect(addDocMock).toHaveBeenCalledWith(priceCollection, {
-      userId: 'user-1',
-      urlVideo: 'https://example.com/product',
-      precioEsperado: 19.99,
-      tiendaPlataforma: 'Amazon',
-      fecha: expect.any(Date),
-      status: 'pendiente',
+    expect(fetchMock).toHaveBeenCalledWith('/api/price-watchdog', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer test-id-token',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        url: 'https://www.amazon.com/dp/B000000000',
+        expectedPrice: 19.99,
+        store: 'Amazon',
+      }),
     });
-
-    expect(alertSpy).toHaveBeenCalledWith('¡Monitoreo de precio activado con éxito!');
+    expect(addDocMock).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.priceWatchdogResults).toEqual([
+      expect.objectContaining({
+        id: 'price-request-1',
+        resultadoSemaforo: 'match',
+        precioReal: 19.99,
+      }),
+    ]);
+    expect(alertSpy).toHaveBeenCalledWith(
+      '¡Monitoreo de precio activado y primer escaneo completado!',
+    );
     expect(fixture.componentInstance.watchdogUrl).toBe('');
     expect(fixture.componentInstance.watchdogExpectedPrice).toBeNull();
+    fixture.destroy();
   });
 
   it('should render price trend and recent history only for the current user', () => {
@@ -493,23 +514,26 @@ describe('App', () => {
     fixture.destroy();
   });
 
-  it('should show the Firebase error code when saving a price-watch request fails', async () => {
+  it('should show the API error when the immediate price scan fails', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     fixture.componentInstance.isSubscribed = true;
     const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
-    const firebaseError = Object.assign(new Error('Missing or insufficient permissions.'), {
-      code: 'permission-denied',
-    });
-    addDocMock.mockRejectedValueOnce(firebaseError);
-    fixture.componentInstance.watchdogUrl = 'https://example.com/product';
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: false,
+      status: 403,
+      headers: new Headers({ 'Content-Type': 'application/json' }),
+      json: vi.fn().mockResolvedValue({ error: 'Se requiere una suscripción Premium activa.' }),
+    }));
+    fixture.componentInstance.watchdogUrl = 'https://www.amazon.com/dp/B000000000';
     fixture.componentInstance.watchdogExpectedPrice = '19.99';
 
     await fixture.componentInstance.enviarPrecioAlBot();
 
     expect(alertSpy).toHaveBeenCalledWith(
-      'No se pudo guardar la tarea: permission-denied: Missing or insufficient permissions.',
+      'No se pudo guardar la tarea: Se requiere una suscripción Premium activa.',
     );
+    expect(fixture.componentInstance.watchdogUrl).toBe('https://www.amazon.com/dp/B000000000');
     fixture.destroy();
   });
 
@@ -978,9 +1002,13 @@ describe('App', () => {
     }
   });
 
-  it('should create an audit monitor and reset the form after saving', async () => {
+  it('should process an audit immediately through the authenticated API', async () => {
     const fixture = TestBed.createComponent(App);
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: vi.fn().mockResolvedValue({ id: 'request-1', status: 'PROCESADO' }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
     fixture.componentInstance.urlVideo = '  https://www.tiktok.com/@creator/video/123456789  ';
     fixture.componentInstance.plataformaSeleccionada = 'tiktok';
 
@@ -988,23 +1016,20 @@ describe('App', () => {
     await fixture.componentInstance.iniciarAuditoria('tiktok');
     fixture.detectChanges();
 
-    expect(logSpy).toHaveBeenCalledWith('Botón presionado de forma exitosa');
-    expect(collectionMock).toHaveBeenCalledWith(expect.anything(), 'monitores');
-    expect(addDocMock).toHaveBeenCalledWith(collectionMock.mock.results[0]?.value, {
-      url: 'https://www.tiktok.com/@creator/video/123456789',
-      userId: 'user-1',
-      plataforma: 'tiktok',
-      status: 'PENDIENTE',
-      tipo: 'linkAuditor',
-      ultimaVerificacion: expect.any(Timestamp),
-      proximoChequeo: expect.any(Timestamp),
+    expect(fetchMock).toHaveBeenCalledWith('/api/audit', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer test-id-token',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        url: 'https://www.tiktok.com/@creator/video/123456789',
+        platform: 'tiktok',
+      }),
     });
+    expect(addDocMock).not.toHaveBeenCalled();
     expect(fixture.componentInstance.urlVideo).toBe('');
     expect(fixture.componentInstance.plataformaSeleccionada).toBe('youtube');
-    expect(logSpy).toHaveBeenCalledWith(
-      'Solicitud de auditoría guardada con éxito en Firestore:',
-      'request-1',
-    );
     expect(fixture.componentInstance.enlacesCorrectos).toBe(0);
     expect(fixture.componentInstance.patrociniosVencen).toBe(0);
     expect(fixture.componentInstance.riesgoMulta).toBe(0);
@@ -1040,22 +1065,19 @@ describe('App', () => {
   it('should log the detailed Firebase error when creating an audit fails', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
-    const firebaseError = Object.assign(new Error('Missing or insufficient permissions.'), {
-      code: 'permission-denied',
-    });
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
     fixture.componentInstance.urlVideo = 'https://youtu.be/abcdefghijk';
-    addDocMock.mockRejectedValueOnce(firebaseError);
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Network unavailable')));
 
     await fixture.componentInstance.iniciarAuditoria('youtube');
 
     expect(errorSpy).toHaveBeenCalledWith(
-      'Error al iniciar la auditoría (permission-denied: Missing or insufficient permissions.):',
-      firebaseError,
+      'Error al iniciar la auditoría (Network unavailable):',
+      expect.any(Error),
     );
     expect(alertSpy).toHaveBeenCalledWith(
-      'No se pudo iniciar la auditoría: permission-denied: Missing or insufficient permissions.',
+      'No se pudo iniciar la auditoría: Network unavailable',
     );
     fixture.destroy();
   });
@@ -1066,24 +1088,34 @@ describe('App', () => {
     fixture.componentInstance.urlVideo = 'https://www.youtube.com/watch?v=abcdefghijk';
     fixture.componentInstance.plataformaSeleccionada = 'youtube';
 
-    let resolveAddDoc: ((value: { id: string }) => void) | undefined;
-    addDocMock.mockImplementation(
+    let resolveFetch: ((value: Response) => void) | undefined;
+    const fetchMock = vi.fn().mockImplementation(
       () =>
         new Promise((resolve) => {
-          resolveAddDoc = resolve;
+          resolveFetch = resolve;
         }),
     );
+    vi.stubGlobal('fetch', fetchMock);
 
     const submission = fixture.componentInstance.iniciarAuditoria('youtube');
     fixture.componentInstance.plataformaSeleccionada = 'tiktok';
+    await Promise.resolve();
 
-    expect(addDocMock).toHaveBeenCalledWith(
-      collectionMock.mock.results[0]?.value,
-      expect.objectContaining({ plataforma: 'youtube' }),
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/audit',
+      expect.objectContaining({
+        body: JSON.stringify({
+          url: 'https://www.youtube.com/watch?v=abcdefghijk',
+          platform: 'youtube',
+        }),
+      }),
     );
     expect(fixture.componentInstance.plataformaSeleccionada).toBe('tiktok');
 
-    resolveAddDoc?.({ id: 'request-2' });
+    resolveFetch?.({
+      ok: true,
+      json: vi.fn().mockResolvedValue({ id: 'request-2', status: 'PROCESADO' }),
+    } as unknown as Response);
     await submission;
 
     expect(fixture.componentInstance.urlVideo).toBe('');
