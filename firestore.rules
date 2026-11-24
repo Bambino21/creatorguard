@@ -16,44 +16,103 @@ service cloud.firestore {
         request.resource.data.userId == request.auth.uid;
     }
 
+    function changesNoServerManagedFields() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+        'isPremium',
+        'subscriptionStatus',
+        'estado',
+        'resultadoLegal',
+        'enlacesRotos',
+        'enlacesAgotados',
+        'precioReal',
+        'historialPrecios',
+        'enlaceSigueActivo',
+        'ultimaRevisionContrato',
+        'alertSent',
+        'revisionMonitorId',
+        'contratosPendientesRevision'
+      ]);
+    }
+
+    function requestStatusIsUnchanged() {
+      return request.resource.data.status == resource.data.status;
+    }
+
+    function hasNoServerManagedFieldsOnCreate() {
+      return !request.resource.data.keys().hasAny([
+        'isPremium',
+        'subscriptionStatus',
+        'estado',
+        'resultadoLegal',
+        'enlacesRotos',
+        'enlacesAgotados',
+        'precioReal',
+        'historialPrecios',
+        'enlaceSigueActivo',
+        'ultimaRevisionContrato',
+        'revisionMonitorId',
+        'contratosPendientesRevision'
+      ]);
+    }
+
     match /solicitudes_auditoria/{requestId} {
       allow read: if ownsUserDocument();
-      allow create: if ownsNewUserDocument();
+      allow create: if ownsNewUserDocument() &&
+        request.resource.data.status in ['PENDING', 'PENDIENTE', 'pendiente'] &&
+        hasNoServerManagedFieldsOnCreate();
       allow update: if ownsUserDocument() &&
-        ownsNewUserDocument();
+        ownsNewUserDocument() &&
+        changesNoServerManagedFields() &&
+        requestStatusIsUnchanged();
       allow delete: if ownsUserDocument();
     }
 
     match /monitores/{monitorId} {
       allow read, delete: if ownsUserDocument();
-      allow create: if ownsNewUserDocument();
+      allow create: if ownsNewUserDocument() &&
+        request.resource.data.status == 'PENDIENTE' &&
+        hasNoServerManagedFieldsOnCreate();
       allow update: if false;
     }
 
     match /solicitudes_precios/{requestId} {
       allow read, delete: if ownsUserDocument();
-      allow create: if ownsNewUserDocument();
+      allow create: if ownsNewUserDocument() &&
+        request.resource.data.status == 'pendiente' &&
+        hasNoServerManagedFieldsOnCreate();
       allow update: if ownsUserDocument() &&
-        ownsNewUserDocument();
+        ownsNewUserDocument() &&
+        changesNoServerManagedFields() &&
+        requestStatusIsUnchanged();
     }
 
     match /alertas/{alertId} {
-      allow read, update, delete: if ownsUserDocument();
+      allow read, delete: if ownsUserDocument();
+      allow update: if ownsUserDocument() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['leida']);
     }
 
     match /scans_history/{scanId} {
       allow read: if ownsUserDocument();
-      allow create: if ownsNewUserDocument();
-      allow update: if ownsUserDocument() &&
-        ownsNewUserDocument();
-      allow delete: if ownsUserDocument();
+      allow create, update, delete: if false;
     }
 
     match /contracts/{contractId} {
       allow read: if ownsUserDocument();
-      allow create: if ownsNewUserDocument();
+      allow create: if ownsNewUserDocument() &&
+        request.resource.data.status == 'active' &&
+        request.resource.data.alertSent == false &&
+        hasNoServerManagedFieldsOnCreate();
       allow update: if ownsUserDocument() &&
-        ownsNewUserDocument();
+        ownsNewUserDocument() &&
+        changesNoServerManagedFields() &&
+        (
+          request.resource.data.status == resource.data.status ||
+          (
+            resource.data.status in ['active', 'pending'] &&
+            request.resource.data.status == 'completed'
+          )
+        );
       allow delete: if ownsUserDocument();
     }
 

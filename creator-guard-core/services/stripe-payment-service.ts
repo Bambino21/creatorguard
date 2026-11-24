@@ -22,12 +22,20 @@ interface StripeCheckoutSession {
 interface StripeEvent {
   type?: unknown;
   data?: {
-    object?: {
-      id?: unknown;
-      client_reference_id?: unknown;
-      metadata?: {
-        userId?: unknown;
-      };
+    object?: StripeEventObject;
+  };
+}
+
+interface StripeEventObject {
+  id?: unknown;
+  client_reference_id?: unknown;
+  customer?: unknown;
+  subscription?: unknown;
+  metadata?: { userId?: unknown };
+  parent?: {
+    subscription_details?: {
+      subscription?: unknown;
+      metadata?: { userId?: unknown };
     };
   };
 }
@@ -70,6 +78,16 @@ function getCheckoutRedirectUrl(
   fallback: string,
 ): string {
   return configuredUrl?.trim() || fallback;
+}
+
+function getStripeId(value: unknown): string | undefined {
+  if (typeof value === 'string' && value.trim()) {
+    return value;
+  }
+  if (value !== null && typeof value === 'object' && 'id' in value) {
+    return getStripeId(value.id);
+  }
+  return undefined;
 }
 
 async function getStripeErrorMessage(response: Response): Promise<string> {
@@ -210,6 +228,7 @@ export class StripePaymentService {
         cancel_url: cancelUrl,
         client_reference_id: userId,
         'metadata[userId]': userId,
+        'subscription_data[metadata][userId]': userId,
       });
 
       const response = await fetch(STRIPE_API_URL, {
@@ -255,33 +274,120 @@ export class StripePaymentService {
       }
 
       const event = JSON.parse(rawPayload) as StripeEvent;
-      if (event.type !== 'checkout.session.completed') {
+      const eventType = event.type;
+      if (
+        eventType !== 'checkout.session.completed' &&
+        eventType !== 'customer.subscription.deleted' &&
+        eventType !== 'invoice.payment_failed'
+      ) {
         console.info(`Evento de Stripe verificado y no procesado: ${String(event.type)}.`);
         return true;
       }
 
       const session = event.data?.object;
-      const userId =
-        typeof session?.client_reference_id === 'string'
-          ? session.client_reference_id
-          : session?.metadata?.userId;
-      if (typeof userId !== 'string' || !userId.trim()) {
-        throw new Error('El Checkout completado no contiene un userId válido.');
-      }
       if (!this.firestore) {
         throw new Error('Firestore no está configurado para procesar webhooks de Stripe.');
       }
 
-      const subscriptionData: Record<string, unknown> = {
-        subscriptionStatus: 'active',
-        subscriptionUpdatedAt: FieldValue.serverTimestamp(),
-      };
-      if (typeof session?.id === 'string') {
-        subscriptionData['stripeCheckoutSessionId'] = session.id;
+      if (eventType === 'checkout.session.completed') {
+        const userId =
+          typeof session?.client_reference_id === 'string'
+            ? session.client_reference_id
+            : session?.metadata?.userId;
+        if (typeof userId !== 'string' || !userId.trim()) {
+          throw new Error('El Checkout completado no contiene un userId válido.');
+        }
+
+        const subscriptionData: Record<string, unknown> = {
+          isPremium: true,
+          subscriptionStatus: 'active',
+          subscriptionUpdatedAt: FieldValue.serverTimestamp(),
+        };
+        const checkoutSessionId = getStripeId(session?.id);
+        const customerId = getStripeId(session?.customer);
+        const subscriptionId = getStripeId(session?.subscription);
+        if (checkoutSessionId) {
+          subscriptionData['stripeCheckoutSessionId'] = checkoutSessionId;
+        }
+        if (customerId) {
+          subscriptionData['stripeCustomerId'] = customerId;
+        }
+        if (subscriptionId) {
+          subscriptionData['stripeSubscriptionId'] = subscriptionId;
+        }
+
+        await this.firestore
+          .collection('users')
+          .doc(userId)
+          .set(subscriptionData, { merge: true });
+        console.info(`Suscripción activada en Firestore para el usuario ${userId}.`);
+        return true;
       }
 
-      await this.firestore.collection('users').doc(userId).set(subscriptionData, { merge: true });
-      console.info(`Suscripción activada en Firestore para el usuario ${userId}.`);
+      const userIdHint =
+        session?.metadata?.userId ??
+        session?.parent?.subscription_details?.metadata?.userId;
+      const subscriptionId =
+        eventType === 'customer.subscription.deleted'
+          ? getStripeId(session?.id)
+          : getStripeId(session?.subscription) ??
+            getStripeId(session?.parent?.subscription_details?.subscription);
+      const customerId = getStripeId(session?.customer);
+      let userId =
+        typeof userIdHint === 'string' && userIdHint.trim() ? userIdHint.trim() : undefined;
+      const users = this.firestore.collection('users');
+      if (!userId && subscriptionId) {
+        const matchingSubscription = await users
+          .where('stripeSubscriptionId', '==', subscriptionId)
+          .limit(1)
+          .get();
+        const matchingUser = matchingSubscription.docs[0];
+        userId = matchingUser?.id;
+      }
+      if (!userId && customerId) {
+        const matchingCustomer = await users
+          .where('stripeCustomerId', '==', customerId)
+          .limit(1)
+          .get();
+        const matchingUser = matchingCustomer.docs[0];
+        userId = matchingUser?.id;
+      }
+      if (!userId) {
+        throw new Error(`No se pudo identificar al usuario del evento ${String(eventType)}.`);
+      }
+
+      if (subscriptionId || customerId) {
+        const userSnapshot = await users.doc(userId).get();
+        const userData = userSnapshot.exists ? userSnapshot.data() : undefined;
+        const storedSubscriptionId = getStripeId(userData?.['stripeSubscriptionId']);
+        const storedCustomerId = getStripeId(userData?.['stripeCustomerId']);
+        if (
+          (subscriptionId && storedSubscriptionId && subscriptionId !== storedSubscriptionId) ||
+          (customerId && storedCustomerId && customerId !== storedCustomerId)
+        ) {
+          console.info(
+            `Se ignoró el evento ${String(eventType)} de una suscripción anterior para ${userId}.`,
+          );
+          return true;
+        }
+      }
+
+      const subscriptionData: Record<string, unknown> = {
+        isPremium: false,
+        subscriptionStatus:
+          eventType === 'customer.subscription.deleted' ? 'canceled' : 'past_due',
+        subscriptionUpdatedAt: FieldValue.serverTimestamp(),
+      };
+      if (customerId) {
+        subscriptionData['stripeCustomerId'] = customerId;
+      }
+      if (subscriptionId) {
+        subscriptionData['stripeSubscriptionId'] = subscriptionId;
+      }
+      await users.doc(userId).set(subscriptionData, { merge: true });
+      console.info(
+        `Suscripción ${subscriptionData['subscriptionStatus']} en Firestore para el usuario ${userId}.`,
+      );
       return true;
     } catch (error: unknown) {
       console.error('No se pudo procesar el webhook de Stripe:', error);

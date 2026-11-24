@@ -1,4 +1,5 @@
 import {
+  FieldValue,
   Timestamp,
   type Firestore,
   type QueryDocumentSnapshot,
@@ -70,10 +71,7 @@ function getStringValues(value: unknown): string[] {
 }
 
 function getMonitorMatches(contract: QueryDocumentSnapshot, monitor: AuditedMonitor): boolean {
-  const contractValues = [
-    contract.get('brandName'),
-    ...getStringValues(contract.get('exclusiveKeywords')),
-  ].filter((value): value is string => typeof value === 'string' && value.trim().length > 0);
+  const contractValues = getContractMatchValues(contract.data());
   const searchableText = `${monitor.searchableContent}\n${monitor.extractedLinks.join('\n')}`.toLowerCase();
   if (contractValues.some((value) => searchableText.includes(value.toLowerCase().trim()))) {
     return true;
@@ -85,6 +83,35 @@ function getMonitorMatches(contract: QueryDocumentSnapshot, monitor: AuditedMoni
   ].filter((value): value is string => typeof value === 'string' && /^https?:\/\//i.test(value));
   return routeValues.some((route) =>
     monitor.extractedLinks.some((link) => link.toLowerCase().includes(route.toLowerCase())),
+  );
+}
+
+function getContractMatchValues(contract: Record<string, unknown>): string[] {
+  return [
+    contract['brandName'],
+    ...getStringValues(contract['exclusiveKeywords']),
+  ].filter((value): value is string => typeof value === 'string' && value.trim().length > 0);
+}
+
+function doesFreshContentMatch(
+  contract: Record<string, unknown>,
+  description: string,
+  links: string[],
+): boolean {
+  const searchableText = `${description}\n${links.join('\n')}`.toLowerCase();
+  if (
+    getContractMatchValues(contract).some((value) =>
+      searchableText.includes(value.toLowerCase().trim()),
+    )
+  ) {
+    return true;
+  }
+
+  const routes = [contract['linkRoute'], contract['linkOrNote']].filter(
+    (value): value is string => typeof value === 'string' && /^https?:\/\//i.test(value),
+  );
+  return routes.some((route) =>
+    links.some((link) => link.toLowerCase().includes(route.toLowerCase())),
   );
 }
 
@@ -120,15 +147,15 @@ function toAuditedMonitor(document: QueryDocumentSnapshot, userId: string): Audi
   };
 }
 
-async function getUserMonitors(db: Firestore, userId: string): Promise<AuditedMonitor[]> {
+async function getUserMonitorDocuments(
+  db: Firestore,
+  userId: string,
+): Promise<QueryDocumentSnapshot[]> {
   const snapshot = await db
     .collection('monitores')
     .where('userId', '==', userId)
     .get();
-  return snapshot.docs.flatMap((document) => {
-    const monitor = toAuditedMonitor(document, userId);
-    return monitor ? [monitor] : [];
-  });
+  return snapshot.docs;
 }
 
 export async function checkExpiredContracts(db: Firestore): Promise<number> {
@@ -136,7 +163,7 @@ export async function checkExpiredContracts(db: Firestore): Promise<number> {
   const now = new Date();
   const activeContracts = await db
     .collection('contracts')
-    .where('status', '==', 'active')
+    .where('status', 'in', ['active', 'pending'])
     .get();
   const expiredContracts: ExpiredContract[] = [];
 
@@ -158,64 +185,145 @@ export async function checkExpiredContracts(db: Firestore): Promise<number> {
     expiredContracts.push({ contract, endDate, userId, brandName });
   }
 
-  const monitorCache = new Map<string, AuditedMonitor[]>();
+  const monitorCache = new Map<string, QueryDocumentSnapshot[]>();
   for (const userId of new Set(expiredContracts.map(({ userId }) => userId))) {
-    monitorCache.set(userId, await getUserMonitors(db, userId));
+    monitorCache.set(userId, await getUserMonitorDocuments(db, userId));
   }
 
-  const contractUpdates: Array<{
-    ref: QueryDocumentSnapshot['ref'];
-    data: {
-      status: 'expired';
-      alertSent: true;
-      enlaceSigueActivo: boolean;
-      videoUrl: string | null;
-    };
-  }> = [];
   for (let offset = 0; offset < expiredContracts.length; offset += MAX_CONTRACTS_PER_BATCH) {
     const contractsInBatch = expiredContracts.slice(offset, offset + MAX_CONTRACTS_PER_BATCH);
-    const updates = await Promise.all(
-      contractsInBatch.map(async ({ contract, endDate, userId, brandName }) => {
-        const matchingMonitor = (monitorCache.get(userId) ?? []).find((monitor) =>
-          getMonitorMatches(contract, monitor),
-        );
-        const videoUrl = matchingMonitor?.videoUrl ?? null;
-        const linkIsActive = matchingMonitor !== undefined;
-        const alertType = linkIsActive
-          ? 'contract_expiration_critical'
-          : 'contract_expiration';
-        const message = linkIsActive
-          ? `Contrato vencido — el contrato con ${brandName} venció el ${endDate.toISOString()}, pero el enlace o mención sigue publicado en el video ${videoUrl}. Estás regalando publicidad.`
-          : `El contrato con ${brandName} (${contract.id}) venció el ${endDate.toISOString()}. Revisa manualmente que ya no quede publicidad activa.`;
-
-        await NotificationService.sendAlert(
-          userId,
-          linkIsActive ? 'Contrato vencido: enlace activo detectado' : 'Contrato de marca vencido',
-          message,
-          {
-            tipo: alertType,
-            ...(videoUrl ? { url: videoUrl } : {}),
-          },
-        );
-
-        return {
-          ref: contract.ref,
-          data: {
-            status: 'expired',
-            alertSent: true,
-            enlaceSigueActivo: linkIsActive,
-            videoUrl,
-          },
-        };
-      }),
-    );
-
+    const reviewQueue = new Map<
+      string,
+      {
+        monitor: QueryDocumentSnapshot;
+        contractIds: string[];
+      }
+    >();
     const batch = db.batch();
-    for (const update of updates) {
-      batch.update(update.ref, update.data);
+    let hasBatchWrites = false;
+
+    for (const { contract, endDate, userId, brandName } of contractsInBatch) {
+      const contractData = contract.data();
+      const existingMonitorId = contractData['revisionMonitorId'];
+      const userMonitors = monitorCache.get(userId) ?? [];
+      const retryMonitor =
+        typeof existingMonitorId === 'string'
+          ? userMonitors.find((monitor) => monitor.id === existingMonitorId)
+          : undefined;
+      const matchingMonitor =
+        retryMonitor ??
+        userMonitors.find((document) => {
+          const monitor = toAuditedMonitor(document, userId);
+          return monitor !== null && getMonitorMatches(contract, monitor);
+        });
+
+      if (matchingMonitor) {
+        const currentStatus = String(matchingMonitor.get('status')).toUpperCase();
+        if (
+          contractData['status'] === 'pending' &&
+          (currentStatus === 'PENDIENTE' || currentStatus === 'PROCESANDO')
+        ) {
+          continue;
+        }
+
+        const queueEntry = reviewQueue.get(matchingMonitor.id) ?? {
+          monitor: matchingMonitor,
+          contractIds: [],
+        };
+        queueEntry.contractIds.push(contract.id);
+        reviewQueue.set(matchingMonitor.id, queueEntry);
+        batch.update(contract.ref, {
+          status: 'pending',
+          alertSent: false,
+          revisionMonitorId: matchingMonitor.id,
+          ultimaRevisionContrato: Timestamp.fromDate(now),
+        });
+        hasBatchWrites = true;
+        continue;
+      }
+
+      if (contractData['status'] === 'pending') {
+        continue;
+      }
+
+      await NotificationService.sendAlert(
+        userId,
+        'Contrato de marca vencido',
+        `El contrato con ${brandName} (${contract.id}) venció el ${endDate.toISOString()}. No se encontró una auditoría reciente que permita verificar automáticamente si la mención o el enlace sigue publicado; revisa el video manualmente.`,
+        { tipo: 'contract_expiration' },
+      );
+      batch.update(contract.ref, {
+        status: 'expired',
+        alertSent: true,
+        enlaceSigueActivo: false,
+        videoUrl: null,
+        ultimaRevisionContrato: Timestamp.fromDate(now),
+      });
+      hasBatchWrites = true;
     }
-    await batch.commit();
+
+    for (const { monitor, contractIds } of reviewQueue.values()) {
+      batch.update(monitor.ref, {
+        status: 'PENDIENTE',
+        contratosPendientesRevision: FieldValue.arrayUnion(...contractIds),
+        ultimaRevisionContrato: Timestamp.fromDate(now),
+        fechaActualizacion: Timestamp.fromDate(now),
+      });
+      hasBatchWrites = true;
+    }
+
+    if (hasBatchWrites) {
+      await batch.commit();
+    }
   }
 
   return expiredContracts.length;
+}
+
+export async function completeExpiredContractReview(
+  db: Firestore,
+  input: {
+    contractId: string;
+    monitorId: string;
+    userId: string;
+    description: string;
+    links: string[];
+    videoUrl: string;
+  },
+): Promise<void> {
+  const contractReference = db.collection('contracts').doc(input.contractId);
+  const contractSnapshot = await contractReference.get();
+  const contract = contractSnapshot.data();
+  if (
+    !contractSnapshot.exists ||
+    !contract ||
+    contract['userId'] !== input.userId ||
+    contract['status'] !== 'pending' ||
+    contract['revisionMonitorId'] !== input.monitorId
+  ) {
+    return;
+  }
+
+  const linkIsActive = doesFreshContentMatch(contract, input.description, input.links);
+  const endDate = getDate(contract['expirationDate']) ?? getDate(contract['endDate']);
+  const brandName =
+    typeof contract['brandName'] === 'string' ? contract['brandName'] : 'la marca';
+  await NotificationService.sendAlert(
+    input.userId,
+    linkIsActive ? 'Contrato vencido: enlace activo detectado' : 'Contrato de marca vencido',
+    linkIsActive
+      ? `Contrato vencido — el contrato con ${brandName} venció el ${endDate?.toISOString() ?? 'una fecha anterior'}, y la auditoría reciente confirmó que el enlace o mención sigue publicado en el video ${input.videoUrl}. Estás regalando publicidad.`
+      : `El contrato con ${brandName} venció el ${endDate?.toISOString() ?? 'una fecha anterior'}. La auditoría reciente confirmó que ya no se detecta la mención ni el enlace en ${input.videoUrl}.`,
+    {
+      tipo: linkIsActive ? 'contract_expiration_critical' : 'contract_expiration',
+      ...(linkIsActive ? { url: input.videoUrl } : {}),
+    },
+  );
+  await contractReference.update({
+    status: 'expired',
+    alertSent: true,
+    enlaceSigueActivo: linkIsActive,
+    videoUrl: linkIsActive ? input.videoUrl : null,
+    ultimaRevisionContrato: Timestamp.now(),
+  });
 }

@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { checkExpiredContracts } from '../brand-deal-tracker';
+import {
+  checkExpiredContracts,
+  completeExpiredContractReview,
+} from '../brand-deal-tracker';
 import { NotificationService } from '../services/notification-service';
 
 const mocks = vi.hoisted(() => {
@@ -68,7 +71,7 @@ describe('checkExpiredContracts', () => {
     NotificationService.configureFirestore(mocks.dbMock as never);
   });
 
-  it('sends a critical alert when a same-user audited video still mentions the brand', async () => {
+  it('queues a fresh scan for a same-user audited video before sending any critical alert', async () => {
     const contractRef = { id: 'contract-1' };
     const contract = makeDocument('contract-1', {
       userId: 'creator-1',
@@ -90,20 +93,24 @@ describe('checkExpiredContracts', () => {
     await expect(checkExpiredContracts(mocks.dbMock as never)).resolves.toBe(1);
 
     expect(mocks.monitorWhereMock).toHaveBeenCalledWith('userId', '==', 'creator-1');
-    expect(mocks.alertAddMock).toHaveBeenCalledWith(
+    expect(mocks.alertAddMock).not.toHaveBeenCalled();
+    expect(mocks.batchUpdateMock).toHaveBeenCalledWith(
+      contractRef,
       expect.objectContaining({
-        userId: 'creator-1',
-        tipo: 'contract_expiration_critical',
-        mensaje: expect.stringContaining('Estás regalando publicidad.'),
-        url: 'https://youtube.com/watch?v=video-1',
+        status: 'pending',
+        alertSent: false,
+        revisionMonitorId: 'monitor-1',
+        ultimaRevisionContrato: expect.anything(),
       }),
     );
-    expect(mocks.batchUpdateMock).toHaveBeenCalledWith(contractRef, {
-      status: 'expired',
-      alertSent: true,
-      enlaceSigueActivo: true,
-      videoUrl: 'https://youtube.com/watch?v=video-1',
-    });
+    expect(mocks.batchUpdateMock).toHaveBeenCalledWith(
+      monitor.ref,
+      expect.objectContaining({
+        status: 'PENDIENTE',
+        contratosPendientesRevision: expect.anything(),
+        ultimaRevisionContrato: expect.anything(),
+      }),
+    );
     expect(mocks.batchCommitMock).toHaveBeenCalledOnce();
   });
 
@@ -134,12 +141,18 @@ describe('checkExpiredContracts', () => {
       expect.objectContaining({
         userId: 'creator-1',
         tipo: 'contract_expiration',
-        mensaje: expect.stringContaining('Revisa manualmente'),
+        mensaje: expect.stringContaining('revisa el video manualmente'),
       }),
     );
     expect(mocks.batchUpdateMock).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ enlaceSigueActivo: false, videoUrl: null }),
+      expect.objectContaining({
+        status: 'expired',
+        alertSent: true,
+        enlaceSigueActivo: false,
+        videoUrl: null,
+        ultimaRevisionContrato: expect.anything(),
+      }),
     );
   });
 
@@ -175,12 +188,12 @@ describe('checkExpiredContracts', () => {
     expect(mocks.alertAddMock).not.toHaveBeenCalledWith(
       expect.objectContaining({ tipo: 'contract_expiration_critical' }),
     );
-    expect(mocks.batchUpdateMock).toHaveBeenCalledWith(contractRef, {
+    expect(mocks.batchUpdateMock).toHaveBeenCalledWith(contractRef, expect.objectContaining({
       status: 'expired',
       alertSent: true,
       enlaceSigueActivo: false,
       videoUrl: null,
-    });
+    }));
   });
 
   it('does not write a batch when there are no expired active contracts', async () => {
@@ -188,5 +201,110 @@ describe('checkExpiredContracts', () => {
     expect(mocks.monitorWhereMock).not.toHaveBeenCalled();
     expect(mocks.batchUpdateMock).not.toHaveBeenCalled();
     expect(mocks.batchCommitMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('completeExpiredContractReview', () => {
+  it('uses the fresh audit result to send and persist a critical active-link alert', async () => {
+    const contract = {
+      userId: 'creator-1',
+      brandName: 'Acme',
+      status: 'pending',
+      revisionMonitorId: 'monitor-1',
+      endDate: new Date('2026-01-01T00:00:00.000Z'),
+    };
+    const contractReference = {
+      get: vi.fn().mockResolvedValue({
+        exists: true,
+        data: () => contract,
+      }),
+      update: vi.fn().mockResolvedValue(undefined),
+    };
+    const alertAddMock = vi.fn().mockResolvedValue({ id: 'alert-1' });
+    const dbMock = {
+      collection: vi.fn((name: string) =>
+        name === 'contracts'
+          ? { doc: vi.fn().mockReturnValue(contractReference) }
+          : { add: alertAddMock },
+      ),
+    };
+    NotificationService.configureFirestore(dbMock as never);
+
+    await completeExpiredContractReview(dbMock as never, {
+      contractId: 'contract-1',
+      monitorId: 'monitor-1',
+      userId: 'creator-1',
+      description: 'Gracias a Acme por este producto.',
+      links: [],
+      videoUrl: 'https://youtube.com/watch?v=video-1',
+    });
+
+    expect(alertAddMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'creator-1',
+        tipo: 'contract_expiration_critical',
+        mensaje: expect.stringContaining('la auditoría reciente confirmó'),
+        url: 'https://youtube.com/watch?v=video-1',
+      }),
+    );
+    expect(contractReference.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'expired',
+        alertSent: true,
+        enlaceSigueActivo: true,
+        videoUrl: 'https://youtube.com/watch?v=video-1',
+        ultimaRevisionContrato: expect.anything(),
+      }),
+    );
+  });
+
+  it('sends only a preventive alert when the fresh audit no longer contains the brand', async () => {
+    const contractReference = {
+      get: vi.fn().mockResolvedValue({
+        exists: true,
+        data: () => ({
+          userId: 'creator-1',
+          brandName: 'Acme',
+          status: 'pending',
+          revisionMonitorId: 'monitor-1',
+        }),
+      }),
+      update: vi.fn().mockResolvedValue(undefined),
+    };
+    const alertAddMock = vi.fn().mockResolvedValue({ id: 'alert-1' });
+    const dbMock = {
+      collection: vi.fn((name: string) =>
+        name === 'contracts'
+          ? { doc: vi.fn().mockReturnValue(contractReference) }
+          : { add: alertAddMock },
+      ),
+    };
+    NotificationService.configureFirestore(dbMock as never);
+
+    await completeExpiredContractReview(dbMock as never, {
+      contractId: 'contract-1',
+      monitorId: 'monitor-1',
+      userId: 'creator-1',
+      description: 'Descripción actual sin esa marca.',
+      links: [],
+      videoUrl: 'https://youtube.com/watch?v=video-1',
+    });
+
+    expect(alertAddMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tipo: 'contract_expiration',
+        mensaje: expect.stringContaining('ya no se detecta'),
+      }),
+    );
+    expect(alertAddMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({ tipo: 'contract_expiration_critical' }),
+    );
+    expect(contractReference.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'expired',
+        enlaceSigueActivo: false,
+        videoUrl: null,
+      }),
+    );
   });
 });

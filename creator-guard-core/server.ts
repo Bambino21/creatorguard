@@ -43,8 +43,16 @@ app.use(
       return { uid: decodedToken.uid };
     },
     async (userId) => {
-      const scans = await firestore.collection('scans_history').where('userId', '==', userId).get();
-      return scans.docs.map((scan) => scan.data());
+      const [scans, alerts, contracts] = await Promise.all([
+        firestore.collection('scans_history').where('userId', '==', userId).get(),
+        firestore.collection('alertas').where('userId', '==', userId).get(),
+        firestore.collection('contracts').where('userId', '==', userId).get(),
+      ]);
+      return {
+        scans: scans.docs.map((scan) => scan.data()),
+        brandDealAlerts: alerts.docs.map((alert) => alert.data()),
+        contracts: contracts.docs.map((contract) => contract.data()),
+      };
     },
   ),
 );

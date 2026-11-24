@@ -3,11 +3,16 @@ import { generateCreatorPDFReport } from './services/pdf-report-generator';
 
 type AuthenticatedUser = { uid: string };
 type VerifyIdToken = (token: string) => Promise<AuthenticatedUser>;
-type LoadCreatorScans = (userId: string) => Promise<Record<string, unknown>[]>;
+interface CreatorReportData {
+  scans: Record<string, unknown>[];
+  brandDealAlerts: Record<string, unknown>[];
+  contracts: Record<string, unknown>[];
+}
+type LoadCreatorReportData = (userId: string) => Promise<CreatorReportData>;
 
 export function createPdfReportRouter(
   verifyIdToken: VerifyIdToken,
-  loadCreatorScans: LoadCreatorScans,
+  loadCreatorReportData: LoadCreatorReportData,
 ): Router {
   const router = Router();
 
@@ -28,8 +33,15 @@ export function createPdfReportRouter(
     }
 
     try {
-      const scans = await loadCreatorScans(authenticatedUser.uid);
-      const report = await generateCreatorPDFReport(authenticatedUser.uid, scans);
+      const { scans, brandDealAlerts, contracts } = await loadCreatorReportData(
+        authenticatedUser.uid,
+      );
+      const report = await generateCreatorPDFReport(
+        authenticatedUser.uid,
+        scans,
+        brandDealAlerts,
+        contracts,
+      );
       if (!report) {
         throw new Error('El generador no pudo crear el reporte PDF.');
       }

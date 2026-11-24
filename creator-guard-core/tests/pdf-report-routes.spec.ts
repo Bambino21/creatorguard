@@ -36,21 +36,25 @@ afterEach(async () => {
 
 describe('GET /api/reports/pdf', () => {
   it('returns a PDF containing only the authenticated creator report', async () => {
-    const loadScans = vi.fn().mockResolvedValue([
-      {
-        userId: 'creator-1',
-        brokenLinks: 1,
-        links: [{ url: 'https://broken.example/', status: 'roto' }],
-      },
-      {
-        userId: 'creator-2',
-        brokenLinks: 10,
-        links: [{ url: 'https://private.example/', status: 'roto' }],
-      },
-    ]);
+    const loadReportData = vi.fn().mockResolvedValue({
+      scans: [
+        {
+          userId: 'creator-1',
+          brokenLinks: 1,
+          links: [{ url: 'https://broken.example/', status: 'roto' }],
+        },
+        {
+          userId: 'creator-2',
+          brokenLinks: 10,
+          links: [{ url: 'https://private.example/', status: 'roto' }],
+        },
+      ],
+      brandDealAlerts: [],
+      contracts: [],
+    });
     const router = createPdfReportRouter(
       vi.fn().mockResolvedValue({ uid: 'creator-1' }),
-      loadScans,
+      loadReportData,
     );
 
     const response = await getReport(router, 'valid-token');
@@ -64,14 +68,54 @@ describe('GET /api/reports/pdf', () => {
     expect(pdf).not.toContain(
       Buffer.from('https://private.example/', 'latin1').toString('hex').toUpperCase(),
     );
-    expect(loadScans).toHaveBeenCalledWith('creator-1');
+    expect(loadReportData).toHaveBeenCalledWith('creator-1');
   });
 
   it('rejects unauthenticated report requests', async () => {
-    const loadScans = vi.fn();
-    const response = await getReport(createPdfReportRouter(vi.fn(), loadScans));
+    const loadReportData = vi.fn();
+    const response = await getReport(createPdfReportRouter(vi.fn(), loadReportData));
 
     expect(response.status).toBe(401);
-    expect(loadScans).not.toHaveBeenCalled();
+    expect(loadReportData).not.toHaveBeenCalled();
+  });
+
+  it('loads contract alerts and contracts only for the authenticated creator', async () => {
+    const loadReportData = vi.fn().mockResolvedValue({
+      scans: [],
+      brandDealAlerts: [
+        {
+          userId: 'creator-1',
+          tipo: 'brand_deal',
+          mensaje: 'Contrato Acme vencido.',
+        },
+      ],
+      contracts: [
+        {
+          userId: 'creator-1',
+          status: 'expired',
+          alertSent: true,
+          enlaceSigueActivo: true,
+          brandName: 'Acme',
+        },
+      ],
+    });
+    const router = createPdfReportRouter(
+      vi.fn().mockResolvedValue({ uid: 'creator-1' }),
+      loadReportData,
+    );
+
+    const response = await getReport(router, 'valid-token');
+    const pdf = Buffer.from(await response.arrayBuffer()).toString('latin1');
+
+    expect(response.status).toBe(200);
+    expect(pdf).toContain(
+      Buffer.from('Total de alertas de contratos vencidos: 1', 'latin1').toString('hex').toUpperCase(),
+    );
+    expect(pdf).toContain(
+      Buffer.from('Contratos vencidos con enlace o mención activa: 1', 'latin1')
+        .toString('hex')
+        .toUpperCase(),
+    );
+    expect(loadReportData).toHaveBeenCalledWith('creator-1');
   });
 });

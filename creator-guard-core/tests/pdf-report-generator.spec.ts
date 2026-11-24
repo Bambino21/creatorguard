@@ -47,4 +47,61 @@ describe('generateCreatorPDFReport', () => {
     expect(errorSpy).toHaveBeenCalled();
     errorSpy.mockRestore();
   });
+
+  it('includes exhausted products and same-user contract expiration findings in summary and details', async () => {
+    const report = await generateCreatorPDFReport(
+      'creator-1',
+      [
+        {
+          userId: 'creator-1',
+          timestamp: '2026-11-20T10:00:00.000Z',
+          enlacesAgotados: 2,
+          links: [
+            { url: 'https://shop.example/out', status: 'agotado', isOutOfStock: true },
+          ],
+        },
+      ],
+      [
+        {
+          userId: 'creator-1',
+          tipo: 'contract_expiration_critical',
+          mensaje: 'La marca Acme sigue publicada.',
+          createdAt: '2026-11-21T10:00:00.000Z',
+        },
+        {
+          userId: 'creator-2',
+          tipo: 'contract_expiration_critical',
+          mensaje: 'No debe aparecer en el reporte.',
+        },
+      ],
+      [
+        {
+          userId: 'creator-1',
+          status: 'expired',
+          alertSent: true,
+          enlaceSigueActivo: true,
+          brandName: 'Acme',
+          videoUrl: 'https://youtube.com/watch?v=creator-video',
+        },
+        {
+          userId: 'creator-2',
+          status: 'expired',
+          alertSent: true,
+          enlaceSigueActivo: true,
+          brandName: 'Other Brand',
+          videoUrl: 'https://youtube.com/watch?v=private-video',
+        },
+      ],
+    );
+
+    const pdf = report?.toString('latin1') ?? '';
+    expect(pdf).toContain(pdfTextHex('Total de productos agotados: 2'));
+    expect(pdf).toContain(pdfTextHex('Total de alertas de contratos vencidos: 1'));
+    expect(pdf).toContain(pdfTextHex('Contratos vencidos con enlace o mención activa: 1'));
+    expect(pdf).toContain(pdfTextHex('Producto agotado: https://shop.example/out'));
+    expect(pdf).toContain(pdfTextHex('Alerta de contrato vencido: La marca Acme sigue publicada.'));
+    expect(pdf).toContain(pdfTextHex('Contrato vencido con enlace activo: Acme'));
+    expect(pdf).not.toContain(pdfTextHex('No debe aparecer en el reporte.'));
+    expect(pdf).not.toContain(pdfTextHex('private-video'));
+  });
 });

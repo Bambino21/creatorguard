@@ -7,6 +7,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function signWebhookEvent(event: Record<string, unknown>, secret: string): {
+  payload: string;
+  signature: string;
+} {
+  const payload = JSON.stringify(event);
+  const timestamp = Math.floor(Date.now() / 1000);
+  const digest = createHmac('sha256', secret).update(`${timestamp}.${payload}`).digest('hex');
+  return { payload, signature: `t=${timestamp},v1=${digest}` };
+}
+
 describe('StripePaymentService', () => {
   it('creates a simulated checkout URL without making a network request when no key is set', async () => {
     vi.stubEnv('NODE_ENV', 'development');
@@ -205,6 +215,8 @@ describe('StripePaymentService', () => {
         object: {
           id: 'cs_test_123',
           client_reference_id: 'creator-1',
+          customer: 'cus_creator_1',
+          subscription: 'sub_creator_1',
         },
       },
     });
@@ -224,8 +236,147 @@ describe('StripePaymentService', () => {
     expect(doc).toHaveBeenCalledWith('creator-1');
     expect(set).toHaveBeenCalledWith(
       expect.objectContaining({
+        isPremium: true,
         subscriptionStatus: 'active',
         stripeCheckoutSessionId: 'cs_test_123',
+        stripeCustomerId: 'cus_creator_1',
+        stripeSubscriptionId: 'sub_creator_1',
+      }),
+      { merge: true },
+    );
+  });
+
+  it('revokes Premium when a signed subscription deletion event identifies the user', async () => {
+    const secret = 'whsec_test_secret';
+    const set = vi.fn().mockResolvedValue(undefined);
+    const doc = vi.fn().mockReturnValue({
+      set,
+      get: vi.fn().mockResolvedValue({
+        exists: true,
+        data: () => ({
+          stripeCustomerId: 'cus_creator_1',
+          stripeSubscriptionId: 'sub_creator_1',
+        }),
+      }),
+    });
+    const users = { doc, where: vi.fn() };
+    const collection = vi.fn().mockReturnValue(users);
+    StripePaymentService.configureFirestore({ collection } as never);
+    vi.stubEnv('STRIPE_WEBHOOK_SECRET', secret);
+    const webhook = signWebhookEvent(
+      {
+        type: 'customer.subscription.deleted',
+        data: {
+          object: {
+            id: 'sub_creator_1',
+            customer: 'cus_creator_1',
+            metadata: { userId: 'creator-1' },
+          },
+        },
+      },
+      secret,
+    );
+
+    await expect(
+      StripePaymentService.handleWebhookEvent(webhook.payload, webhook.signature),
+    ).resolves.toBe(true);
+
+    expect(collection).toHaveBeenCalledWith('users');
+    expect(doc).toHaveBeenCalledWith('creator-1');
+    expect(set).toHaveBeenCalledWith(
+      expect.objectContaining({
+        isPremium: false,
+        subscriptionStatus: 'canceled',
+        stripeCustomerId: 'cus_creator_1',
+        stripeSubscriptionId: 'sub_creator_1',
+      }),
+      { merge: true },
+    );
+  });
+
+  it('ignores a deletion event for an old subscription after a replacement is active', async () => {
+    const secret = 'whsec_test_secret';
+    const set = vi.fn().mockResolvedValue(undefined);
+    const doc = vi.fn().mockReturnValue({
+      set,
+      get: vi.fn().mockResolvedValue({
+        exists: true,
+        data: () => ({
+          stripeCustomerId: 'cus_creator_1',
+          stripeSubscriptionId: 'sub_new',
+        }),
+      }),
+    });
+    const users = { doc, where: vi.fn() };
+    const collection = vi.fn().mockReturnValue(users);
+    StripePaymentService.configureFirestore({ collection } as never);
+    vi.stubEnv('STRIPE_WEBHOOK_SECRET', secret);
+    const webhook = signWebhookEvent(
+      {
+        type: 'customer.subscription.deleted',
+        data: {
+          object: {
+            id: 'sub_old',
+            customer: 'cus_creator_1',
+            metadata: { userId: 'creator-1' },
+          },
+        },
+      },
+      secret,
+    );
+
+    await expect(
+      StripePaymentService.handleWebhookEvent(webhook.payload, webhook.signature),
+    ).resolves.toBe(true);
+
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it('revokes Premium after a signed failed invoice using the stored subscription ID', async () => {
+    const secret = 'whsec_test_secret';
+    const set = vi.fn().mockResolvedValue(undefined);
+    const doc = vi.fn().mockReturnValue({
+      set,
+      get: vi.fn().mockResolvedValue({
+        exists: true,
+        data: () => ({
+          stripeCustomerId: 'cus_creator_2',
+          stripeSubscriptionId: 'sub_creator_2',
+        }),
+      }),
+    });
+    const get = vi.fn().mockResolvedValue({ docs: [{ id: 'creator-2' }] });
+    const limit = vi.fn().mockReturnValue({ get });
+    const where = vi.fn().mockReturnValue({ limit });
+    const users = { doc, where };
+    const collection = vi.fn().mockReturnValue(users);
+    StripePaymentService.configureFirestore({ collection } as never);
+    vi.stubEnv('STRIPE_WEBHOOK_SECRET', secret);
+    const webhook = signWebhookEvent(
+      {
+        type: 'invoice.payment_failed',
+        data: {
+          object: {
+            customer: 'cus_creator_2',
+            subscription: 'sub_creator_2',
+          },
+        },
+      },
+      secret,
+    );
+
+    await expect(
+      StripePaymentService.handleWebhookEvent(webhook.payload, webhook.signature),
+    ).resolves.toBe(true);
+
+    expect(where).toHaveBeenCalledWith('stripeSubscriptionId', '==', 'sub_creator_2');
+    expect(doc).toHaveBeenCalledWith('creator-2');
+    expect(set).toHaveBeenCalledWith(
+      expect.objectContaining({
+        isPremium: false,
+        subscriptionStatus: 'past_due',
+        stripeCustomerId: 'cus_creator_2',
+        stripeSubscriptionId: 'sub_creator_2',
       }),
       { merge: true },
     );

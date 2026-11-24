@@ -31,7 +31,12 @@ function asNonNegativeNumber(value: unknown): number | null {
 }
 
 function getScanDate(scan: ReportRecord): Date {
-  const value = scan['timestamp'] ?? scan['createdAt'] ?? scan['fechaActualizacion'];
+  const value =
+    scan['timestamp'] ??
+    scan['createdAt'] ??
+    scan['fechaActualizacion'] ??
+    scan['endDate'] ??
+    scan['expirationDate'];
   if (value instanceof Date && Number.isFinite(value.getTime())) {
     return value;
   }
@@ -67,11 +72,13 @@ function getDescription(value: unknown): string {
 
 function getFindings(scans: ReportRecord[]): {
   brokenLinks: number;
+  outOfStockProducts: number;
   legalInfractions: number;
   priceAlerts: number;
   findings: Finding[];
 } {
   let brokenLinks = 0;
+  let outOfStockProducts = 0;
   let legalInfractions = 0;
   let priceAlerts = 0;
   const findings: Finding[] = [];
@@ -110,6 +117,27 @@ function getFindings(scans: ReportRecord[]): {
           description: `Se detectaron ${brokenCount} enlaces rotos.`,
         });
       }
+    }
+
+    const outOfStock = links.filter(
+      (link) => link['status'] === 'agotado' || link['isOutOfStock'] === true,
+    );
+    const explicitOutOfStockCount = asNonNegativeNumber(scan['enlacesAgotados']);
+    const outOfStockCount = Math.max(explicitOutOfStockCount ?? 0, outOfStock.length);
+    outOfStockProducts += outOfStockCount;
+    for (const link of outOfStock) {
+      findings.push({
+        date,
+        type: 'Producto agotado',
+        description: getDescription(link['url']) || 'Se detectó un producto agotado.',
+      });
+    }
+    if (outOfStockCount > outOfStock.length) {
+      findings.push({
+        date,
+        type: 'Productos agotados',
+        description: `Se detectaron ${outOfStockCount - outOfStock.length} productos agotados adicionales.`,
+      });
     }
 
     const hasLegalInfraction =
@@ -161,7 +189,12 @@ function getFindings(scans: ReportRecord[]): {
     (left, right) =>
       right.date.getTime() - left.date.getTime() || left.type.localeCompare(right.type, 'es'),
   );
-  return { brokenLinks, legalInfractions, priceAlerts, findings };
+  return { brokenLinks, outOfStockProducts, legalInfractions, priceAlerts, findings };
+}
+
+function isBrandDealAlert(alert: ReportRecord): boolean {
+  const type = typeof alert['tipo'] === 'string' ? alert['tipo'].toLowerCase() : '';
+  return type === 'brand_deal' || type === 'brand_deal_tracker' || type.startsWith('contract_expiration');
 }
 
 function wrapText(text: string, maxLength: number): string[] {
@@ -324,6 +357,8 @@ function buildPdf(lines: ReportLine[]): Buffer {
 export async function generateCreatorPDFReport(
   userId: string,
   scansHistory: any[],
+  brandDealAlerts: Record<string, unknown>[] = [],
+  contracts: Record<string, unknown>[] = [],
 ): Promise<Buffer | null> {
   try {
     if (!userId.trim()) {
@@ -337,6 +372,18 @@ export async function generateCreatorPDFReport(
       .map(asRecord)
       .filter((scan): scan is ReportRecord => scan !== null && scan['userId'] === userId);
     const totals = getFindings(scans);
+    const userBrandDealAlerts = brandDealAlerts.filter(
+      (alert) => alert['userId'] === userId && isBrandDealAlert(alert),
+    );
+    const userExpiredContracts = contracts.filter(
+      (contract) =>
+        contract['userId'] === userId &&
+        contract['status'] === 'expired' &&
+        contract['alertSent'] === true,
+    );
+    const activeExpiredContracts = userExpiredContracts.filter(
+      (contract) => contract['enlaceSigueActivo'] === true,
+    );
     const lines: ReportLine[] = [
       { text: 'CREATORGUARD - REPORTE EJECUTIVO DE AUDITORÍA', size: 16, bold: true },
       { text: `Generado: ${new Date().toLocaleString('es-MX')}`, size: 9, color: '0.35 0.39 0.45' },
@@ -344,8 +391,14 @@ export async function generateCreatorPDFReport(
       { text: '', size: 5 },
       { text: 'RESUMEN', size: 13, bold: true, color: '0.12 0.32 0.55' },
       { text: `Total de enlaces rotos: ${totals.brokenLinks}`, bold: true },
+      { text: `Total de productos agotados: ${totals.outOfStockProducts}`, bold: true },
       { text: `Total de infracciones legales: ${totals.legalInfractions}`, bold: true },
       { text: `Total de alertas de precio: ${totals.priceAlerts}`, bold: true },
+      { text: `Total de alertas de contratos vencidos: ${userBrandDealAlerts.length}`, bold: true },
+      {
+        text: `Contratos vencidos con enlace o mención activa: ${activeExpiredContracts.length}`,
+        bold: true,
+      },
       { text: `Escaneos incluidos: ${scans.length}`, size: 9 },
       { text: '', size: 5 },
       {
@@ -356,10 +409,36 @@ export async function generateCreatorPDFReport(
       },
     ];
 
-    if (totals.findings.length === 0) {
+    const brandDealFindings: Finding[] = [
+      ...userBrandDealAlerts.map((alert) => ({
+        date: getScanDate(alert),
+        type: 'Alerta de contrato vencido',
+        description:
+          getDescription(alert['mensaje']) ||
+          getDescription(alert['title']) ||
+          'Se registró una alerta de contrato vencido.',
+      })),
+      ...userExpiredContracts.map((contract) => ({
+        date: getScanDate(contract),
+        type:
+          contract['enlaceSigueActivo'] === true
+            ? 'Contrato vencido con enlace activo'
+            : 'Contrato vencido',
+        description: getDescription(
+          `${String(contract['brandName'] ?? 'Marca')} — ` +
+            `${String(contract['videoUrl'] ?? contract['linkOrNote'] ?? 'sin URL asociada')}`,
+        ),
+      })),
+    ];
+    const allFindings = [...totals.findings, ...brandDealFindings].sort(
+      (left, right) =>
+        right.date.getTime() - left.date.getTime() || left.type.localeCompare(right.type, 'es'),
+    );
+
+    if (allFindings.length === 0) {
       lines.push({ text: 'No se encontraron hallazgos para este creador.', size: 10 });
     } else {
-      for (const finding of totals.findings) {
+      for (const finding of allFindings) {
         const date =
           finding.date.getTime() === 0
             ? 'Fecha no disponible'

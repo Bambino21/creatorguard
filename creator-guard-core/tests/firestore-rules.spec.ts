@@ -1,0 +1,43 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const rules = readFileSync(path.resolve(process.cwd(), '../firestore.rules'), 'utf8');
+
+describe('Firestore client state protection rules', () => {
+  it('protects every server-managed state and premium field from client updates', () => {
+    const protectedFields = [
+      'isPremium',
+      'subscriptionStatus',
+      'estado',
+      'resultadoLegal',
+      'enlacesRotos',
+      'enlacesAgotados',
+      'precioReal',
+      'historialPrecios',
+      'enlaceSigueActivo',
+      'ultimaRevisionContrato',
+    ];
+
+    for (const field of protectedFields) {
+      expect(rules).toContain(`'${field}'`);
+    }
+    expect(rules).toContain('request.resource.data.diff(resource.data).affectedKeys().hasAny');
+    expect(rules).toContain('requestStatusIsUnchanged()');
+  });
+
+  it('allows only initial pending requests and forbids client monitor and scan-result updates', () => {
+    expect(rules).toMatch(
+      /match \/monitores\/\{monitorId\}[\s\S]*?request\.resource\.data\.status == 'PENDIENTE'[\s\S]*?allow update: if false;/,
+    );
+    expect(rules).toMatch(
+      /match \/solicitudes_precios\/\{requestId\}[\s\S]*?request\.resource\.data\.status == 'pendiente'/,
+    );
+    expect(rules).toMatch(
+      /match \/scans_history\/\{scanId\}[\s\S]*?allow create, update, delete: if false;/,
+    );
+    expect(rules).toMatch(
+      /match \/users\/\{userId\}[\s\S]*?allow write: if false;/,
+    );
+  });
+});

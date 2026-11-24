@@ -16,7 +16,10 @@ import {
 import path from 'node:path';
 import { getFirebaseAdminConfiguration } from './firebase-admin-config';
 import { assessLegalDisclosure } from './disclosures';
-import { checkExpiredContracts } from './brand-deal-tracker';
+import {
+  checkExpiredContracts,
+  completeExpiredContractReview,
+} from './brand-deal-tracker';
 import { auditLink } from './link-checker';
 import { NotificationService } from './services/notification-service';
 import { StripePaymentService } from './services/stripe-payment-service';
@@ -679,6 +682,29 @@ async function main(context: BrowserContext): Promise<void> {
       console.log(
         `Solicitud ${solicitud.id} marcada como PROCESADO con el reporte ${reportReference.id}.`,
       );
+      const contractReviewIds = Array.isArray(solicitudData['contratosPendientesRevision'])
+        ? solicitudData['contratosPendientesRevision'].filter(
+            (contractId): contractId is string =>
+              typeof contractId === 'string' && contractId.trim().length > 0,
+          )
+        : [];
+      for (const contractId of contractReviewIds) {
+        try {
+          await completeExpiredContractReview(db, {
+            contractId,
+            monitorId: solicitud.id,
+            userId,
+            description: descriptionText,
+            links,
+            videoUrl: urlVideo,
+          });
+        } catch (error: unknown) {
+          console.error(
+            `No se pudo completar la revisión fresca del contrato ${contractId}:`,
+            error,
+          );
+        }
+      }
     } catch (error: unknown) {
       const errorMessage =
         error instanceof Error ? error.message : 'Error desconocido al auditar el video.';
