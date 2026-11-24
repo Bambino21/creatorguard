@@ -132,7 +132,7 @@ describe('StripePaymentService', () => {
     expect(body.get('cancel_url')).toBe('https://creator.example/payment/cancel');
   });
 
-  it('falls back to a safe request origin or localhost:4201', async () => {
+  it('uses the production app URLs when success and cancel URLs are not configured', async () => {
     vi.stubEnv('NODE_ENV', 'development');
     vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_local');
     vi.stubEnv('STRIPE_SUCCESS_URL', '');
@@ -146,27 +146,12 @@ describe('StripePaymentService', () => {
     await StripePaymentService.createCheckoutSession(
       'creator-1',
       'price-test',
-      'https://creator.example/path?ignored=true',
+      'https://some-other-origin.example/path',
     );
 
-    let body = new URLSearchParams(fetchMock.mock.calls[0]?.[1]?.body as string);
-    expect(body.get('success_url')).toBe(
-      'https://creator.example/payment/success?session_id={CHECKOUT_SESSION_ID}',
-    );
-    expect(body.get('cancel_url')).toBe('https://creator.example/payment/cancel');
-
-    fetchMock.mockClear();
-    await StripePaymentService.createCheckoutSession(
-      'creator-1',
-      'price-test',
-      'javascript:alert(1)',
-    );
-
-    body = new URLSearchParams(fetchMock.mock.calls[0]?.[1]?.body as string);
-    expect(body.get('success_url')).toBe(
-      'http://localhost:4201/payment/success?session_id={CHECKOUT_SESSION_ID}',
-    );
-    expect(body.get('cancel_url')).toBe('http://localhost:4201/payment/cancel');
+    const body = new URLSearchParams(fetchMock.mock.calls[0]?.[1]?.body as string);
+    expect(body.get('success_url')).toBe('https://creatorguard-2f508.web.app/?payment=success');
+    expect(body.get('cancel_url')).toBe('https://creatorguard-2f508.web.app/?payment=cancel');
   });
 
   it('creates a test-mode Checkout session in production when configured with a test key', async () => {

@@ -5,6 +5,8 @@ import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 const STRIPE_API_URL = 'https://api.stripe.com/v1/checkout/sessions';
 const STRIPE_SIGNATURE_TOLERANCE_SECONDS = 300;
 const STRIPE_REQUEST_TIMEOUT_MS = 10_000;
+const DEFAULT_CHECKOUT_SUCCESS_URL = 'https://creatorguard-2f508.web.app/?payment=success';
+const DEFAULT_CHECKOUT_CANCEL_URL = 'https://creatorguard-2f508.web.app/?payment=cancel';
 
 export interface CheckoutSessionResult {
   id: string;
@@ -61,24 +63,6 @@ function getRawPayload(payload: unknown): string {
     return payload.toString('utf8');
   }
   return JSON.stringify(payload);
-}
-
-function getFrontendOrigin(requestOrigin?: string): string {
-  if (requestOrigin) {
-    try {
-      const origin = new URL(requestOrigin);
-      if (
-        (origin.protocol === 'https:' || origin.protocol === 'http:') &&
-        !origin.username &&
-        !origin.password
-      ) {
-        return origin.origin;
-      }
-    } catch {
-      console.warn('Se ignoró un Origin inválido al crear el Checkout de Stripe.');
-    }
-  }
-  return 'http://localhost:4201';
 }
 
 function getCheckoutRedirectUrl(
@@ -182,7 +166,7 @@ export class StripePaymentService {
   static async createCheckoutSession(
     userId: string,
     priceId: string,
-    requestOrigin?: string,
+    _requestOrigin?: string,
   ): Promise<CheckoutSessionResult | null> {
     try {
       if (!userId.trim() || !priceId.trim()) {
@@ -209,14 +193,13 @@ export class StripePaymentService {
         throw new Error('Stripe configuration error: STRIPE_SECRET_KEY is missing or invalid.');
       }
 
-      const frontendOrigin = getFrontendOrigin(requestOrigin);
       const successUrl = getCheckoutRedirectUrl(
         getTrimmedEnv('STRIPE_SUCCESS_URL'),
-        `${frontendOrigin}/payment/success?session_id={CHECKOUT_SESSION_ID}`,
+        DEFAULT_CHECKOUT_SUCCESS_URL,
       );
       const cancelUrl = getCheckoutRedirectUrl(
         getTrimmedEnv('STRIPE_CANCEL_URL'),
-        `${frontendOrigin}/payment/cancel`,
+        DEFAULT_CHECKOUT_CANCEL_URL,
       );
       const checkoutPriceId = await resolveCheckoutPriceId(priceId, secretKey);
       const form = new URLSearchParams({
