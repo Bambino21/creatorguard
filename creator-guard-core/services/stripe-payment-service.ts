@@ -88,6 +88,60 @@ function getCheckoutRedirectUrl(
   return configuredUrl?.trim() || fallback;
 }
 
+async function getStripeErrorMessage(response: Response): Promise<string> {
+  const stripeResponse: unknown = await response.json().catch(() => undefined);
+  const stripeMessage =
+    stripeResponse !== null &&
+    typeof stripeResponse === 'object' &&
+    'error' in stripeResponse &&
+    stripeResponse.error !== null &&
+    typeof stripeResponse.error === 'object' &&
+    'message' in stripeResponse.error &&
+    typeof stripeResponse.error.message === 'string'
+      ? stripeResponse.error.message.trim()
+      : '';
+  return sanitizeStripeErrorMessage(stripeMessage || `Stripe returned HTTP ${response.status}.`);
+}
+
+async function resolveCheckoutPriceId(priceId: string, secretKey: string): Promise<string> {
+  if (!priceId.startsWith('prod_')) {
+    return priceId;
+  }
+
+  const pricesUrl = new URL('https://api.stripe.com/v1/prices');
+  pricesUrl.searchParams.set('product', priceId);
+  pricesUrl.searchParams.set('active', 'true');
+  pricesUrl.searchParams.set('limit', '1');
+  const response = await fetch(pricesUrl.toString(), {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${secretKey}` },
+    signal: AbortSignal.timeout(STRIPE_REQUEST_TIMEOUT_MS),
+  });
+  if (!response.ok) {
+    throw new Error(await getStripeErrorMessage(response));
+  }
+
+  const result: unknown = await response.json();
+  const prices =
+    result !== null && typeof result === 'object' && 'data' in result && Array.isArray(result.data)
+      ? result.data
+      : [];
+  const activePrice = prices.find(
+    (price): price is { id: string; active: true } =>
+      price !== null &&
+      typeof price === 'object' &&
+      'id' in price &&
+      typeof price.id === 'string' &&
+      price.id.startsWith('price_') &&
+      'active' in price &&
+      price.active === true,
+  );
+  if (!activePrice) {
+    throw new Error(`No active Stripe price found for product ${priceId}.`);
+  }
+  return activePrice.id;
+}
+
 function verifyStripeSignature(
   rawPayload: string,
   signatureHeader: string,
@@ -164,9 +218,10 @@ export class StripePaymentService {
         getTrimmedEnv('STRIPE_CANCEL_URL'),
         `${frontendOrigin}/payment/cancel`,
       );
+      const checkoutPriceId = await resolveCheckoutPriceId(priceId, secretKey);
       const form = new URLSearchParams({
         mode: 'subscription',
-        'line_items[0][price]': priceId,
+        'line_items[0][price]': checkoutPriceId,
         'line_items[0][quantity]': '1',
         success_url: successUrl,
         cancel_url: cancelUrl,
@@ -184,19 +239,7 @@ export class StripePaymentService {
         signal: AbortSignal.timeout(STRIPE_REQUEST_TIMEOUT_MS),
       });
       if (!response.ok) {
-        const stripeResponse: unknown = await response.json().catch(() => undefined);
-        const stripeMessage =
-          stripeResponse !== null &&
-          typeof stripeResponse === 'object' &&
-          'error' in stripeResponse &&
-          stripeResponse.error !== null &&
-          typeof stripeResponse.error === 'object' &&
-          'message' in stripeResponse.error &&
-          typeof stripeResponse.error.message === 'string'
-            ? stripeResponse.error.message.trim()
-            : '';
-        const message = stripeMessage || `Stripe returned HTTP ${response.status}.`;
-        throw new Error(sanitizeStripeErrorMessage(message));
+        throw new Error(await getStripeErrorMessage(response));
       }
 
       const session = (await response.json()) as StripeCheckoutSession;

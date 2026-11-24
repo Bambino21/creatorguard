@@ -57,6 +57,36 @@ describe('StripePaymentService', () => {
     expect(fetchMock.mock.calls[0]?.[1]?.headers.Authorization).toBe('Bearer sk_test_local');
   });
 
+  it('resolves a product ID to its active price before creating Checkout', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_local');
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ data: [{ id: 'price_active_123', active: true }] }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          id: 'cs_test_123',
+          url: 'https://checkout.stripe.test/session',
+        }),
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(
+      StripePaymentService.createCheckoutSession('creator-1', 'prod_Vg8714mAyk7GmS'),
+    ).resolves.toMatchObject({ id: 'cs_test_123', simulated: false });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://api.stripe.com/v1/prices?product=prod_Vg8714mAyk7GmS&active=true&limit=1',
+    );
+    const checkoutBody = new URLSearchParams(fetchMock.mock.calls[1]?.[1]?.body as string);
+    expect(checkoutBody.get('line_items[0][price]')).toBe('price_active_123');
+  });
+
   it('returns Stripe API error details while redacting the secret key', async () => {
     vi.stubEnv('NODE_ENV', 'development');
     vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_private_key');
