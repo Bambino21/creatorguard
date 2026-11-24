@@ -99,6 +99,12 @@ interface ToolGuide {
   example: string;
 }
 
+interface LegalDisclosureAssessment {
+  legalRisk: boolean;
+  mensajeLegal: string | null;
+  sugerenciaLegal: string | null;
+}
+
 @Component({
   selector: 'app-root',
   imports: [DatePipe, DecimalPipe, FormsModule, NgClass, NgFor, NgIf, NgTemplateOutlet],
@@ -242,6 +248,11 @@ export class App implements OnInit, OnDestroy {
   watchdogUrl: string = '';
   watchdogExpectedPrice: any = null;
   watchdogPlatform: string = 'Amazon';
+  priceWatchSimulationMessage = '';
+  legalDescription = '';
+  legalDisclosureResult: LegalDisclosureAssessment | null = null;
+  legalAnalysisError = '';
+  isAnalyzingLegal = false;
   priceWatchdogResults: PriceWatchdogCard[] = [];
   alertas: CreatorAlert[] = [];
   brandDeals: BrandDeal[] = [];
@@ -267,6 +278,7 @@ export class App implements OnInit, OnDestroy {
 
   togglePremiumPreview(): void {
     this.previewPremiumOverride = !this.showPremiumFeatures;
+    this.priceWatchSimulationMessage = '';
   }
 
   toggleQuickGuide(): void {
@@ -282,7 +294,7 @@ export class App implements OnInit, OnDestroy {
         (typeof card.enlacesRotos === 'number' && card.enlacesRotos > 0) ||
         (typeof card.enlacesAgotados === 'number' && card.enlacesAgotados > 0)
       );
-    }).length;
+    }).length + (this.legalDisclosureResult?.legalRisk ? 1 : 0);
   }
 
   get totalSeguro(): number {
@@ -292,7 +304,7 @@ export class App implements OnInit, OnDestroy {
         card.resultadoLegal === 'SEGURO' &&
         card.enlacesRotos === 0 &&
         (card.enlacesAgotados ?? 0) === 0,
-    ).length;
+    ).length + (this.legalDisclosureResult && !this.legalDisclosureResult.legalRisk ? 1 : 0);
   }
 
   get totalRiesgo(): number {
@@ -536,6 +548,11 @@ export class App implements OnInit, OnDestroy {
     this.brokenLinksCount = 0;
     this.legalInfractionsCount = 0;
     this.priceAlertsCount = 0;
+    this.priceWatchSimulationMessage = '';
+    this.legalDescription = '';
+    this.legalDisclosureResult = null;
+    this.legalAnalysisError = '';
+    this.isAnalyzingLegal = false;
   }
 
   escucharAlertas(): Unsubscribe {
@@ -1162,8 +1179,21 @@ export class App implements OnInit, OnDestroy {
         return;
       }
 
+      if (!this.isSubscribed) {
+        if (this.previewPremiumOverride === true) {
+          this.priceWatchSimulationMessage =
+            'Simulación Premium: el formulario respondió, pero no se creó un monitoreo real. Activa Premium para guardar y vigilar este producto.';
+          this.changeDetector.markForCheck();
+          return;
+        }
+
+        window.alert('Necesitas una suscripción Premium activa para vigilar precios.');
+        return;
+      }
+
       try {
         console.log('Enviando datos al Price Watchdog de Firebase...');
+        this.priceWatchSimulationMessage = '';
 
         const solicitudPrecio = {
           userId,
@@ -1187,6 +1217,79 @@ export class App implements OnInit, OnDestroy {
         console.error(`Error al guardar la solicitud de precio en Firestore (${details}):`, error);
         alert(`No se pudo guardar la tarea: ${details}`);
       }
+    }
+  }
+
+  async analizarCumplimientoLegal(): Promise<void> {
+    const user = this.usuarioActual;
+    const description = this.legalDescription.trim();
+    this.legalAnalysisError = '';
+    this.legalDisclosureResult = null;
+
+    if (!user) {
+      this.legalAnalysisError = 'Inicia sesión antes de analizar el cumplimiento legal.';
+      return;
+    }
+    if (!description) {
+      this.legalAnalysisError = 'Pega la descripción o mención comercial que deseas analizar.';
+      return;
+    }
+    if (this.isAnalyzingLegal) {
+      return;
+    }
+
+    this.isAnalyzingLegal = true;
+    this.changeDetector.markForCheck();
+    try {
+      const idToken = await user.getIdToken();
+      const response = await fetch(`${this.apiBaseUrl}/api/disclosures/analyze`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ description }),
+      });
+
+      const responseBody: unknown = await response.json();
+      if (!response.ok) {
+        const errorMessage =
+          responseBody !== null &&
+          typeof responseBody === 'object' &&
+          'error' in responseBody &&
+          typeof responseBody.error === 'string'
+            ? responseBody.error
+            : `El servicio de análisis respondió con HTTP ${response.status}.`;
+        throw new Error(errorMessage);
+      }
+      if (
+        responseBody === null ||
+        typeof responseBody !== 'object' ||
+        !('legalRisk' in responseBody) ||
+        typeof responseBody.legalRisk !== 'boolean' ||
+        !('mensajeLegal' in responseBody) ||
+        !(typeof responseBody.mensajeLegal === 'string' || responseBody.mensajeLegal === null) ||
+        !('sugerenciaLegal' in responseBody) ||
+        !(
+          typeof responseBody.sugerenciaLegal === 'string' ||
+          responseBody.sugerenciaLegal === null
+        )
+      ) {
+        throw new Error('El servicio de análisis devolvió un resultado inválido.');
+      }
+
+      this.legalDisclosureResult = {
+        legalRisk: responseBody.legalRisk,
+        mensajeLegal: responseBody.mensajeLegal,
+        sugerenciaLegal: responseBody.sugerenciaLegal,
+      };
+    } catch (error: unknown) {
+      console.error('No se pudo analizar el cumplimiento legal:', error);
+      this.legalAnalysisError =
+        error instanceof Error ? error.message : 'Ocurrió un error al analizar la descripción.';
+    } finally {
+      this.isAnalyzingLegal = false;
+      this.changeDetector.detectChanges();
     }
   }
 

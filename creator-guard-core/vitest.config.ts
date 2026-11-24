@@ -13,6 +13,7 @@ export default defineConfig({
       'tests/cors-middleware.spec.ts',
       'tests/firebase-admin-config.spec.ts',
       'tests/disclosures.spec.ts',
+      'tests/disclosure-routes.spec.ts',
       'tests/firestore-rules.spec.ts',
       'tests/link-checker.spec.ts',
       'tests/notification-service.spec.ts',

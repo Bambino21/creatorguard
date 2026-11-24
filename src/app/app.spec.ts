@@ -394,6 +394,7 @@ describe('App', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    fixture.componentInstance.isSubscribed = true;
     fixture.componentInstance.watchdogUrl = 'https://example.com/product';
     fixture.componentInstance.watchdogExpectedPrice = '19.99';
     fixture.componentInstance.watchdogPlatform = 'Amazon';
@@ -495,6 +496,7 @@ describe('App', () => {
   it('should show the Firebase error code when saving a price-watch request fails', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
+    fixture.componentInstance.isSubscribed = true;
     const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
     const firebaseError = Object.assign(new Error('Missing or insufficient permissions.'), {
       code: 'permission-denied',
@@ -1384,7 +1386,7 @@ describe('App', () => {
     fixture.destroy();
   });
 
-  it('should simulate premium UI without changing the real subscription or triggering paid actions', () => {
+  it('should simulate premium UI without changing the real subscription or triggering paid actions', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
 
@@ -1415,7 +1417,23 @@ describe('App', () => {
     ).toBe(true);
     expect(
       (fixture.nativeElement.querySelector('.watchdog-button') as HTMLButtonElement).disabled,
-    ).toBe(true);
+    ).toBe(false);
+    expect(fixture.nativeElement.textContent).not.toContain(
+      'debes tener Premium para activar el monitoreo',
+    );
+
+    fixture.componentInstance.watchdogUrl = 'https://example.com/product';
+    fixture.componentInstance.watchdogExpectedPrice = '19.99';
+    await fixture.componentInstance.enviarPrecioAlBot();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.priceWatchSimulationMessage).toContain(
+      'no se creó un monitoreo real',
+    );
+    expect(addDocMock).not.toHaveBeenCalled();
+    expect(collectionMock).not.toHaveBeenCalledWith(
+      { name: 'mock-db' },
+      'solicitudes_precios',
+    );
 
     previewToggle.click();
     fixture.detectChanges();
@@ -1423,6 +1441,43 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('.premium-upsell')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('.premium-watchdog-preview')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('.price-watchdog-box')).toBeNull();
+    fixture.destroy();
+  });
+
+  it('should analyze legal disclosure descriptions through the authenticated API', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: vi.fn().mockResolvedValue({
+        legalRisk: true,
+        mensajeLegal: 'Peligro de multa: el video menciona una marca pero no tiene aviso legal',
+        sugerenciaLegal: 'Agrega #publicidad',
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    component.legalDescription = 'Gracias a Acme por este producto.';
+
+    await component.analizarCumplimientoLegal();
+    fixture.detectChanges();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/disclosures\/analyze$/),
+      expect.objectContaining({
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer test-id-token',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ description: 'Gracias a Acme por este producto.' }),
+      }),
+    );
+    expect(component.legalDisclosureResult?.legalRisk).toBe(true);
+    expect(component.totalPeligro).toBe(1);
+    expect(fixture.nativeElement.textContent).toContain('Semáforo rojo: Peligro de multa');
+    expect(fixture.nativeElement.textContent).toContain('#publicidad');
+    expect(fixture.nativeElement.textContent).toContain('1');
     fixture.destroy();
   });
 

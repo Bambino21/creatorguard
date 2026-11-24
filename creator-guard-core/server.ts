@@ -9,6 +9,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { StripePaymentService } from './services/stripe-payment-service';
 import { creatorGuardCors } from './cors-middleware';
 import { getFirebaseAdminConfiguration } from './firebase-admin-config';
+import { createDisclosureRouter } from './disclosure-routes';
 import { createPdfReportRouter } from './pdf-report-routes';
 import { createStripeRouter, createStripeWebhookRouter } from './stripe-routes';
 
@@ -35,6 +36,13 @@ app.use(
   }),
 );
 app.use('/webhook', createStripeWebhookRouter());
+app.use(
+  '/api/disclosures',
+  createDisclosureRouter(async (token) => {
+    const decodedToken = await adminAuth.verifyIdToken(token);
+    return { uid: decodedToken.uid };
+  }),
+);
 app.use(
   '/api/reports/pdf',
   createPdfReportRouter(

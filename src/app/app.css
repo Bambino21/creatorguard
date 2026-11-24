@@ -186,6 +186,81 @@
   font-size: 12px;
 }
 
+.legal-analysis-form {
+  display: grid;
+  gap: 12px;
+  margin-top: 20px;
+  padding: 18px;
+  border: 1px solid #fecdd3;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 4px 14px rgb(136 19 55 / 6%);
+}
+
+.legal-analysis-form label {
+  color: #881337;
+  font-weight: 700;
+}
+
+.legal-analysis-form textarea {
+  width: 100%;
+  min-height: 110px;
+  padding: 12px;
+  border: 1px solid #fecdd3;
+  border-radius: 9px;
+  background: #fff;
+  color: #17233d;
+  font: inherit;
+  resize: vertical;
+}
+
+.legal-analysis-form textarea:focus-visible {
+  border-color: #e11d48;
+  outline: 3px solid rgb(251 113 133 / 24%);
+}
+
+.legal-analysis-submit {
+  justify-self: start;
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 9px;
+  background: #e11d48;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+}
+
+.legal-analysis-submit:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.legal-analysis-error,
+.legal-analysis-result {
+  margin: 0;
+  padding: 12px;
+  border-radius: 9px;
+}
+
+.legal-analysis-error,
+.legal-analysis-result.is-risk {
+  border: 1px solid #fda4af;
+  background: #fff1f2;
+  color: #9f1239;
+}
+
+.legal-analysis-result.is-safe {
+  border: 1px solid #6ee7b7;
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+.legal-analysis-result p {
+  margin: 6px 0 0;
+}
+
 .audit-source-inputs {
   display: flex;
   align-items: stretch;

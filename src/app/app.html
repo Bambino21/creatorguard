@@ -1273,6 +1273,60 @@
       </article>
     </div>
 
+    <form
+      class="legal-analysis-form"
+      (ngSubmit)="analizarCumplimientoLegal()"
+    >
+      <label for="legal-description">
+        Analiza una descripción o mención comercial
+      </label>
+      <textarea
+        id="legal-description"
+        name="legalDescription"
+        [(ngModel)]="legalDescription"
+        maxlength="10000"
+        rows="4"
+        placeholder="Pega aquí la descripción de tu video o publicación..."
+      ></textarea>
+      <button
+        type="submit"
+        class="legal-analysis-submit"
+        [disabled]="isAnalyzingLegal || !legalDescription.trim()"
+      >
+        {{ isAnalyzingLegal ? 'Analizando…' : 'Analizar cumplimiento legal' }}
+      </button>
+      <p *ngIf="legalAnalysisError" class="legal-analysis-error" role="alert">
+        {{ legalAnalysisError }}
+      </p>
+      <div
+        *ngIf="legalDisclosureResult as result"
+        class="legal-analysis-result"
+        [ngClass]="
+          result.legalRisk
+            ? 'is-risk'
+            : 'is-safe'
+        "
+        [attr.role]="result.legalRisk ? 'alert' : 'status'"
+      >
+        <strong>
+          {{
+            result.legalRisk
+              ? 'Semáforo rojo: Peligro de multa'
+              : 'Semáforo verde: sin riesgo detectado'
+          }}
+        </strong>
+        <p *ngIf="result.mensajeLegal">{{ result.mensajeLegal }}</p>
+        <p *ngIf="result.sugerenciaLegal">
+          {{ result.sugerenciaLegal }}
+          <code class="font-bold">#publicidad</code>
+        </p>
+        <p *ngIf="!result.legalRisk" class="mt-1">
+          Esta descripción incluye el aviso legal o no detectamos una mención comercial que lo
+          requiera.
+        </p>
+      </div>
+    </form>
+
     <div *ngIf="showPremiumFeatures" class="dashboard-metrics" aria-label="Desglose de auditorías">
       <article class="dashboard-metric">
         <span aria-hidden="true">🔗</span>
@@ -1284,7 +1338,7 @@
       <article class="dashboard-metric">
         <span aria-hidden="true">⚖️</span>
         <div>
-          <strong>{{ legalInfractionsCount }}</strong>
+          <strong>{{ legalInfractionsCount + (legalDisclosureResult?.legalRisk ? 1 : 0) }}</strong>
           <span>Infracciones legales</span>
         </div>
       </article>
@@ -1679,17 +1733,15 @@
       <button
         class="watchdog-button"
         (click)="enviarPrecioAlBot()"
-        [disabled]="previewPremiumOverride === true && !isSubscribed"
       >
         Vigilar precio
       </button>
       <p
-        *ngIf="previewPremiumOverride === true && !isSubscribed"
+        *ngIf="priceWatchSimulationMessage"
         class="tool-supported-note"
         role="status"
       >
-        Vista previa: puedes revisar el formulario, pero debes tener Premium para activar el
-        monitoreo.
+        {{ priceWatchSimulationMessage }}
       </p>
     </div>
 
