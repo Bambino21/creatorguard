@@ -20,7 +20,7 @@ const {
   queryMock,
   subscriptionState,
   signInAnonymouslyMock,
-  signInWithRedirectMock,
+  signInWithPopupMock,
   signOutMock,
   updateDocMock,
   whereMock,
@@ -61,7 +61,7 @@ const {
   orderByMock: vi.fn(),
   queryMock: vi.fn(),
   signInAnonymouslyMock: vi.fn(),
-  signInWithRedirectMock: vi.fn(),
+  signInWithPopupMock: vi.fn(),
   signOutMock: vi.fn(),
   updateDocMock: vi.fn(),
   subscriptionState: { status: 'inactive', isPremium: false },
@@ -76,7 +76,7 @@ vi.mock('firebase/auth', () => ({
   getRedirectResult: getRedirectResultMock,
   onAuthStateChanged: onAuthStateChangedMock,
   signInAnonymously: signInAnonymouslyMock,
-  signInWithRedirect: signInWithRedirectMock,
+  signInWithPopup: signInWithPopupMock,
   signOut: signOutMock,
 }));
 
@@ -143,7 +143,7 @@ describe('App', () => {
     addDocMock.mockResolvedValue({ id: 'request-1' });
     deleteDocMock.mockResolvedValue(undefined);
     updateDocMock.mockResolvedValue(undefined);
-    signInWithRedirectMock.mockResolvedValue(undefined);
+    signInWithPopupMock.mockResolvedValue(undefined);
     signInAnonymouslyMock.mockResolvedValue({ user: { uid: 'demo-user-1' } });
     getRedirectResultMock.mockResolvedValue(null);
     signOutMock.mockResolvedValue(undefined);
@@ -748,6 +748,85 @@ describe('App', () => {
     expect(guide?.textContent).toContain('URL del video');
     expect(guide?.textContent).toContain('Vigilar precio');
     expect(guide?.textContent).toContain('#publicidad');
+    expect(guide?.textContent).toContain('YouTube, TikTok, Instagram, Facebook y Snapchat');
+    expect(guide?.textContent).toContain('X/Twitter, blogs');
+    expect(guide?.textContent).toContain('Amazon, Mercado Libre, Walmart y Liverpool');
+    expect(guide?.textContent).toContain('AliExpress y otras tiendas');
+    const toolCards = Array.from(guide?.querySelectorAll('[data-tool-order]') ?? []) as HTMLElement[];
+    expect(toolCards.map((card) => card.dataset['toolOrder'])).toEqual(['1', '2', '3', '4']);
+    expect(toolCards[0]?.classList.contains('border-blue-500')).toBe(true);
+    expect(toolCards[0]?.classList.contains('bg-blue-50/70')).toBe(true);
+    expect(toolCards[0]?.querySelector('.tool-number-badge')?.classList.contains('bg-blue-600')).toBe(
+      true,
+    );
+    expect(toolCards[1]?.classList.contains('border-emerald-500')).toBe(true);
+    expect(toolCards[1]?.classList.contains('bg-emerald-50/70')).toBe(true);
+    expect(
+      toolCards[1]?.querySelector('.tool-number-badge')?.classList.contains('bg-emerald-600'),
+    ).toBe(true);
+    expect(toolCards[2]?.classList.contains('border-amber-500')).toBe(true);
+    expect(toolCards[2]?.classList.contains('bg-amber-50/70')).toBe(true);
+    expect(toolCards[2]?.querySelector('.tool-number-badge')?.classList.contains('bg-amber-600')).toBe(
+      true,
+    );
+    expect(toolCards[3]?.classList.contains('border-rose-500')).toBe(true);
+    expect(toolCards[3]?.classList.contains('bg-rose-50/70')).toBe(true);
+    expect(toolCards[3]?.querySelector('.tool-number-badge')?.classList.contains('bg-rose-600')).toBe(
+      true,
+    );
+    fixture.destroy();
+  });
+
+  it('should render dashboard tools in order with matching color badges', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+
+    const headings = Array.from(
+      fixture.nativeElement.querySelectorAll('[data-dashboard-tool]'),
+    ) as HTMLElement[];
+    expect(headings.map((heading) => heading.dataset['dashboardTool'])).toEqual([
+      '1',
+      '2',
+      '3',
+      '4',
+    ]);
+    expect(headings[0]?.textContent).toContain(
+      '1. Revisor de Enlaces Rotos y Agotados (Link Auditor)',
+    );
+    expect(headings[1]?.textContent).toContain(
+      '2. Vigilante de Precios de Productos (Price Watchdog)',
+    );
+    expect(headings[2]?.textContent).toContain(
+      '3. Control de Patrocinios Vencidos (Brand Deal Tracker)',
+    );
+    expect(headings[3]?.textContent).toContain(
+      '4. Semáforo Legal de Publicidad (Disclosures Compliance)',
+    );
+    expect(
+      headings.map((heading) => heading.querySelector('.tool-number-badge')?.textContent),
+    ).toEqual(['#1', '#2', '#3', '#4']);
+    const colorClasses = ['badge-blue', 'badge-emerald', 'badge-amber', 'badge-rose'];
+    expect(
+      headings.map((heading, index) =>
+        heading.querySelector('.tool-number-badge')?.classList.contains(colorClasses[index]!),
+      ),
+    ).toEqual([true, true, true, true]);
+    expect(
+      fixture.nativeElement
+        .querySelector('.summary-row')
+        ?.classList.contains('border-blue-500'),
+    ).toBe(true);
+    expect(
+      fixture.nativeElement
+        .querySelector('.premium-watchdog-preview')
+        ?.classList.contains('border-emerald-500'),
+    ).toBe(true);
+    expect(
+      fixture.nativeElement.querySelector('.contracts-panel')?.classList.contains('border-amber-500'),
+    ).toBe(true);
+    expect(
+      fixture.nativeElement.querySelector('.risk-panel')?.classList.contains('border-rose-500'),
+    ).toBe(true);
     fixture.destroy();
   });
 
@@ -757,16 +836,16 @@ describe('App', () => {
     await fixture.componentInstance.loginConGoogle();
     await fixture.componentInstance.logout();
 
-    expect(signInWithRedirectMock).toHaveBeenCalledOnce();
-    expect(signInWithRedirectMock.mock.calls[0]?.[0]).toEqual(
+    expect(signInWithPopupMock).toHaveBeenCalledOnce();
+    expect(signInWithPopupMock.mock.calls[0]?.[0]).toEqual(
       expect.objectContaining({ name: 'mock-auth' }),
     );
-    expect(signInWithRedirectMock.mock.calls[0]?.[1]).toEqual(
+    expect(signInWithPopupMock.mock.calls[0]?.[1]).toEqual(
       expect.objectContaining({ providerId: 'google.com' }),
     );
     expect(
       (
-        signInWithRedirectMock.mock.calls[0]?.[1] as {
+        signInWithPopupMock.mock.calls[0]?.[1] as {
           setCustomParameters: ReturnType<typeof vi.fn>;
         }
       )
@@ -776,13 +855,13 @@ describe('App', () => {
     fixture.destroy();
   });
 
-  it('should use Google redirect sign-in directly', async () => {
+  it('should use Google popup sign-in directly', async () => {
     const fixture = TestBed.createComponent(App);
 
     await fixture.componentInstance.loginConGoogle();
 
-    expect(signInWithRedirectMock).toHaveBeenCalledOnce();
-    expect(signInWithRedirectMock).toHaveBeenCalledWith(
+    expect(signInWithPopupMock).toHaveBeenCalledOnce();
+    expect(signInWithPopupMock).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'mock-auth' }),
       expect.objectContaining({ providerId: 'google.com' }),
     );
@@ -790,13 +869,25 @@ describe('App', () => {
     fixture.destroy();
   });
 
-  it('should display an error when redirect sign-in fails', async () => {
-    signInWithRedirectMock.mockRejectedValueOnce(new Error('Redirect failed'));
+  it('should explain when the user closes Google sign-in popup', async () => {
+    signInWithPopupMock.mockRejectedValueOnce({ code: 'auth/popup-closed-by-user' });
     const fixture = TestBed.createComponent(App);
 
     await fixture.componentInstance.loginConGoogle();
 
-    expect(fixture.componentInstance.authError).toContain('Google esté habilitado');
+    expect(fixture.componentInstance.authError).toContain('Cerraste la ventana de Google');
+    fixture.destroy();
+  });
+
+  it('should display a useful error when Google popup sign-in fails', async () => {
+    signInWithPopupMock.mockRejectedValueOnce(new Error('Popup failed'));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fixture = TestBed.createComponent(App);
+
+    await fixture.componentInstance.loginConGoogle();
+
+    expect(fixture.componentInstance.authError).toContain('acceso con Google esté habilitado');
+    expect(errorSpy).toHaveBeenCalledOnce();
     fixture.destroy();
   });
 
@@ -834,7 +925,7 @@ describe('App', () => {
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.querySelector('h1')?.textContent).toContain('CreatorGuard Suite');
     expect(compiled.querySelector('#risk-title')?.textContent).toContain(
-      'Semáforo de Riesgo Legal',
+      '4. Semáforo Legal de Publicidad (Disclosures Compliance)',
     );
     expect(compiled.querySelectorAll('.risk-card')).toHaveLength(3);
     expect(
@@ -846,12 +937,12 @@ describe('App', () => {
     expect(compiled.querySelector('.risk-card[style*="background: #fff9e9"]')).toBeTruthy();
     expect(compiled.querySelector('.risk-card[style*="background: #fff1f1"]')).toBeTruthy();
     expect(compiled.querySelector('.audit-button')?.textContent).toContain(
-      'Iniciar Nueva Auditoría de Canales',
+      'Auditar video',
     );
     const videoUrlInput = compiled.querySelector('#auditVideoUrl') as HTMLInputElement | null;
     const platformSelect = compiled.querySelector('#auditPlatform') as HTMLSelectElement | null;
     expect(videoUrlInput?.getAttribute('placeholder')).toBe(
-      'Pega aquí la URL del canal de YouTube',
+      'Pega aquí el enlace del video de YouTube',
     );
     expect(platformSelect?.value).toBe('youtube');
 
@@ -869,14 +960,20 @@ describe('App', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect(fixture.componentInstance.plataformaSeleccionada).toBe('tiktok');
-    expect(videoUrlInput.placeholder).toBe('Pega aquí la URL del perfil de TikTok');
+    expect(videoUrlInput.placeholder).toBe('Pega aquí el enlace del video de TikTok');
 
+    const expectedPlaceholders: Record<string, string> = {
+      instagram: 'Pega aquí el enlace de la publicación de Instagram',
+      facebook: 'Pega aquí el enlace de la publicación de Facebook',
+      snapchat: 'Pega aquí el enlace de la publicación de Snapchat',
+    };
     for (const platform of ['instagram', 'facebook', 'snapchat']) {
       platformSelect.value = platform;
       platformSelect.dispatchEvent(new Event('change'));
       await fixture.whenStable();
       fixture.detectChanges();
       expect(fixture.componentInstance.plataformaSeleccionada).toBe(platform);
+      expect(videoUrlInput.placeholder).toBe(expectedPlaceholders[platform]);
     }
   });
 
@@ -1243,6 +1340,9 @@ describe('App', () => {
     expect(docMock).toHaveBeenCalledWith({ name: 'mock-db' }, 'users', 'user-1');
     expect(fixture.componentInstance.hasPremiumAccess).toBe(false);
     expect(fixture.nativeElement.querySelector('.price-watchdog-box')).toBeNull();
+    expect(
+      (fixture.nativeElement.querySelector('.report-button') as HTMLButtonElement).disabled,
+    ).toBe(true);
     expect(fixture.nativeElement.querySelector('.premium-upsell')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('.premium-metrics-preview')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('.premium-watchdog-preview')).not.toBeNull();
@@ -1263,9 +1363,67 @@ describe('App', () => {
 
     expect(fixture.componentInstance.isSubscribed).toBe(true);
     expect(fixture.nativeElement.querySelector('.price-watchdog-box')).not.toBeNull();
+    const storeOptions = (
+      Array.from(
+        fixture.nativeElement.querySelectorAll('#platformSelect option'),
+      ) as HTMLOptionElement[]
+    ).map((option) => option.textContent?.trim());
+    expect(storeOptions).toEqual([
+      'Amazon',
+      'Mercado Libre',
+      'Walmart',
+      'Liverpool',
+      'AliExpress',
+      'Otro / Enlace Directo',
+    ]);
+    expect(
+      (fixture.nativeElement.querySelector('.report-button') as HTMLButtonElement).disabled,
+    ).toBe(false);
     expect(fixture.nativeElement.querySelector('.premium-upsell')).toBeNull();
     expect(fixture.nativeElement.querySelector('.premium-metrics-preview')).toBeNull();
     expect(fixture.nativeElement.querySelector('.premium-watchdog-preview')).toBeNull();
+    fixture.destroy();
+  });
+
+  it('should simulate premium UI without changing the real subscription or triggering paid actions', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.isSubscribed).toBe(false);
+    expect(fixture.componentInstance.previewPremiumOverride).toBeNull();
+    expect(fixture.nativeElement.querySelector('.premium-upsell')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.premium-watchdog-preview')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.price-watchdog-box')).toBeNull();
+    expect(collectionMock).not.toHaveBeenCalledWith(
+      { name: 'mock-db' },
+      'solicitudes_precios',
+    );
+
+    const previewToggle = fixture.nativeElement.querySelector(
+      '.preview-mode-toggle',
+    ) as HTMLButtonElement;
+    previewToggle.click();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.previewPremiumOverride).toBe(true);
+    expect(fixture.componentInstance.isSubscribed).toBe(false);
+    expect(fixture.componentInstance.hasPremiumAccess).toBe(false);
+    expect(fixture.nativeElement.querySelector('.premium-upsell')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.premium-watchdog-preview')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.price-watchdog-box')).not.toBeNull();
+    expect(
+      (fixture.nativeElement.querySelector('.report-button') as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (fixture.nativeElement.querySelector('.watchdog-button') as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    previewToggle.click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.previewPremiumOverride).toBe(false);
+    expect(fixture.nativeElement.querySelector('.premium-upsell')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.premium-watchdog-preview')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.price-watchdog-box')).toBeNull();
     fixture.destroy();
   });
 

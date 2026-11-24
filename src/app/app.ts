@@ -1,4 +1,4 @@
-import { DatePipe, DecimalPipe, NgFor, NgIf, NgTemplateOutlet } from '@angular/common';
+import { DatePipe, DecimalPipe, NgClass, NgFor, NgIf, NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectorRef, Component, inject, OnDestroy, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Auth } from '@angular/fire/auth';
@@ -22,7 +22,7 @@ import {
   GoogleAuthProvider,
   onAuthStateChanged,
   signInAnonymously,
-  signInWithRedirect,
+  signInWithPopup,
   signOut,
   type Unsubscribe as AuthUnsubscribe,
   type User,
@@ -88,9 +88,12 @@ interface PriceWatchdogCard {
 }
 
 interface ToolGuide {
+  number: '1' | '2' | '3' | '4';
   icon: string;
   title: string;
   originalName: string;
+  colorClasses: string;
+  badgeClasses: string;
   purpose: string;
   steps: [string, string, string];
   example: string;
@@ -98,7 +101,7 @@ interface ToolGuide {
 
 @Component({
   selector: 'app-root',
-  imports: [DatePipe, DecimalPipe, FormsModule, NgFor, NgIf, NgTemplateOutlet],
+  imports: [DatePipe, DecimalPipe, FormsModule, NgClass, NgFor, NgIf, NgTemplateOutlet],
   styleUrl: './app.css',
   templateUrl: './app.html',
 })
@@ -125,47 +128,57 @@ export class App implements OnInit, OnDestroy {
 
   usuarioActual: User | null = null;
   isSubscribed = false;
+  previewPremiumOverride: boolean | null = null;
   isSubscribing = false;
   subscriptionError = '';
   autenticacionLista = false;
   isQuickGuideOpen = false;
   readonly toolGuides: ToolGuide[] = [
     {
+      number: '1',
       icon: '🔗',
       title: '1. Revisor de Enlaces Rotos y Agotados',
       originalName: 'Link Auditor',
+      colorClasses: 'guide-blue border-blue-500 bg-blue-50/70',
+      badgeClasses: 'badge-blue bg-blue-600 text-white',
       purpose:
         'Si recomiendas un producto en tu video y la página deja de existir o el producto se agota, pierdes comisiones cada vez que alguien hace clic.',
       steps: [
-        'Copia el enlace de tu video de YouTube o TikTok.',
+        'Copia el enlace de tu video o publicación en YouTube, TikTok, Instagram, Facebook o Snapchat.',
         'Pégalo en el cuadro “URL del video” y presiona “Auditar video”.',
-        'Si algún enlace está caído o agotado, la app te avisa en rojo para que lo cambies por uno disponible.',
+        'Si algún enlace está caído o el producto se agotó, la app te avisa en rojo para que lo cambies por uno disponible.',
       ],
       example:
-        'Tu video recomienda una cafetera. La tienda la agota y CreatorGuard te avisa para que pongas otro enlace disponible.',
+        'Tu video de TikTok recomienda una cafetera. Si la página del producto deja de funcionar o se agota, CreatorGuard te avisa para cambiar el enlace.',
     },
     {
+      number: '2',
       icon: '💸',
       title: '2. Vigilante de Precios de Productos',
       originalName: 'Price Watchdog',
+      colorClasses: 'guide-emerald border-emerald-500 bg-emerald-50/70',
+      badgeClasses: 'badge-emerald bg-emerald-600 text-white',
       purpose:
         'Si hiciste una reseña diciendo “este producto cuesta $300” y la tienda le sube o baja el precio, tus seguidores se confunden o puedes perder ventas.',
       steps: [
-        'Pega el enlace del producto (Amazon, Mercado Libre u otra tienda).',
+        'Pega el enlace del producto (Amazon, Mercado Libre, Walmart, Liverpool, AliExpress u otra tienda online).',
         'Escribe el precio actual y elige la tienda.',
         'Presiona “Vigilar precio”; la app lo revisará automáticamente y te avisará si el precio cambia.',
       ],
       example:
-        'Recomendaste unos audífonos a $300. Si la tienda cambia el precio, recibirás una alerta para revisar tu recomendación.',
+        'Recomendaste unos audífonos a $300 en Amazon. Si el precio cambia, recibirás una alerta para revisar tu recomendación.',
     },
     {
+      number: '3',
       icon: '🤝',
       title: '3. Control de Patrocinios Vencidos',
       originalName: 'Brand Deal Tracker',
+      colorClasses: 'guide-amber border-amber-500 bg-amber-50/70',
+      badgeClasses: 'badge-amber bg-amber-600 text-white',
       purpose:
         'Cuando una marca te paga por poner su enlace durante uno o tres meses y se te olvida quitarlo al terminar el contrato, le estás regalando publicidad gratis.',
       steps: [
-        'Escribe el nombre de la marca y pega el enlace de tu video patrocinado.',
+        'Escribe el nombre de la marca y pega el enlace de tu video patrocinado en YouTube, TikTok, Instagram, Facebook o Snapchat.',
         'Elige la fecha en que vence tu contrato.',
         'Cuando llegue esa fecha, la app revisa si el enlace sigue puesto y te alerta para que lo quites o cobres una renovación.',
       ],
@@ -173,9 +186,12 @@ export class App implements OnInit, OnDestroy {
         'Tu acuerdo con una marca vence el 30 de junio. Si el enlace sigue en tu video, CreatorGuard te avisa para que lo retires o negocies una renovación.',
     },
     {
+      number: '4',
       icon: '🛡️',
       title: '4. Semáforo Legal de Publicidad',
       originalName: 'Disclosures Compliance',
+      colorClasses: 'guide-rose border-rose-500 bg-rose-50/70',
+      badgeClasses: 'badge-rose bg-rose-600 text-white',
       purpose:
         'Por ley, si una marca te pagó o te regaló un producto, debes avisarlo en la descripción o te pueden multar.',
       steps: [
@@ -187,6 +203,10 @@ export class App implements OnInit, OnDestroy {
         'Mencionas una marca que te pagó, pero no incluyes un aviso. La app te recomienda agregar #publicidad.',
     },
   ];
+  readonly supportedVideoPlatforms =
+    'YouTube, TikTok, Instagram, Facebook y Snapchat. X/Twitter, blogs y otras páginas no se pueden auditar como video; los enlaces web encontrados en las descripciones compatibles sí se revisan.';
+  readonly supportedStores =
+    'Amazon, Mercado Libre, Walmart y Liverpool tienen lectura específica de precios. En AliExpress y otras tiendas se intenta leer el precio si la página lo muestra en un formato compatible.';
   enlacesCorrectos = 0;
   patrociniosVencen = 0;
   riesgoMulta = 0;
@@ -231,6 +251,14 @@ export class App implements OnInit, OnDestroy {
 
   get hasPremiumAccess(): boolean {
     return this.isSubscribed;
+  }
+
+  get showPremiumFeatures(): boolean {
+    return this.previewPremiumOverride ?? this.isSubscribed;
+  }
+
+  togglePremiumPreview(): void {
+    this.previewPremiumOverride = !this.showPremiumFeatures;
   }
 
   toggleQuickGuide(): void {
@@ -320,11 +348,19 @@ export class App implements OnInit, OnDestroy {
     provider.setCustomParameters({ prompt: 'select_account' });
     this.authError = '';
     try {
-      await signInWithRedirect(this.auth, provider);
+      await signInWithPopup(this.auth, provider);
     } catch (error: unknown) {
-      console.error('No se pudo iniciar sesión con Google por redirección:', error);
-      this.authError =
-        'No se pudo iniciar sesión. Confirma que Google esté habilitado y que localhost esté autorizado en Firebase Authentication.';
+      const code =
+        error !== null && typeof error === 'object' && 'code' in error
+          ? error.code
+          : undefined;
+      if (code === 'auth/popup-closed-by-user') {
+        this.authError = 'Cerraste la ventana de Google antes de terminar el inicio de sesión.';
+      } else {
+        console.error('No se pudo iniciar sesión con Google mediante ventana emergente:', error);
+        this.authError =
+          'No se pudo iniciar sesión con Google. Confirma que el acceso con Google esté habilitado en Firebase Authentication.';
+      }
       this.changeDetector.markForCheck();
     }
   }

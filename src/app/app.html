@@ -94,6 +94,38 @@
     outline-offset: 3px;
   }
 
+  .preview-mode-toggle {
+    display: grid;
+    gap: 3px;
+    padding: 8px 11px;
+    border: 1px solid #dfe4ee;
+    border-radius: 10px;
+    background: #fff;
+    color: #536078;
+    cursor: pointer;
+    font: inherit;
+    text-align: left;
+  }
+
+  .preview-mode-toggle[aria-pressed='true'] {
+    border-color: #b7e4ca;
+    background: #f0fbf4;
+  }
+
+  .preview-mode-toggle:focus-visible {
+    outline: 3px solid rgb(99 102 241 / 35%);
+    outline-offset: 3px;
+  }
+
+  .preview-mode-status {
+    color: #8994a8;
+    font-size: 11px;
+  }
+
+  .preview-mode-toggle[aria-pressed='true'] .preview-mode-status {
+    color: #18794e;
+  }
+
   .welcome-page-content {
     display: grid;
     width: min(100%, 1120px);
@@ -137,6 +169,115 @@
     border-radius: 16px;
     background: #fff;
     box-shadow: 0 8px 28px #26334d08;
+  }
+
+  .guide-card.guide-blue {
+    border-color: #3b82f6;
+    background: rgb(239 246 255 / 70%);
+  }
+
+  .guide-card.guide-emerald {
+    border-color: #10b981;
+    background: rgb(236 253 245 / 70%);
+  }
+
+  .guide-card.guide-amber {
+    border-color: #f59e0b;
+    background: rgb(255 251 235 / 70%);
+  }
+
+  .guide-card.guide-rose {
+    border-color: #f43f5e;
+    background: rgb(255 241 242 / 70%);
+  }
+
+  .tool-number-badge {
+    display: inline-grid;
+    width: 28px;
+    height: 28px;
+    flex: 0 0 28px;
+    place-items: center;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 800;
+  }
+
+  .tool-number-badge.badge-blue {
+    background: #2563eb;
+    color: #fff;
+  }
+
+  .tool-number-badge.badge-emerald {
+    background: #059669;
+    color: #fff;
+  }
+
+  .tool-number-badge.badge-amber {
+    background: #d97706;
+    color: #fff;
+  }
+
+  .tool-number-badge.badge-rose {
+    background: #e11d48;
+    color: #fff;
+  }
+
+  .dashboard-tool-heading {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 12px;
+    font-size: 18px;
+    font-weight: 740;
+    line-height: 1.4;
+  }
+
+  h2.dashboard-tool-heading[data-dashboard-tool='2'] {
+    margin-top: 20px;
+  }
+
+  .tool-supported-note {
+    margin: 12px 0;
+    padding: 11px 13px;
+    border: 1px solid #e7ebf3;
+    border-radius: 10px;
+    background: #f8f9fc;
+    color: #536078;
+    font-size: 12px;
+    line-height: 1.55;
+  }
+
+  .tool-supported-note p {
+    margin: 0;
+  }
+
+  .tool-supported-note p + p {
+    margin-top: 6px;
+  }
+
+  .summary-row.tool-section-1 {
+    border-color: #3b82f6;
+    background: rgb(239 246 255 / 70%);
+  }
+
+  .contracts-panel.tool-section-3 {
+    border-color: #f59e0b;
+    background: rgb(255 251 235 / 70%);
+  }
+
+  .risk-panel.tool-section-4 {
+    border-color: #f43f5e;
+    background: rgb(255 241 242 / 70%);
+  }
+
+  .price-watchdog-box.tool-section-2 {
+    border-color: #10b981;
+    background: rgb(236 253 245 / 70%);
+  }
+
+  .premium-watchdog-preview.tool-section-2 {
+    border-color: #10b981;
+    background: rgb(236 253 245 / 70%);
   }
 
   .guide-card h3 {
@@ -850,6 +991,21 @@
     >
         📘 Guía rápida / Cómo funciona
     </button>
+    <button
+        class="preview-mode-toggle"
+        type="button"
+        [attr.aria-pressed]="showPremiumFeatures"
+        [attr.aria-label]="
+          'Alternar vista previa de funciones Premium. Vista actual: ' +
+          (showPremiumFeatures ? 'Premium' : 'Gratis')
+        "
+        (click)="togglePremiumPreview()"
+    >
+        <span>👁️ Simular vista: Gratis / Premium</span>
+        <span class="preview-mode-status">
+          Vista actual: {{ showPremiumFeatures ? 'Premium' : 'Gratis' }}
+        </span>
+    </button>
     <div class="account">
       <span class="account-label">{{ usuarioActual.displayName || usuarioActual.email }}</span>
       <img
@@ -916,8 +1072,15 @@
     </div>
   </section>
 
-  <section class="contracts-panel" aria-labelledby="contracts-title">
-    <h3 id="contracts-title">Brand Deal Tracker</h3>
+  <ng-template #brandDealTool>
+  <section
+    class="contracts-panel tool-section tool-section-3 border-amber-500 bg-amber-50/70"
+    aria-labelledby="contracts-title"
+  >
+    <h3 id="contracts-title" class="dashboard-tool-heading" data-dashboard-tool="3">
+      <span class="tool-number-badge badge-amber bg-amber-600 text-white">#3</span>
+      3. Control de Patrocinios Vencidos (Brand Deal Tracker)
+    </h3>
     <div class="contract-form">
       <label>
         Marca *
@@ -1007,11 +1170,19 @@
       <p class="contracts-empty">Aún no tienes contratos registrados.</p>
     </ng-template>
   </section>
+  </ng-template>
 
-  <section class="risk-panel" aria-labelledby="risk-title">
+  <ng-template #legalSemaphoreTool>
+  <section
+    class="risk-panel tool-section-4 border-rose-500 bg-rose-50/70"
+    aria-labelledby="risk-title"
+  >
     <div class="section-heading">
       <div>
-        <h3 id="risk-title">Semáforo de Riesgo Legal</h3>
+        <h3 id="risk-title" class="dashboard-tool-heading" data-dashboard-tool="4">
+          <span class="tool-number-badge badge-rose bg-rose-600 text-white">#4</span>
+          4. Semáforo Legal de Publicidad (Disclosures Compliance)
+        </h3>
         <p>Una vista rápida del estado de tus canales</p>
       </div>
       <span class="updated">Estado general · actualizado ahora</span>
@@ -1102,7 +1273,7 @@
       </article>
     </div>
 
-    <div *ngIf="hasPremiumAccess" class="dashboard-metrics" aria-label="Desglose de auditorías">
+    <div *ngIf="showPremiumFeatures" class="dashboard-metrics" aria-label="Desglose de auditorías">
       <article class="dashboard-metric">
         <span aria-hidden="true">🔗</span>
         <div>
@@ -1126,7 +1297,7 @@
       </article>
     </div>
     <section
-      *ngIf="!hasPremiumAccess"
+      *ngIf="!showPremiumFeatures"
       class="premium-locked-preview premium-metrics-preview"
       aria-label="Desglose detallado disponible con Premium"
     >
@@ -1155,8 +1326,9 @@
       </div>
     </section>
   </section>
+  </ng-template>
 
-  <section *ngIf="!hasPremiumAccess" class="premium-upsell" aria-labelledby="premium-title">
+  <section *ngIf="!showPremiumFeatures" class="premium-upsell" aria-labelledby="premium-title">
     <div>
       <p class="eyebrow">CreatorGuard Premium</p>
       <h3 id="premium-title">Desbloquea el panel avanzado</h3>
@@ -1175,7 +1347,14 @@
     </button>
   </section>
 
-  <section class="summary-row" aria-label="Iniciar una auditoría">
+  <section
+    class="summary-row tool-section-1 border-blue-500 bg-blue-50/70"
+    aria-label="Herramienta 1: Revisar enlaces"
+  >
+    <h3 class="dashboard-tool-heading" data-dashboard-tool="1">
+      <span class="tool-number-badge badge-blue bg-blue-600 text-white">#1</span>
+      1. Revisor de Enlaces Rotos y Agotados (Link Auditor)
+    </h3>
     <div class="summary-text">
       <span class="summary-icon" aria-hidden="true">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
@@ -1194,13 +1373,24 @@
     </div>
     <div class="audit-actions">
       <button
+        *ngIf="showPremiumFeatures"
         class="report-button"
         type="button"
-        [disabled]="isDownloadingReport"
+        [disabled]="isDownloadingReport || (previewPremiumOverride === true && !isSubscribed)"
         (click)="descargarReportePDF()"
       >
         {{ isDownloadingReport ? 'Preparando reporte…' : 'Descargar Reporte PDF' }}
       </button>
+      <button *ngIf="!showPremiumFeatures" class="report-button" type="button" disabled>
+        Reporte PDF · Premium
+      </button>
+      <p
+        *ngIf="previewPremiumOverride === true && !isSubscribed"
+        class="tool-supported-note"
+        role="status"
+      >
+        Vista previa: la descarga real del PDF requiere una suscripción Premium activa.
+      </p>
       <p *ngIf="reportDownloadError" class="report-download-error" role="alert">
         {{ reportDownloadError }}
       </p>
@@ -1239,20 +1429,25 @@
           aria-label="URL del video"
           [placeholder]="
             plataformaRef.value === 'youtube'
-              ? 'Pega aquí la URL del canal de YouTube'
+              ? 'Pega aquí el enlace del video de YouTube'
               : plataformaRef.value === 'tiktok'
-                ? 'Pega aquí la URL del perfil de TikTok'
+                ? 'Pega aquí el enlace del video de TikTok'
                 : plataformaRef.value === 'instagram'
-                  ? 'Pega aquí la URL del perfil o publicación de Instagram'
+                  ? 'Pega aquí el enlace de la publicación de Instagram'
                   : plataformaRef.value === 'facebook'
-                    ? 'Pega aquí la URL del perfil o publicación de Facebook'
-                    : 'Pega aquí la URL del perfil o historia de Snapchat'
+                    ? 'Pega aquí el enlace de la publicación de Facebook'
+                    : 'Pega aquí el enlace de la publicación de Snapchat'
           "
           [(ngModel)]="urlVideo"
         />
       </div>
+      <p class="tool-supported-note">
+        <strong>Videos que podemos revisar:</strong> YouTube, TikTok, Instagram, Facebook y
+        Snapchat. X/Twitter, blogs y otras páginas no se pueden analizar como video, pero los
+        enlaces web dentro de las descripciones compatibles sí se revisan.
+      </p>
       <button class="audit-button" type="button" (click)="iniciarAuditoria(plataformaRef.value)">
-        Iniciar Nueva Auditoría de Canales
+        Auditar video
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path
             d="M5 12h14m-6-6 6 6-6 6"
@@ -1384,13 +1579,16 @@
     </div>
   </section>
 
-  <p class="bottom-note">CreatorGuard Suite · Protegiendo tu contenido y tus colaboraciones</p>
+  <h2 class="dashboard-tool-heading" data-dashboard-tool="2">
+    <span class="tool-number-badge badge-emerald bg-emerald-600 text-white">#2</span>
+    2. Vigilante de Precios de Productos (Price Watchdog)
+  </h2>
   <!-- ======================================================== -->
   <!-- HERRAMIENTA 2: PRICE WATCHDOG (MONITOR DE PRECIOS)       -->
   <!-- ======================================================== -->
   <section
-    *ngIf="!hasPremiumAccess"
-    class="premium-locked-preview premium-watchdog-preview"
+    *ngIf="!showPremiumFeatures"
+    class="premium-locked-preview premium-watchdog-preview tool-section-2 border-emerald-500 bg-emerald-50/70"
     aria-label="Price Watchdog y reportes PDF disponibles con Premium"
   >
     <div
@@ -1420,10 +1618,12 @@
       <span>Premium desbloquea el Price Watchdog y la descarga de reportes PDF</span>
     </div>
   </section>
-  <section *ngIf="hasPremiumAccess" class="tool-section price-watchdog-box">
-    <h2>🔍 Herramienta 2: Price Watchdog</h2>
+  <section
+    *ngIf="showPremiumFeatures"
+    class="tool-section tool-section-2 price-watchdog-box border-emerald-500 bg-emerald-50/70"
+  >
     <p class="tool-description">
-      Monitoreo automático de precios de afiliados a través de tu Canal Chrome.
+      Vigila el precio de los productos que recomiendas y te avisa si cambia.
     </p>
 
     <!-- Formulario para ingresar el producto a vigilar -->
@@ -1436,7 +1636,7 @@
           name="productUrl"
           class="watchdog-field"
           [(ngModel)]="watchdogUrl"
-          placeholder="Pega aquí el link de Amazon, MercadoLibre, Walmart, etc."
+          placeholder="Pega el enlace de Amazon, Mercado Libre, Walmart, Liverpool, AliExpress u otra tienda online"
         />
       </div>
 
@@ -1465,14 +1665,32 @@
             <option value="MercadoLibre">Mercado Libre</option>
             <option value="Walmart">Walmart</option>
             <option value="Liverpool">Liverpool</option>
+            <option value="AliExpress">AliExpress</option>
             <option value="Otro">Otro / Enlace Directo</option>
           </select>
         </div>
       </div>
 
-      <button class="watchdog-button" (click)="enviarPrecioAlBot()">
-        Activar Vigilancia en Playwright
+      <p class="tool-supported-note">
+        <strong>Tiendas:</strong> Amazon, Mercado Libre, Walmart y Liverpool tienen lectura
+        específica. En AliExpress y otras tiendas intentaremos leer el precio si la página lo
+        muestra en un formato compatible.
+      </p>
+      <button
+        class="watchdog-button"
+        (click)="enviarPrecioAlBot()"
+        [disabled]="previewPremiumOverride === true && !isSubscribed"
+      >
+        Vigilar precio
       </button>
+      <p
+        *ngIf="previewPremiumOverride === true && !isSubscribed"
+        class="tool-supported-note"
+        role="status"
+      >
+        Vista previa: puedes revisar el formulario, pero debes tener Premium para activar el
+        monitoreo.
+      </p>
     </div>
 
     <!-- SEMÁFORO EN TIEMPO REAL PARA PRECIOS -->
@@ -1543,20 +1761,23 @@
             *ngIf="tarjeta.resultadoSemaforo === 'changed'"
             class="semaphore-recommendation semaphore-recommendation-changed"
           >
-            ⚠️ ¡Precio actualizado en Amazon! Oportunidad para avisar a tu comunidad sobre una
-            oferta o cambio comercial.
+            ⚠️ ¡El precio cambió! Revisa la recomendación y avisa a tu comunidad.
           </p>
           <p
             *ngIf="tarjeta.resultadoSemaforo === 'error'"
             class="semaphore-recommendation semaphore-recommendation-error"
           >
-            🚨 ¡Acción requerida! El enlace está inaccesible o roto en Amazon. Tus seguidores
+            🚨 ¡Acción requerida! El enlace está inaccesible o roto en la tienda. Tus seguidores
             perderán comisiones si hacen clic.
           </p>
         </article>
       </div>
     </div>
   </section>
+
+  <ng-container *ngTemplateOutlet="brandDealTool"></ng-container>
+  <ng-container *ngTemplateOutlet="legalSemaphoreTool"></ng-container>
+  <p class="bottom-note">CreatorGuard Suite · Protegiendo tu contenido y tus colaboraciones</p>
 </main>
 
 <ng-template #autenticacion>
@@ -1630,10 +1851,24 @@
       </p>
     </div>
     <h2 class="guide-tools-title">¿Cómo funciona cada herramienta?</h2>
+    <p class="tool-supported-note">
+      <strong>Videos:</strong> {{ supportedVideoPlatforms }}
+    </p>
+    <p class="tool-supported-note">
+      <strong>Tiendas:</strong> {{ supportedStores }}
+    </p>
     <div class="guide-grid">
-      <article class="guide-card" *ngFor="let tool of toolGuides">
+      <article
+        class="guide-card"
+        *ngFor="let tool of toolGuides"
+        [ngClass]="tool.colorClasses"
+        [attr.data-tool-order]="tool.number"
+      >
         <span class="guide-card-icon" aria-hidden="true">{{ tool.icon }}</span>
-        <h3>{{ tool.title }} <small>({{ tool.originalName }})</small></h3>
+        <h3>
+          <span class="tool-number-badge" [ngClass]="tool.badgeClasses">#{{ tool.number }}</span>
+          {{ tool.title }} <small>({{ tool.originalName }})</small>
+        </h3>
         <p><strong>¿Para qué sirve?</strong> {{ tool.purpose }}</p>
         <details class="guide-how-to">
           <summary>¿Cómo se usa esta herramienta?</summary>
