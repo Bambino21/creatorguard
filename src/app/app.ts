@@ -28,6 +28,7 @@ import {
 } from 'firebase/auth';
 import { environment } from '../environments/environment';
 const PRICE_CARD_EXIT_TRANSITION_MS = 180;
+const LEGAL_ANALYSIS_TIMEOUT_MS = 15_000;
 
 function getErrorDetails(error: unknown): string {
   if (error !== null && typeof error === 'object') {
@@ -83,6 +84,7 @@ interface PriceWatchdogCard {
   historialPrecios: PriceHistoryEntry[];
   resultadoSemaforo?: 'match' | 'changed' | 'error';
   mensajeSemaforo?: string;
+  isPreviewSimulation?: boolean;
   [field: string]: unknown;
 }
 
@@ -279,6 +281,11 @@ export class App implements OnInit, OnDestroy {
   togglePremiumPreview(): void {
     this.previewPremiumOverride = !this.showPremiumFeatures;
     this.priceWatchSimulationMessage = '';
+    if (!this.showPremiumFeatures) {
+      this.priceWatchdogResults = this.priceWatchdogResults.filter(
+        (card) => !card.isPreviewSimulation,
+      );
+    }
   }
 
   toggleQuickGuide(): void {
@@ -1181,9 +1188,35 @@ export class App implements OnInit, OnDestroy {
 
       if (!this.isSubscribed) {
         if (this.previewPremiumOverride === true) {
+          const samplePrice = Number(this.watchdogExpectedPrice);
+          const previewCard: PriceWatchdogCard = {
+            id: 'preview-price-watchdog',
+            userId,
+            urlVideo: this.watchdogUrl,
+            precioEsperado: samplePrice,
+            precioReal: samplePrice,
+            precioAnterior: samplePrice,
+            tendenciaPrecio: 'ESTABLE',
+            historialPrecios: [
+              {
+                precio: samplePrice,
+                fecha: new Date(),
+                tienda: this.watchdogPlatform,
+              },
+            ],
+            resultadoSemaforo: 'match',
+            mensajeSemaforo: 'Vista de ejemplo: el precio se mantiene estable.',
+            isPreviewSimulation: true,
+          };
+          this.priceWatchdogResults = [
+            previewCard,
+            ...this.priceWatchdogResults.filter((card) => !card.isPreviewSimulation),
+          ];
           this.priceWatchSimulationMessage =
-            'Simulación Premium: el formulario respondió, pero no se creó un monitoreo real. Activa Premium para guardar y vigilar este producto.';
-          this.changeDetector.markForCheck();
+            'Simulación Premium: se muestra una tarjeta de ejemplo solo en esta sesión. No se creó un monitoreo real.';
+          this.watchdogUrl = '';
+          this.watchdogExpectedPrice = null;
+          this.changeDetector.detectChanges();
           return;
         }
 
@@ -1240,6 +1273,8 @@ export class App implements OnInit, OnDestroy {
 
     this.isAnalyzingLegal = true;
     this.changeDetector.markForCheck();
+    const abortController = new AbortController();
+    const timeoutId = setTimeout(() => abortController.abort(), LEGAL_ANALYSIS_TIMEOUT_MS);
     try {
       const idToken = await user.getIdToken();
       const response = await fetch(`${this.apiBaseUrl}/api/disclosures/analyze`, {
@@ -1249,6 +1284,7 @@ export class App implements OnInit, OnDestroy {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ description }),
+        signal: abortController.signal,
       });
 
       const responseBody: unknown = await response.json();
@@ -1286,8 +1322,13 @@ export class App implements OnInit, OnDestroy {
     } catch (error: unknown) {
       console.error('No se pudo analizar el cumplimiento legal:', error);
       this.legalAnalysisError =
-        error instanceof Error ? error.message : 'Ocurrió un error al analizar la descripción.';
+        abortController.signal.aborted
+          ? 'El análisis tardó demasiado y se canceló. Verifica tu conexión e inténtalo de nuevo.'
+          : error instanceof Error
+            ? error.message
+            : 'Ocurrió un error al analizar la descripción.';
     } finally {
+      clearTimeout(timeoutId);
       this.isAnalyzingLegal = false;
       this.changeDetector.detectChanges();
     }

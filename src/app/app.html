@@ -1286,7 +1286,7 @@
         [(ngModel)]="legalDescription"
         maxlength="10000"
         rows="4"
-        placeholder="Pega aquí la descripción de tu video o publicación..."
+        placeholder="Pega aquí el texto o descripción de tu video para verificar si requiere #publicidad..."
       ></textarea>
       <button
         type="submit"
@@ -1761,8 +1761,11 @@
           [class.is-deleting]="deletingCardIds.has(tarjeta.id)"
         >
           <div class="semaphore-card-heading">
-            <h4>{{ tarjeta.resultadoSemaforo }}</h4>
+            <h4>
+              {{ tarjeta.isPreviewSimulation ? 'Vista de ejemplo' : tarjeta.resultadoSemaforo }}
+            </h4>
             <button
+              *ngIf="!tarjeta.isPreviewSimulation"
               class="btn-eliminar-tarjeta semaphore-delete-button"
               type="button"
               [disabled]="deletingCardIds.has(tarjeta.id)"
@@ -1773,6 +1776,9 @@
               ×
             </button>
           </div>
+          <p *ngIf="tarjeta.isPreviewSimulation" class="tool-supported-note" role="status">
+            Tarjeta temporal de demostración; no está guardada ni genera alertas reales.
+          </p>
           <p><strong>URL:</strong> {{ tarjeta.urlVideo }}</p>
           <p><strong>Precio actual:</strong> {{ tarjeta.precioReal | number: '1.2-2' }}</p>
           <p>

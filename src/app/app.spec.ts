@@ -1427,8 +1427,17 @@ describe('App', () => {
     await fixture.componentInstance.enviarPrecioAlBot();
     fixture.detectChanges();
     expect(fixture.componentInstance.priceWatchSimulationMessage).toContain(
-      'no se creó un monitoreo real',
+      'No se creó un monitoreo real',
     );
+    expect(fixture.componentInstance.priceWatchdogResults).toEqual([
+      expect.objectContaining({
+        id: 'preview-price-watchdog',
+        isPreviewSimulation: true,
+        resultadoSemaforo: 'match',
+        precioReal: 19.99,
+      }),
+    ]);
+    expect(fixture.nativeElement.textContent).toContain('Tarjeta temporal de demostración');
     expect(addDocMock).not.toHaveBeenCalled();
     expect(collectionMock).not.toHaveBeenCalledWith(
       { name: 'mock-db' },
@@ -1438,6 +1447,7 @@ describe('App', () => {
     previewToggle.click();
     fixture.detectChanges();
     expect(fixture.componentInstance.previewPremiumOverride).toBe(false);
+    expect(fixture.componentInstance.priceWatchdogResults).toEqual([]);
     expect(fixture.nativeElement.querySelector('.premium-upsell')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('.premium-watchdog-preview')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('.price-watchdog-box')).toBeNull();
@@ -1478,6 +1488,31 @@ describe('App', () => {
     expect(fixture.nativeElement.textContent).toContain('Semáforo rojo: Peligro de multa');
     expect(fixture.nativeElement.textContent).toContain('#publicidad');
     expect(fixture.nativeElement.textContent).toContain('1');
+    fixture.destroy();
+  });
+
+  it('should stop legal analysis and show an error when the request times out', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(
+      (_url: string, options: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          options.signal.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    component.legalDescription = 'Gracias a Acme por este producto.';
+    const analysis = component.analizarCumplimientoLegal();
+    await vi.advanceTimersByTimeAsync(15_000);
+    await analysis;
+
+    expect(component.isAnalyzingLegal).toBe(false);
+    expect(component.legalAnalysisError).toContain('El análisis tardó demasiado');
+    vi.useRealTimers();
     fixture.destroy();
   });
 
