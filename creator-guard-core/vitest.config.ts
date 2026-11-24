@@ -16,6 +16,7 @@ export default defineConfig({
       'tests/disclosure-routes.spec.ts',
       'tests/firestore-rules.spec.ts',
       'tests/link-checker.spec.ts',
+      'tests/url-validation.spec.ts',
       'tests/notification-service.spec.ts',
       'tests/pdf-report-generator.spec.ts',
       'tests/stripe-routes.spec.ts',

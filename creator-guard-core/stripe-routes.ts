@@ -78,10 +78,7 @@ export function createStripeRouter(
     const requestedUserId = requestBody['userId'];
     const suppliedPriceId = requestBody['priceId'];
     const configuredPriceId = process.env.STRIPE_PRICE_ID?.trim();
-    const priceId =
-      typeof suppliedPriceId === 'string' && suppliedPriceId.trim()
-        ? suppliedPriceId.trim()
-        : configuredPriceId?.trim();
+    const priceId = configuredPriceId;
 
     if (typeof requestedUserId !== 'string' || requestedUserId.trim() !== authenticatedUser.uid) {
       res
@@ -89,8 +86,15 @@ export function createStripeRouter(
         .json({ error: 'El usuario solicitado no coincide con la sesión autenticada.' });
       return;
     }
+    if (
+      suppliedPriceId !== undefined &&
+      (typeof suppliedPriceId !== 'string' || suppliedPriceId.trim() !== configuredPriceId)
+    ) {
+      res.status(400).json({ error: 'El priceId de Checkout no coincide con el plan configurado.' });
+      return;
+    }
     if (!priceId) {
-      res.status(400).json({ error: 'Se requiere priceId o configurar STRIPE_PRICE_ID.' });
+      res.status(400).json({ error: 'Se requiere configurar STRIPE_PRICE_ID en el servidor.' });
       return;
     }
 

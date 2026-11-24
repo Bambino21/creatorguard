@@ -13,6 +13,23 @@ describe('getVideoPlatform', () => {
   it('detects TikTok video URLs', () => {
     expect(getVideoPlatform('https://www.tiktok.com/@creator/video/123456789')).toBe('tiktok');
   });
+
+  it.each([
+    'https://instagram.com.evil.example/reel/123',
+    'https://facebook.com@evil.example/post/123',
+    'https://evil.example/?next=https://snapchat.com/spotlight/123',
+    'file://instagram.com/reel/123',
+  ])('rejects unsupported or lookalike video host %s', (url) => {
+    expect(getVideoPlatform(url)).toBeNull();
+  });
+
+  it.each([
+    ['https://sub.instagram.com/reel/123', 'instagram'],
+    ['https://fb.watch/video-123', 'facebook'],
+    ['https://spotlight.snapchat.com/video-123', 'snapchat'],
+  ] as const)('accepts a valid platform hostname %s', (url, platform) => {
+    expect(getVideoPlatform(url)).toBe(platform);
+  });
 });
 
 describe('Price Watchdog history', () => {

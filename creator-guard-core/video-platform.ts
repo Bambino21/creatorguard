@@ -144,21 +144,32 @@ export function extractHttpLinks(text: string): string[] {
 }
 
 export function getVideoPlatform(url: string): VideoPlatform | null {
-  const normalizedUrl = url.toLowerCase();
+  let hostname: string;
+  try {
+    hostname = parsePublicHttpUrl(url).hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  } catch {
+    return null;
+  }
+
   if (YOUTUBE_VIDEO_URL_REGEX.test(url)) {
     return 'youtube';
   }
   if (TIKTOK_VIDEO_URL_REGEX.test(url)) {
     return 'tiktok';
   }
-  if (normalizedUrl.includes('instagram.com')) {
+  if (matchesPlatformDomain(hostname, ['instagram.com', 'instagr.am'])) {
     return 'instagram';
   }
-  if (normalizedUrl.includes('facebook.com')) {
+  if (matchesPlatformDomain(hostname, ['facebook.com', 'fb.com', 'fb.watch'])) {
     return 'facebook';
   }
-  if (normalizedUrl.includes('snapchat.com')) {
+  if (matchesPlatformDomain(hostname, ['snapchat.com', 'snap.com'])) {
     return 'snapchat';
   }
   return null;
 }
+
+function matchesPlatformDomain(hostname: string, domains: string[]): boolean {
+  return domains.some((domain) => hostname === domain || hostname.endsWith(`.${domain}`));
+}
+import { parsePublicHttpUrl } from './url-validation';

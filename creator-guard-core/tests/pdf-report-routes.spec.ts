@@ -54,6 +54,7 @@ describe('GET /api/reports/pdf', () => {
     });
     const router = createPdfReportRouter(
       vi.fn().mockResolvedValue({ uid: 'creator-1' }),
+      vi.fn().mockResolvedValue({ isPremium: true }),
       loadReportData,
     );
 
@@ -73,7 +74,9 @@ describe('GET /api/reports/pdf', () => {
 
   it('rejects unauthenticated report requests', async () => {
     const loadReportData = vi.fn();
-    const response = await getReport(createPdfReportRouter(vi.fn(), loadReportData));
+    const response = await getReport(
+      createPdfReportRouter(vi.fn(), vi.fn(), loadReportData),
+    );
 
     expect(response.status).toBe(401);
     expect(loadReportData).not.toHaveBeenCalled();
@@ -101,6 +104,7 @@ describe('GET /api/reports/pdf', () => {
     });
     const router = createPdfReportRouter(
       vi.fn().mockResolvedValue({ uid: 'creator-1' }),
+      vi.fn().mockResolvedValue({ isPremium: true }),
       loadReportData,
     );
 
@@ -118,4 +122,27 @@ describe('GET /api/reports/pdf', () => {
     );
     expect(loadReportData).toHaveBeenCalledWith('creator-1');
   });
+
+  it.each([null, { isPremium: false }, { isPremium: 'true' }])(
+    'rejects PDF access when the authenticated user profile is not Premium (%s)',
+    async (profile) => {
+      const loadProfile = vi.fn().mockResolvedValue(profile);
+      const loadReportData = vi.fn();
+      const response = await getReport(
+        createPdfReportRouter(
+          vi.fn().mockResolvedValue({ uid: 'creator-1' }),
+          loadProfile,
+          loadReportData,
+        ),
+        'valid-token',
+      );
+
+      expect(response.status).toBe(403);
+      await expect(response.json()).resolves.toEqual({
+        error: 'Se requiere una suscripción Premium activa.',
+      });
+      expect(loadProfile).toHaveBeenCalledWith('creator-1');
+      expect(loadReportData).not.toHaveBeenCalled();
+    },
+  );
 });

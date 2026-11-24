@@ -3,6 +3,7 @@ import { generateCreatorPDFReport } from './services/pdf-report-generator';
 
 type AuthenticatedUser = { uid: string };
 type VerifyIdToken = (token: string) => Promise<AuthenticatedUser>;
+type LoadUserProfile = (userId: string) => Promise<Record<string, unknown> | null>;
 interface CreatorReportData {
   scans: Record<string, unknown>[];
   brandDealAlerts: Record<string, unknown>[];
@@ -12,6 +13,7 @@ type LoadCreatorReportData = (userId: string) => Promise<CreatorReportData>;
 
 export function createPdfReportRouter(
   verifyIdToken: VerifyIdToken,
+  loadUserProfile: LoadUserProfile,
   loadCreatorReportData: LoadCreatorReportData,
 ): Router {
   const router = Router();
@@ -33,6 +35,12 @@ export function createPdfReportRouter(
     }
 
     try {
+      const profile = await loadUserProfile(authenticatedUser.uid);
+      if (profile?.['isPremium'] !== true) {
+        res.status(403).json({ error: 'Se requiere una suscripción Premium activa.' });
+        return;
+      }
+
       const { scans, brandDealAlerts, contracts } = await loadCreatorReportData(
         authenticatedUser.uid,
       );

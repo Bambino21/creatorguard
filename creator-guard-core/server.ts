@@ -51,6 +51,10 @@ app.use(
       return { uid: decodedToken.uid };
     },
     async (userId) => {
+      const profile = await firestore.collection('users').doc(userId).get();
+      return profile.exists ? profile.data() ?? null : null;
+    },
+    async (userId) => {
       const [scans, alerts, contracts] = await Promise.all([
         firestore.collection('scans_history').where('userId', '==', userId).get(),
         firestore.collection('alertas').where('userId', '==', userId).get(),

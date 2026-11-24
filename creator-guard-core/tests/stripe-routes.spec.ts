@@ -70,6 +70,7 @@ afterEach(async () => {
 
 describe('POST /api/stripe/create-checkout-session', () => {
   it('creates a checkout session for the authenticated user', async () => {
+    vi.stubEnv('STRIPE_PRICE_ID', 'price-monthly');
     const verifyIdToken = vi.fn().mockResolvedValue({ uid: 'creator-1' });
     const createCheckoutSession = vi
       .fn()
@@ -89,6 +90,7 @@ describe('POST /api/stripe/create-checkout-session', () => {
   });
 
   it('passes the browser origin to Checkout URL generation', async () => {
+    vi.stubEnv('STRIPE_PRICE_ID', 'price-monthly');
     const createCheckoutSession = vi
       .fn()
       .mockResolvedValue({ url: 'https://checkout.stripe.com/c/pay/session-1' });
@@ -130,6 +132,45 @@ describe('POST /api/stripe/create-checkout-session', () => {
     expect(createCheckoutSession).toHaveBeenCalledWith('creator-1', 'price_from_render');
   });
 
+  it('rejects a client-supplied price different from the server-configured price', async () => {
+    vi.stubEnv('STRIPE_PRICE_ID', 'price_monthly_server');
+    const createCheckoutSession = vi.fn();
+    const router = createStripeRouter(
+      vi.fn().mockResolvedValue({ uid: 'creator-1' }),
+      createCheckoutSession,
+    );
+
+    const response = await postCheckout(router, {
+      token: 'valid-token',
+      body: { userId: 'creator-1', priceId: 'price_unapproved_client' },
+    });
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: 'El priceId de Checkout no coincide con el plan configurado.',
+    });
+    expect(createCheckoutSession).not.toHaveBeenCalled();
+  });
+
+  it('uses the server price even when the client supplies the same price', async () => {
+    vi.stubEnv('STRIPE_PRICE_ID', 'price_monthly_server');
+    const createCheckoutSession = vi
+      .fn()
+      .mockResolvedValue({ url: 'https://checkout.stripe.com/c/pay/session-1' });
+    const router = createStripeRouter(
+      vi.fn().mockResolvedValue({ uid: 'creator-1' }),
+      createCheckoutSession,
+    );
+
+    const response = await postCheckout(router, {
+      token: 'valid-token',
+      body: { userId: 'creator-1', priceId: 'price_monthly_server' },
+    });
+
+    expect(response.status).toBe(200);
+    expect(createCheckoutSession).toHaveBeenCalledWith('creator-1', 'price_monthly_server');
+  });
+
   it('rejects requests without a Firebase ID token', async () => {
     const createCheckoutSession = vi.fn();
     const router = createStripeRouter(vi.fn(), createCheckoutSession);
@@ -159,6 +200,7 @@ describe('POST /api/stripe/create-checkout-session', () => {
   });
 
   it('returns the actionable checkout error while redacting secret keys', async () => {
+    vi.stubEnv('STRIPE_PRICE_ID', 'price-monthly');
     const router = createStripeRouter(
       vi.fn().mockResolvedValue({ uid: 'creator-1' }),
       vi.fn().mockRejectedValue(
@@ -181,6 +223,7 @@ describe('POST /api/stripe/create-checkout-session', () => {
   });
 
   it('returns a useful message when the Checkout service returns no session', async () => {
+    vi.stubEnv('STRIPE_PRICE_ID', 'price-monthly');
     const router = createStripeRouter(
       vi.fn().mockResolvedValue({ uid: 'creator-1' }),
       vi.fn().mockResolvedValue(null),

@@ -21,6 +21,7 @@ import {
   completeExpiredContractReview,
 } from './brand-deal-tracker';
 import { auditLink } from './link-checker';
+import { validatePublicHttpUrl } from './url-validation';
 import { NotificationService } from './services/notification-service';
 import { StripePaymentService } from './services/stripe-payment-service';
 import { createPriceMeasurementResult, dispatchPriceChangeAlert } from './price-history';
@@ -275,6 +276,8 @@ export async function extractECommercePrice(
   };
 
   try {
+    await validatePublicHttpUrl(url);
+    await protectPageRequests(page);
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20_000 });
 
     if (store === 'amazon') {
@@ -332,6 +335,24 @@ export async function extractECommercePrice(
   }
 
   return result;
+}
+
+async function protectPageRequests(page: Page): Promise<void> {
+  await page.route('**/*', async (route) => {
+    const requestUrl = route.request().url();
+    if (!/^https?:/i.test(requestUrl)) {
+      await route.continue();
+      return;
+    }
+
+    try {
+      await validatePublicHttpUrl(requestUrl);
+      await route.continue();
+    } catch (error: unknown) {
+      console.warn(`Se bloqueó una solicitud Playwright a un destino no permitido: ${requestUrl}`, error);
+      await route.abort('blockedbyclient');
+    }
+  });
 }
 
 async function claimAuditRequest(
@@ -423,6 +444,7 @@ async function main(context: BrowserContext): Promise<void> {
       const urlVideoOriginal = solicitudData['url'] ?? solicitudData['urlVideo'];
       const urlVideo =
         typeof urlVideoOriginal === 'string' ? urlVideoOriginal.trim() : '';
+      await validatePublicHttpUrl(urlVideo);
       platform = getVideoPlatform(urlVideo);
       if (!platform) {
         throw new Error('URL de video no válida');
@@ -540,6 +562,7 @@ async function main(context: BrowserContext): Promise<void> {
       [...new Set(links)]
         .filter((link: string) => getECommerceStore(link) !== 'unknown')
         .map(async (link: string) => {
+          await validatePublicHttpUrl(link);
           const pricePage = await context.newPage();
           try {
             const priceResult = await extractECommercePrice(link, pricePage);
@@ -791,6 +814,7 @@ async function procesarPrecios(contexto: BrowserContext): Promise<void> {
       }
 
       console.log('[Playwright] Abriendo pestaña para consultar el precio...');
+      await validatePublicHttpUrl(urlProducto);
       pagina = await contexto.newPage();
       await pagina.setExtraHTTPHeaders({
         'User-Agent':

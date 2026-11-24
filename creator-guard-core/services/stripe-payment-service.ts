@@ -278,7 +278,8 @@ export class StripePaymentService {
       if (
         eventType !== 'checkout.session.completed' &&
         eventType !== 'customer.subscription.deleted' &&
-        eventType !== 'invoice.payment_failed'
+          eventType !== 'invoice.payment_failed' &&
+          eventType !== 'invoice.paid'
       ) {
         console.info(`Evento de Stripe verificado y no procesado: ${String(event.type)}.`);
         return true;
@@ -332,6 +333,10 @@ export class StripePaymentService {
           ? getStripeId(session?.id)
           : getStripeId(session?.subscription) ??
             getStripeId(session?.parent?.subscription_details?.subscription);
+      if (eventType === 'invoice.paid' && !subscriptionId) {
+        console.info('Se ignoró un evento invoice.paid que no pertenece a una suscripción.');
+        return true;
+      }
       const customerId = getStripeId(session?.customer);
       let userId =
         typeof userIdHint === 'string' && userIdHint.trim() ? userIdHint.trim() : undefined;
@@ -373,9 +378,13 @@ export class StripePaymentService {
       }
 
       const subscriptionData: Record<string, unknown> = {
-        isPremium: false,
+        isPremium: eventType === 'invoice.paid',
         subscriptionStatus:
-          eventType === 'customer.subscription.deleted' ? 'canceled' : 'past_due',
+          eventType === 'customer.subscription.deleted'
+            ? 'canceled'
+            : eventType === 'invoice.paid'
+              ? 'active'
+              : 'past_due',
         subscriptionUpdatedAt: FieldValue.serverTimestamp(),
       };
       if (customerId) {

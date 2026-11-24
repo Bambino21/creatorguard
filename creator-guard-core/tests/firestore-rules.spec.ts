@@ -40,4 +40,16 @@ describe('Firestore client state protection rules', () => {
       /match \/users\/\{userId\}[\s\S]*?allow write: if false;/,
     );
   });
+
+  it('requires an authenticated owner with a Premium user profile for price-monitor writes', () => {
+    expect(rules).toMatch(
+      /function hasPremiumAccess\(\)[\s\S]*?exists\(\/databases\/\$\(database\)\/documents\/users\/\$\(request\.auth\.uid\)\)[\s\S]*?get\(\/databases\/\$\(database\)\/documents\/users\/\$\(request\.auth\.uid\)\)\.data\.isPremium == true/,
+    );
+    expect(rules).toMatch(
+      /match \/solicitudes_precios\/\{requestId\}[\s\S]*?allow create: if ownsNewUserDocument\(\) &&\s*hasPremiumAccess\(\)/,
+    );
+    expect(rules).toMatch(
+      /match \/solicitudes_precios\/\{requestId\}[\s\S]*?allow update: if ownsUserDocument\(\) &&\s*ownsNewUserDocument\(\) &&\s*hasPremiumAccess\(\)/,
+    );
+  });
 });

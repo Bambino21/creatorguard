@@ -16,6 +16,12 @@ service cloud.firestore {
         request.resource.data.userId == request.auth.uid;
     }
 
+    function hasPremiumAccess() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isPremium == true;
+    }
+
     function changesNoServerManagedFields() {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny([
         'isPremium',
@@ -78,10 +84,12 @@ service cloud.firestore {
     match /solicitudes_precios/{requestId} {
       allow read, delete: if ownsUserDocument();
       allow create: if ownsNewUserDocument() &&
+        hasPremiumAccess() &&
         request.resource.data.status == 'pendiente' &&
         hasNoServerManagedFieldsOnCreate();
       allow update: if ownsUserDocument() &&
         ownsNewUserDocument() &&
+        hasPremiumAccess() &&
         changesNoServerManagedFields() &&
         requestStatusIsUnchanged();
     }

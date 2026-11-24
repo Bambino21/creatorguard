@@ -46,21 +46,47 @@ function getLinkResult(url: string, isOutOfStock: boolean): AuditedLink {
   };
 }
 
-export async function auditLink(url: string, fetcher: typeof fetch = fetch): Promise<AuditedLink> {
-  let response: Response;
+export async function auditLink(
+  url: string,
+  fetcher: typeof fetch = fetch,
+  validateUrl: typeof validatePublicHttpUrl = validatePublicHttpUrl,
+): Promise<AuditedLink> {
+  let currentUrl: URL;
   try {
-    response = await fetcher(url, {
-      method: 'GET',
-      signal: AbortSignal.timeout(5000),
-    });
+    currentUrl = await validateUrl(url);
   } catch {
     return { url, status: 'roto', isOutOfStock: false };
   }
 
-  if (response.status < 200 || response.status >= 400) {
-    return { url, status: 'roto', isOutOfStock: false };
+  let response: Response | undefined;
+  for (let redirectCount = 0; redirectCount <= 5; redirectCount += 1) {
+    try {
+      response = await fetcher(currentUrl.toString(), {
+        method: 'GET',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(5000),
+      });
+    } catch {
+      return { url, status: 'roto', isOutOfStock: false };
+    }
+
+    const location = response.headers.get('location');
+    if (response.status < 300 || response.status >= 400 || !location) {
+      break;
+    }
+    if (redirectCount === 5) {
+      return { url, status: 'roto', isOutOfStock: false };
+    }
+    try {
+      currentUrl = await validateUrl(new URL(location, currentUrl).toString());
+    } catch {
+      return { url, status: 'roto', isOutOfStock: false };
+    }
   }
 
+  if (!response || response.status < 200 || response.status >= 400) {
+    return { url, status: 'roto', isOutOfStock: false };
+  }
   const contentType = response.headers.get('content-type') ?? '';
   if (contentType && !/html|xhtml|json|text\//i.test(contentType)) {
     return getLinkResult(url, false);
@@ -72,3 +98,4 @@ export async function auditLink(url: string, fetcher: typeof fetch = fetch): Pro
     return getLinkResult(url, false);
   }
 }
+import { validatePublicHttpUrl } from './url-validation';

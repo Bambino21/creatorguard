@@ -345,6 +345,7 @@ describe('StripePaymentService', () => {
         }),
       }),
     });
+
     const get = vi.fn().mockResolvedValue({ docs: [{ id: 'creator-2' }] });
     const limit = vi.fn().mockReturnValue({ get });
     const where = vi.fn().mockReturnValue({ limit });
@@ -377,6 +378,58 @@ describe('StripePaymentService', () => {
         subscriptionStatus: 'past_due',
         stripeCustomerId: 'cus_creator_2',
         stripeSubscriptionId: 'sub_creator_2',
+      }),
+      { merge: true },
+    );
+  });
+
+  it('reactivates Premium after a signed subscription invoice is paid', async () => {
+    const secret = 'whsec_test_secret';
+    const set = vi.fn().mockResolvedValue(undefined);
+    const userReference = {
+      set,
+      get: vi.fn().mockResolvedValue({
+        exists: true,
+        data: () => ({
+          stripeCustomerId: 'cus_creator_paid',
+          stripeSubscriptionId: 'sub_creator_paid',
+          isPremium: false,
+          subscriptionStatus: 'past_due',
+        }),
+      }),
+    };
+    const doc = vi.fn().mockReturnValue(userReference);
+    const get = vi.fn().mockResolvedValue({ docs: [{ id: 'creator-paid' }] });
+    const limit = vi.fn().mockReturnValue({ get });
+    const where = vi.fn().mockReturnValue({ limit });
+    const collection = vi.fn().mockReturnValue({ doc, where });
+    StripePaymentService.configureFirestore({ collection } as never);
+    vi.stubEnv('STRIPE_WEBHOOK_SECRET', secret);
+    const webhook = signWebhookEvent(
+      {
+        type: 'invoice.paid',
+        data: {
+          object: {
+            customer: 'cus_creator_paid',
+            subscription: 'sub_creator_paid',
+          },
+        },
+      },
+      secret,
+    );
+
+    await expect(
+      StripePaymentService.handleWebhookEvent(webhook.payload, webhook.signature),
+    ).resolves.toBe(true);
+
+    expect(where).toHaveBeenCalledWith('stripeSubscriptionId', '==', 'sub_creator_paid');
+    expect(doc).toHaveBeenCalledWith('creator-paid');
+    expect(set).toHaveBeenCalledWith(
+      expect.objectContaining({
+        isPremium: true,
+        subscriptionStatus: 'active',
+        stripeCustomerId: 'cus_creator_paid',
+        stripeSubscriptionId: 'sub_creator_paid',
       }),
       { merge: true },
     );
