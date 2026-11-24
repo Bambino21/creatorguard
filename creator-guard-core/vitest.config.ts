@@ -20,6 +20,7 @@ export default defineConfig({
       'tests/store-scrapers.spec.ts',
       'tests/url-validation.spec.ts',
       'tests/video-platform.spec.ts',
+      'tests/youtube-data-api.spec.ts',
       'tests/notification-service.spec.ts',
       'tests/pdf-report-generator.spec.ts',
       'tests/stripe-routes.spec.ts',

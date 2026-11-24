@@ -37,6 +37,7 @@ import {
   getVideoPlatform,
   type VideoPlatform,
 } from './video-platform';
+import { fetchYouTubeVideoDetails } from './youtube-data-api';
 
 const adminApp =
   getApps().find((app) => app.name === 'creatorGuardBot') ??
@@ -452,9 +453,33 @@ async function claimAuditRequest(
 }
 
 async function main(
-  context: BrowserContext,
+  context: BrowserContext | undefined,
   immediateRequest?: { monitorId: string; userId: string },
 ): Promise<void> {
+  let ownedBrowser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  let ownedContext: BrowserContext | undefined;
+  const getContext = async (): Promise<BrowserContext> => {
+    if (context) return context;
+    if (ownedContext) return ownedContext;
+
+    ownedBrowser = await chromium.launch({
+      headless: process.env.HEADLESS !== 'false',
+      args: ['--no-sandbox', '--disable-setuid-sandbox'],
+    });
+    try {
+      ownedContext = await ownedBrowser.newContext({
+        userAgent:
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+        viewport: { width: 1280, height: 720 },
+      });
+      return ownedContext;
+    } catch (error: unknown) {
+      await ownedBrowser.close();
+      ownedBrowser = undefined;
+      throw error;
+    }
+  };
+
   let solicitudes: DocumentSnapshot[];
   if (immediateRequest) {
     const snapshot = await db.collection('monitores').doc(immediateRequest.monitorId).get();
@@ -533,122 +558,152 @@ async function main(
 
       const selectors = VIDEO_PLATFORM_SELECTORS[platform];
       console.log(`Procesando solicitud ${solicitud.id} (${platform}): ${urlVideo}`);
-      page = await context.newPage();
-      page.setDefaultTimeout(10_000);
-      page.setDefaultNavigationTimeout(20_000);
-      await page.setExtraHTTPHeaders({ 'Accept-Language': 'es-MX,es;q=0.9,en;q=0.8' });
-      await page.goto(urlVideo, { waitUntil: 'domcontentloaded', timeout: 20_000 });
-      let descriptionText =
-        extractVideoDescriptionFromHtml(platform, await page.content()) ?? '';
-
-      if (platform === 'tiktok') {
-        await page.screenshot({ path: path.resolve(process.cwd(), 'debug-tiktok-view.png') });
-        console.log('[Playwright] Título de la página de TikTok:', await page.title());
-
-        const loginModalCloseButton = page.locator('#login-modal-close-button').first();
-        if (await loginModalCloseButton.isVisible()) {
-          throw new Error(
-            'TikTok requiere inicio de sesión; la auditoría se detuvo sin omitir la pantalla de acceso.',
+      let descriptionText = '';
+      let videoTitle: string | null = null;
+      const links: string[] = [];
+      const youtubeApiKey = process.env.YOUTUBE_API_KEY?.trim();
+      if (platform === 'youtube' && youtubeApiKey) {
+        try {
+          const videoDetails = await fetchYouTubeVideoDetails(
+            getYouTubeVideoId(urlVideo) ?? '',
+            youtubeApiKey,
+          );
+          descriptionText = videoDetails.description;
+          videoTitle = videoDetails.title || null;
+          links.push(...videoDetails.links);
+          console.info(`Descripción de YouTube extraída mediante Data API: ${videoTitle ?? 'sin título'}`);
+        } catch (error: unknown) {
+          console.warn(
+            'YouTube Data API falló; se intentará la extracción HTML con Playwright:',
+            error,
           );
         }
+      }
 
-        const requestedUrl = new URL(urlVideo);
-        const isTikTokShortLink =
-          requestedUrl.hostname === 'vm.tiktok.com' ||
-          requestedUrl.hostname === 'vt.tiktok.com' ||
-          requestedUrl.pathname.startsWith('/t/');
-        if (isTikTokShortLink) {
-          await page.waitForURL((url) => isTikTokLongVideoUrl(url), { timeout: 8_000 });
+      if (!descriptionText) {
+        page = await (await getContext()).newPage();
+        page.setDefaultTimeout(10_000);
+        page.setDefaultNavigationTimeout(20_000);
+        await page.setExtraHTTPHeaders({ 'Accept-Language': 'es-MX,es;q=0.9,en;q=0.8' });
+        await page.goto(urlVideo, { waitUntil: 'domcontentloaded', timeout: 20_000 });
+        descriptionText =
+          extractVideoDescriptionFromHtml(platform, await page.content()) ?? '';
+
+        if (platform === 'tiktok') {
+          await page.screenshot({ path: path.resolve(process.cwd(), 'debug-tiktok-view.png') });
+          console.log('[Playwright] Título de la página de TikTok:', await page.title());
+
+          const loginModalCloseButton = page.locator('#login-modal-close-button').first();
+          if (await loginModalCloseButton.isVisible()) {
+            throw new Error(
+              'TikTok requiere inicio de sesión; la auditoría se detuvo sin omitir la pantalla de acceso.',
+            );
+          }
+
+          const requestedUrl = new URL(urlVideo);
+          const isTikTokShortLink =
+            requestedUrl.hostname === 'vm.tiktok.com' ||
+            requestedUrl.hostname === 'vt.tiktok.com' ||
+            requestedUrl.pathname.startsWith('/t/');
+          if (isTikTokShortLink) {
+            await page.waitForURL((url) => isTikTokLongVideoUrl(url), { timeout: 8_000 });
+          }
+          if (!descriptionText) {
+            try {
+              await waitForTikTokContainer(
+                page,
+                ['[data-e2e="browse-video"]', 'video', ...selectors.videoContainer],
+                10_000,
+              );
+              descriptionText =
+                extractVideoDescriptionFromHtml(platform, await page.content()) ?? '';
+            } catch (error: unknown) {
+              descriptionText =
+                extractVideoDescriptionFromHtml(platform, await page.content()) ?? '';
+              if (!descriptionText) throw error;
+              console.warn(
+                'TikTok no expuso el contenedor; se usará la descripción pública de metadatos.',
+              );
+            }
+          }
         }
+
+        if (
+          !descriptionText &&
+          (platform === 'instagram' || platform === 'facebook' || platform === 'snapchat')
+        ) {
+          console.log(`[Playwright] Ejecutando extractor para la plataforma: ${platform}`);
+
+          descriptionText = await page.evaluate((sel) => {
+            const metaDesc =
+              document.querySelector('meta[property="og:description"]') ||
+              document.querySelector('meta[name="description"]');
+            if (metaDesc) {
+              const content = metaDesc.getAttribute('content');
+              if (content && content.trim().length > 0) return content.trim();
+            }
+
+            for (const selector of sel.description) {
+              const element = document.querySelector(selector);
+              if (element && element.textContent) {
+                return element.textContent.trim();
+              }
+            }
+            return '';
+          }, selectors);
+        }
+
+        const videoContainer = await findFirstVisible(page, selectors.videoContainer);
+        const descriptionLocator =
+          (await findFirstVisible(page, selectors.description)) ??
+          (platform === 'tiktok' ? videoContainer : null);
+        if (!videoContainer && platform === 'tiktok' && !descriptionText) {
+          throw new Error(`No se encontró el contenedor del video de ${platform}.`);
+        }
+
+        if (selectors.expandButton) {
+          const expandButton = await findFirstVisible(page, selectors.expandButton);
+          if (expandButton) {
+            await expandButton.click();
+          }
+        }
+
         if (!descriptionText) {
-          try {
-            await waitForTikTokContainer(
-              page,
-              ['[data-e2e="browse-video"]', 'video', ...selectors.videoContainer],
-              10_000,
-            );
-            descriptionText =
-              extractVideoDescriptionFromHtml(platform, await page.content()) ?? '';
-          } catch (error: unknown) {
-            descriptionText =
-              extractVideoDescriptionFromHtml(platform, await page.content()) ?? '';
-            if (!descriptionText) throw error;
-            console.warn(
-              'TikTok no expuso el contenedor; se usará la descripción pública de metadatos.',
-            );
+          if (!descriptionLocator && platform === 'tiktok') {
+            throw new Error(`No se encontró la descripción del video de ${platform}.`);
+          }
+
+          if (descriptionLocator) {
+            descriptionText = await descriptionLocator.innerText();
           }
         }
+        const linkContainer = descriptionLocator ?? videoContainer ?? page.locator('body');
+        const rawAnchors = await linkContainer
+          .locator('a[href]')
+          .evaluateAll((anchors) => anchors.map((anchor) => (anchor as HTMLAnchorElement).href));
+        links.push(
+          ...rawAnchors.filter(
+            (href): href is string =>
+              href.startsWith('http://') || href.startsWith('https://'),
+          ),
+        );
       }
 
-    if (
-      !descriptionText &&
-      (platform === 'instagram' || platform === 'facebook' || platform === 'snapchat')
-    ) {
-      console.log(`[Playwright] Ejecutando extractor para la plataforma: ${platform}`);
-
-      descriptionText = await page.evaluate((sel) => {
-        const metaDesc = document.querySelector('meta[property="og:description"]') ||
-                         document.querySelector('meta[name="description"]');
-        if (metaDesc) {
-          const content = metaDesc.getAttribute('content');
-          if (content && content.trim().length > 0) return content.trim();
-        }
-
-        for (const selector of sel.description) {
-          const element = document.querySelector(selector);
-          if (element && element.textContent) {
-            return element.textContent.trim();
-          }
-        }
-        return '';
-      }, selectors);
-    }
-
-    const videoContainer = await findFirstVisible(page, selectors.videoContainer);
-    const descriptionLocator =
-      (await findFirstVisible(page, selectors.description)) ??
-      (platform === 'tiktok' ? videoContainer : null);
-    if (!videoContainer && platform === 'tiktok' && !descriptionText) {
-      throw new Error(`No se encontró el contenedor del video de ${platform}.`);
-    }
-
-    if (selectors.expandButton) {
-      const expandButton = await findFirstVisible(page, selectors.expandButton);
-      if (expandButton) {
-        await expandButton.click();
-      }
-    }
-
-    if (!descriptionText) {
-      if (!descriptionLocator && platform === 'tiktok') {
-        throw new Error(`No se encontró la descripción del video de ${platform}.`);
-      }
-
-      if (descriptionLocator) {
-        descriptionText = await descriptionLocator.innerText();
-      }
-    }
     if (!descriptionText.trim()) {
       throw new Error(
         `No se pudo extraer la descripción pública de ${platform}. La página puede requerir inicio de sesión, no exponer metadatos o haber bloqueado la lectura automatizada.`,
       );
     }
 
-    const linkContainer = descriptionLocator ?? videoContainer ?? page.locator('body');
-    const rawAnchors = await linkContainer
-      .locator('a[href]')
-      .evaluateAll((anchors) => anchors.map((anchor) => (anchor as HTMLAnchorElement).href));
-    const links = rawAnchors.filter(
-      (href): href is string => href.startsWith('http://') || href.startsWith('https://'),
-    );
     links.push(...extractHttpLinks(descriptionText));
+    const uniqueLinks = [...new Set(links)];
 
     const eCommercePriceChecks = await Promise.all(
-      [...new Set(links)]
+      uniqueLinks
         .filter((link: string) => getECommerceStore(link) !== 'unknown')
         .map(async (link: string) => {
           await validatePublicHttpUrl(link);
-          const pricePage = await context.newPage();
+          const pricePage = await (await getContext()).newPage();
           try {
             const priceResult = await extractECommercePrice(link, pricePage);
             let expectedPrice: number | null = null;
@@ -707,19 +762,19 @@ async function main(
     if (platform === 'youtube') {
       videoId = getYouTubeVideoId(urlVideo) || '';
     } else if (platform === 'tiktok') {
-      videoId = getTikTokVideoId(page.url()) || getTikTokVideoId(urlVideo) || '';
+      videoId = getTikTokVideoId(page?.url() ?? urlVideo) || getTikTokVideoId(urlVideo) || '';
     } else {
       const pathParts = new URL(urlVideo).pathname.split('/').filter(Boolean);
       videoId = pathParts[pathParts.length - 1] || 'post_auditado';
     }
 
 
-      const channel = await findFirstVisible(page, selectors.channel);
+      const channel = page ? await findFirstVisible(page, selectors.channel) : null;
       const channelHref = channel ? await channel.getAttribute('href') : null;
       const channelUrl = channelHref
-        ? new URL(channelHref, page.url()).href
+        ? new URL(channelHref, page?.url() ?? urlVideo).href
         : new URL(urlVideo).origin;
-      const auditedLinks = await Promise.all(links.map((link) => auditLink(link)));
+      const auditedLinks = await Promise.all(uniqueLinks.map((link) => auditLink(link)));
       const brokenLinks = auditedLinks.filter((link) => link.status === 'roto').length;
       const outOfStockLinks = auditedLinks.filter((link) => link.isOutOfStock).length;
       const legalAssessment = assessLegalDisclosure(descriptionText, links);
@@ -748,6 +803,7 @@ async function main(
         plataforma: platform,
         tipo: 'linkAuditor',
         channelUrl,
+        title: videoTitle,
         links: auditedLinks,
         brokenLinks,
         enlacesAgotados: outOfStockLinks,
@@ -780,6 +836,7 @@ async function main(
         enlacesAgotados: outOfStockLinks,
         videoUrl: urlVideo,
         descripcionVideo: descriptionText,
+        tituloVideo: videoTitle,
         enlacesDetectados: auditedLinks.map((link) => link.url),
         warningMessage: scanRecord.warningMessage,
         mensajeError: null,
@@ -843,6 +900,22 @@ async function main(
         } catch (error: unknown) {
           console.error(`No se pudo cerrar la página de la solicitud ${solicitud.id}:`, error);
         }
+      }
+      if (ownedContext) {
+        try {
+          await ownedContext.close();
+        } catch (error: unknown) {
+          console.error(`No se pudo cerrar el contexto de la solicitud ${solicitud.id}:`, error);
+        }
+        ownedContext = undefined;
+      }
+      if (ownedBrowser) {
+        try {
+          await ownedBrowser.close();
+        } catch (error: unknown) {
+          console.error(`No se pudo cerrar el navegador de la solicitud ${solicitud.id}:`, error);
+        }
+        ownedBrowser = undefined;
       }
     }
   }
@@ -1075,32 +1148,41 @@ const context = await browser.newContext({
   }
 }
 
-let immediateBrowserPromise: ReturnType<typeof chromium.launch> | undefined;
+let immediateBrowserQueue: Promise<void> = Promise.resolve();
 
 async function withImmediateBrowserContext<T>(
   callback: (context: BrowserContext) => Promise<T>,
 ): Promise<T> {
-  immediateBrowserPromise ??= chromium.launch({
-    headless: process.env.HEADLESS !== 'false',
-    args: ['--no-sandbox', '--disable-setuid-sandbox'],
+  const previous = immediateBrowserQueue;
+  let releaseQueue!: () => void;
+  immediateBrowserQueue = new Promise<void>((resolve) => {
+    releaseQueue = resolve;
   });
-  let browser: Awaited<ReturnType<typeof chromium.launch>>;
-  try {
-    browser = await immediateBrowserPromise;
-  } catch (error: unknown) {
-    immediateBrowserPromise = undefined;
-    throw error;
-  }
+  await previous;
 
-  const context = await browser.newContext({
-    userAgent:
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-    viewport: { width: 1280, height: 720 },
-  });
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  let context: BrowserContext | undefined;
   try {
+    browser = await chromium.launch({
+      headless: process.env.HEADLESS !== 'false',
+      args: ['--no-sandbox', '--disable-setuid-sandbox'],
+    });
+    context = await browser.newContext({
+      userAgent:
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+      viewport: { width: 1280, height: 720 },
+    });
     return await callback(context);
   } finally {
-    await context.close();
+    try {
+      if (context) await context.close();
+    } finally {
+      try {
+        if (browser) await browser.close();
+      } finally {
+        releaseQueue();
+      }
+    }
   }
 }
 
@@ -1142,9 +1224,7 @@ export async function processAuditImmediately(input: {
   });
 
   try {
-    await withImmediateBrowserContext((context) =>
-      main(context, { monitorId: request.id, userId: input.userId }),
-    );
+    await main(undefined, { monitorId: request.id, userId: input.userId });
   } catch (error: unknown) {
     const message =
       error instanceof Error ? error.message : 'Error desconocido al auditar el video.';
