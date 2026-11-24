@@ -151,11 +151,8 @@ export class StripePaymentService {
         return { id, url: checkoutUrl.toString(), simulated: true };
       }
 
-      const requiredKeyPrefix = isDevelopment ? 'sk_test_' : 'sk_live_';
-      if (!secretKey?.startsWith(requiredKeyPrefix)) {
-        throw new Error(
-          `Stripe configuration error: ${process.env.NODE_ENV === 'production' ? 'production' : 'development'} requires a ${requiredKeyPrefix} secret key.`,
-        );
+      if (!secretKey?.startsWith('sk_test_') && !secretKey?.startsWith('sk_live_')) {
+        throw new Error('Stripe configuration error: STRIPE_SECRET_KEY is missing or invalid.');
       }
 
       const frontendOrigin = getFrontendOrigin(requestOrigin);

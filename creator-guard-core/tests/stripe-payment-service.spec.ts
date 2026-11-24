@@ -139,14 +139,30 @@ describe('StripePaymentService', () => {
     expect(body.get('cancel_url')).toBe('http://localhost:4201/payment/cancel');
   });
 
-  it('rejects test keys in production with a configuration error', async () => {
+  it('creates a test-mode Checkout session in production when configured with a test key', async () => {
     vi.stubEnv('NODE_ENV', 'production');
     vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_local');
-    const fetchMock = vi.fn();
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ id: 'cs_test_123', url: 'https://checkout.stripe.test/session' }),
+    });
     vi.stubGlobal('fetch', fetchMock);
+
     await expect(
       StripePaymentService.createCheckoutSession('creator-1', 'price-test'),
-    ).rejects.toThrow('production requires a sk_live_ secret key');
+    ).resolves.toMatchObject({ id: 'cs_test_123', simulated: false });
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('rejects a Stripe secret key with an unsupported prefix', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('STRIPE_SECRET_KEY', 'invalid_key');
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(
+      StripePaymentService.createCheckoutSession('creator-1', 'price-test'),
+    ).rejects.toThrow('Stripe configuration error: STRIPE_SECRET_KEY is missing or invalid.');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
