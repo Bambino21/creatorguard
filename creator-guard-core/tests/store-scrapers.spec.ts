@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  extractAmazonPrice,
   extractProductPageData,
+  fetchAmazonProductData,
   getECommerceStore,
+  isAmazonBlockedHtml,
 } from '../store-scrapers';
 
 describe('store selection compatibility', () => {
@@ -14,6 +17,50 @@ describe('store selection compatibility', () => {
     ['https://tienda.example/producto/123', 'unknown'],
   ] as const)('maps selector option URL %s to %s', (url, store) => {
     expect(getECommerceStore(url)).toBe(store);
+  });
+});
+
+describe('Amazon México price extraction', () => {
+  it('reads the a-offscreen price inside the core price block', () => {
+    const html =
+      '<div id="corePriceDisplay_desktop_feature_div"><span class="a-price a-text-price"><span class="a-offscreen">$2,499.00</span></span><span class="a-price"><span class="a-offscreen">$1,899.50</span></span></div>';
+    expect(extractAmazonPrice(html).price).toBe(2499);
+  });
+
+  it('reads the legacy priceblock_ourprice element', () => {
+    const html = '<span id="priceblock_ourprice" class="a-size-medium">MXN&nbsp;1,299.90</span>';
+    expect(extractAmazonPrice(html).price).toBe(1299.9);
+  });
+
+  it('reads embedded priceAmount JSON and currency', () => {
+    const html = '<script>{"priceAmount":349.5,"currencyCode":"MXN"}</script>';
+    expect(extractAmazonPrice(html)).toMatchObject({ price: 349.5, currency: 'MXN' });
+  });
+
+  it('falls back to meta tags', () => {
+    expect(
+      extractAmazonPrice('<meta property="product:price:amount" content="799.00">').price,
+    ).toBe(799);
+  });
+
+  it('detects captcha pages and fetches with browser headers', async () => {
+    const captcha = '<html>Escribe los caracteres que ves en esta imagen</html>';
+    expect(isAmazonBlockedHtml(captcha)).toBe(true);
+
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      url: 'https://www.amazon.com.mx/dp/B000000001',
+      text: async () => captcha,
+    })) as unknown as typeof fetch;
+    const { data, blocked } = await fetchAmazonProductData(
+      'https://www.amazon.com.mx/dp/B000000001',
+      fetchMock,
+    );
+    expect(data.price).toBeNull();
+    expect(blocked).toBe(true);
+    const init = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0][1];
+    expect(init.headers['Accept-Language']).toBe('es-MX,es;q=0.9');
+    expect(init.headers['Sec-Fetch-Mode']).toBe('navigate');
   });
 });
 

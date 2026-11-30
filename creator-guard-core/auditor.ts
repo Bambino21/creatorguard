@@ -27,7 +27,12 @@ import { NotificationService } from './services/notification-service';
 import { StripePaymentService } from './services/stripe-payment-service';
 import { createPriceMeasurementResult, dispatchPriceChangeAlert } from './price-history';
 import {
+  AMAZON_PRICE_SELECTORS,
+  BROWSER_HEADERS,
+  BROWSER_USER_AGENT,
+  extractAmazonPrice,
   extractProductPageData,
+  fetchAmazonProductData,
   getECommerceStore,
   type StoreName,
 } from './store-scrapers';
@@ -335,6 +340,21 @@ export async function extractECommercePrice(
 
   try {
     await validatePublicHttpUrl(url);
+
+    if (store === 'amazon') {
+      try {
+        const { data } = await fetchAmazonProductData(url);
+        if (data.price !== null) {
+          result.detectedPrice = data.price;
+          result.currency = data.currency ?? result.currency;
+          result.isAvailable = data.availability !== 'out_of_stock';
+          return result;
+        }
+      } catch (error: unknown) {
+        console.warn(`Fetch de Amazon falló, usando Playwright (${url}):`, error);
+      }
+    }
+
     await protectPageRequests(page);
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20_000 });
     const resolvedStore = getECommerceStore(page.url());
@@ -342,16 +362,14 @@ export async function extractECommercePrice(
       store = resolvedStore;
       result.store = store;
     }
-    const pageData = extractProductPageData(await page.content());
+    const html = await page.content();
+    const pageData =
+      store === 'amazon' ? extractAmazonPrice(html) : extractProductPageData(html);
 
     if (store === 'amazon') {
-      await detectAmazonAccessBlock(page);
+      if (pageData.price === null) await detectAmazonAccessBlock(page);
       result.detectedPrice = parsePrice(
-        await getFirstPriceText(page, [
-          '#corePrice_feature_div .a-price .a-offscreen',
-          '.apexPriceToPay .a-offscreen',
-          '#price_inside_buybox',
-        ]),
+        await getFirstPriceText(page, AMAZON_PRICE_SELECTORS),
       );
     } else if (store === 'mercado_libre') {
       const pageText = await page.locator('body').innerText();
@@ -994,11 +1012,7 @@ async function procesarPrecios(
       console.log('[Playwright] Abriendo pestaña para consultar el precio...');
       await validatePublicHttpUrl(urlProducto);
       pagina = await contexto.newPage();
-      await pagina.setExtraHTTPHeaders({
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        'Accept-Language': 'es-MX,es;q=0.9',
-      });
+      await pagina.setExtraHTTPHeaders(BROWSER_HEADERS);
       const resultadoPrecio = await extractECommercePrice(urlProducto, pagina);
       if (!resultadoPrecio.isAvailable || resultadoPrecio.detectedPrice === null) {
         throw new Error(`No se pudo extraer el precio actual de ${resultadoPrecio.store}.`);
@@ -1109,7 +1123,8 @@ async function ejecutar(): Promise<void> {
     ]
 });
 const context = await browser.newContext({
-    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+    userAgent: BROWSER_USER_AGENT,
+    locale: 'es-MX',
     viewport: { width: 1280, height: 720 }
 });
 

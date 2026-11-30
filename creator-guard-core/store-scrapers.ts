@@ -174,6 +174,109 @@ function readVisibleStockSignal(html: string): ProductPageData['availability'] {
   return null;
 }
 
+export const BROWSER_USER_AGENT =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+export const BROWSER_HEADERS: Record<string, string> = {
+  'User-Agent': BROWSER_USER_AGENT,
+  Accept:
+    'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+  'Accept-Language': 'es-MX,es;q=0.9',
+  'Sec-Fetch-Dest': 'document',
+  'Sec-Fetch-Mode': 'navigate',
+  'Sec-Fetch-Site': 'none',
+  'Sec-Fetch-User': '?1',
+  'Upgrade-Insecure-Requests': '1',
+};
+
+export const AMAZON_PRICE_SELECTORS = [
+  '#corePriceDisplay_desktop_feature_div .a-price .a-offscreen',
+  '#corePrice_feature_div .a-price .a-offscreen',
+  '.apexPriceToPay .a-offscreen',
+  '#priceblock_ourprice',
+  '#priceblock_dealprice',
+  '#price_inside_buybox',
+  '.a-price .a-offscreen',
+  'meta[property="product:price:amount"]',
+];
+
+export function isAmazonBlockedHtml(html: string): boolean {
+  return /Type the characters you see below|Escribe los caracteres que ves|api-services-support@amazon|To discuss automated access to Amazon data|\/errors\/validateCaptcha|automated access/i.test(
+    html,
+  );
+}
+
+function firstAmazonOffscreenPrice(fragment: string): number | null {
+  for (const match of fragment.matchAll(
+    /<span\b[^>]*class=["'][^"']*a-offscreen[^"']*["'][^>]*>\s*([^<]*?)\s*<\/span>/gi,
+  )) {
+    const price = parsePrice(decodeHtmlEntities(match[1] ?? ''));
+    if (price !== null && price > 0) return price;
+  }
+  return null;
+}
+
+export function extractAmazonPrice(html: string): ProductPageData {
+  const fallback = extractProductPageData(html);
+  let price: number | null = null;
+
+  for (const id of [
+    'corePriceDisplay_desktop_feature_div',
+    'corePrice_feature_div',
+    'apex_desktop',
+  ]) {
+    const start = html.search(new RegExp(`id=["']${id}["']`, 'i'));
+    if (start >= 0) {
+      price = firstAmazonOffscreenPrice(html.slice(start, start + 6000));
+      if (price !== null) break;
+    }
+  }
+
+  if (price === null) {
+    const legacy = html.match(
+      /id=["'](?:priceblock_ourprice|priceblock_dealprice|price_inside_buybox)["'][^>]*>\s*([^<]+?)\s*</i,
+    );
+    price = parsePrice(decodeHtmlEntities(legacy?.[1] ?? ''));
+  }
+
+  if (price === null) price = firstAmazonOffscreenPrice(html);
+
+  if (price === null) {
+    const embedded = html.match(/"priceAmount"\s*:\s*"?(\d+(?:[.,]\d+)*)"?/i);
+    price = parsePrice(embedded?.[1] ?? null);
+  }
+
+  const currency =
+    html.match(/"currencyCode"\s*:\s*"([A-Z]{3})"/)?.[1] ?? fallback.currency;
+  const availability =
+    fallback.availability ??
+    (/id=["']outOfStock["']/i.test(html) ? 'out_of_stock' : null);
+
+  return {
+    price: price ?? fallback.price,
+    currency,
+    availability,
+  };
+}
+
+export async function fetchAmazonProductData(
+  url: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ data: ProductPageData; blocked: boolean }> {
+  const response = await fetchImpl(url, {
+    headers: BROWSER_HEADERS,
+    redirect: 'follow',
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (response.url && getECommerceStore(response.url) !== 'amazon') {
+    throw new Error('La respuesta redirigió fuera de Amazon.');
+  }
+  const html = await response.text();
+  const data = extractAmazonPrice(html);
+  const blocked = !response.ok || (data.price === null && isAmazonBlockedHtml(html));
+  return { data, blocked };
+}
+
 export function extractProductPageData(html: string): ProductPageData {
   const jsonLdProducts: ProductPageData[] = [];
   const scripts =
