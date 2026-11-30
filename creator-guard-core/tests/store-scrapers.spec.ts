@@ -1,8 +1,12 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   extractAmazonPrice,
+  extractMercadoLibreId,
   extractProductPageData,
   fetchAmazonProductData,
+  fetchMercadoLibreProductData,
+  fetchProductHtmlViaProxy,
+  fetchWithOptionalProxy,
   getECommerceStore,
   isAmazonBlockedHtml,
 } from '../store-scrapers';
@@ -61,6 +65,131 @@ describe('Amazon México price extraction', () => {
     const init = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0][1];
     expect(init.headers['Accept-Language']).toBe('es-MX,es;q=0.9');
     expect(init.headers['Sec-Fetch-Mode']).toBe('navigate');
+  });
+});
+
+describe('Mercado Libre API extraction', () => {
+  const jsonResponse = (body: unknown, ok = true) =>
+    vi.fn(async () => ({ ok, json: async () => body })) as unknown as typeof fetch;
+
+  it.each([
+    ['https://www.mercadolibre.com.mx/apple-iphone/p/MLM22645512', 'MLM22645512', 'product'],
+    ['https://www.mercadolibre.com.mx/producto/p/MLM22645512?pdp_filters=x', 'MLM22645512', 'product'],
+    ['https://articulo.mercadolibre.com.mx/MLM-123456789-silla-gamer-_JM', 'MLM123456789', 'item'],
+    ['https://www.mercadolibre.com.ar/MLA-987654321-algo', 'MLA987654321', 'item'],
+    ['https://www.mercadolibre.com.co/x/p/MCO1234567', 'MCO1234567', 'product'],
+  ] as const)('detects the id in %s', (url, id, kind) => {
+    expect(extractMercadoLibreId(url)).toEqual({ id, kind });
+  });
+
+  it('returns null for URLs without an id or other stores', () => {
+    expect(extractMercadoLibreId('https://www.mercadolibre.com.mx/ofertas')).toBeNull();
+    expect(extractMercadoLibreId('https://www.amazon.com.mx/dp/B000000001')).toBeNull();
+  });
+
+  it('reads buy_box_winner price from the catalog products API', async () => {
+    const fetchMock = jsonResponse({
+      id: 'MLM22645512',
+      buy_box_winner: {
+        price: 5499,
+        currency_id: 'MXN',
+        permalink: 'https://articulo.mercadolibre.com.mx/MLM-1-x',
+      },
+    });
+    const data = await fetchMercadoLibreProductData(
+      'https://www.mercadolibre.com.mx/apple/p/MLM22645512',
+      fetchMock,
+    );
+    expect(data).toEqual({
+      price: 5499,
+      currency: 'MXN',
+      availability: 'in_stock',
+      permalink: 'https://articulo.mercadolibre.com.mx/MLM-1-x',
+    });
+    expect((fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe(
+      'https://api.mercadolibre.com/products/MLM22645512',
+    );
+  });
+
+  it('reads price and stock from the items API for direct listings', async () => {
+    const fetchMock = jsonResponse({
+      price: 1299.9,
+      currency_id: 'MXN',
+      available_quantity: 0,
+      status: 'active',
+      permalink: 'https://articulo.mercadolibre.com.mx/MLM-123456789-silla',
+    });
+    const data = await fetchMercadoLibreProductData(
+      'https://articulo.mercadolibre.com.mx/MLM-123456789-silla-gamer-_JM',
+      fetchMock,
+    );
+    expect(data).toMatchObject({ price: 1299.9, availability: 'out_of_stock' });
+    expect((fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe(
+      'https://api.mercadolibre.com/items/MLM123456789',
+    );
+  });
+
+  it('returns null so the HTML fallback runs when the API has no price or fails', async () => {
+    const url = 'https://www.mercadolibre.com.mx/x/p/MLM22645512';
+    expect(
+      await fetchMercadoLibreProductData(url, jsonResponse({ buy_box_winner: null })),
+    ).toBeNull();
+    expect(await fetchMercadoLibreProductData(url, jsonResponse({}, false))).toBeNull();
+    const failing = vi.fn(async () => {
+      throw new Error('network');
+    }) as unknown as typeof fetch;
+    expect(await fetchMercadoLibreProductData(url, failing)).toBeNull();
+  });
+});
+
+describe('fetchWithOptionalProxy', () => {
+  const okFetch = () =>
+    vi.fn(async () => ({ ok: true, text: async () => '' })) as unknown as typeof fetch;
+  const calls = (mock: typeof fetch) =>
+    (mock as unknown as ReturnType<typeof vi.fn>).mock.calls;
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('fetches directly with browser headers when SCRAPER_API_KEY is not set', async () => {
+    vi.stubEnv('SCRAPER_API_KEY', '');
+    const mock = okFetch();
+    await fetchWithOptionalProxy('https://www.walmart.com.mx/ip/x/1', undefined, mock);
+    expect(calls(mock)[0][0]).toBe('https://www.walmart.com.mx/ip/x/1');
+    expect(calls(mock)[0][1].headers['Accept-Language']).toBe('es-MX,es;q=0.9');
+  });
+
+  it('routes through ScraperAPI with country_code=mx when the key is set', async () => {
+    vi.stubEnv('SCRAPER_API_KEY', 'secret123');
+    const mock = okFetch();
+    const target = 'https://www.liverpool.com.mx/tienda/pdp/x/1?a=1&b=2';
+    await fetchWithOptionalProxy(target, undefined, mock);
+    expect(calls(mock)[0][0]).toBe(
+      `https://api.scraperapi.com/?api_key=secret123&url=${encodeURIComponent(target)}&country_code=mx`,
+    );
+  });
+
+  it('extracts Amazon prices through the proxy and skips the redirect check', async () => {
+    vi.stubEnv('SCRAPER_API_KEY', 'k');
+    const mock = vi.fn(async () => ({
+      ok: true,
+      url: 'https://api.scraperapi.com/?x',
+      text: async () => '<span id="priceblock_ourprice">$999.00</span>',
+    })) as unknown as typeof fetch;
+    const { data } = await fetchAmazonProductData('https://www.amazon.com.mx/dp/B1', mock);
+    expect(data.price).toBe(999);
+  });
+
+  it('fetchProductHtmlViaProxy returns null without a key and parses with one', async () => {
+    const html = '<meta property="og:price:amount" content="150.00">';
+    const mock = vi.fn(async () => ({ ok: true, text: async () => html })) as unknown as typeof fetch;
+    vi.stubEnv('SCRAPER_API_KEY', '');
+    expect(await fetchProductHtmlViaProxy('https://www.aliexpress.com/item/1.html', mock)).toBeNull();
+    vi.stubEnv('SCRAPER_API_KEY', 'k');
+    expect(
+      await fetchProductHtmlViaProxy('https://www.aliexpress.com/item/1.html', mock),
+    ).toMatchObject({ price: 150 });
   });
 });
 

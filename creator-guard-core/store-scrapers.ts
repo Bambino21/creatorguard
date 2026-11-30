@@ -259,22 +259,158 @@ export function extractAmazonPrice(html: string): ProductPageData {
   };
 }
 
+export async function fetchWithOptionalProxy(
+  targetUrl: string,
+  headers: Record<string, string> = BROWSER_HEADERS,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Response> {
+  const apiKey = process.env['SCRAPER_API_KEY']?.trim();
+  if (!apiKey) {
+    return fetchImpl(targetUrl, {
+      headers,
+      redirect: 'follow',
+      signal: AbortSignal.timeout(15_000),
+    });
+  }
+
+  const proxyUrl = `https://api.scraperapi.com/?api_key=${encodeURIComponent(apiKey)}&url=${encodeURIComponent(targetUrl)}&country_code=mx`;
+  return fetchImpl(proxyUrl, { signal: AbortSignal.timeout(60_000) });
+}
+
+export async function fetchProductHtmlViaProxy(
+  url: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<ProductPageData | null> {
+  if (!process.env['SCRAPER_API_KEY']?.trim()) return null;
+  try {
+    const response = await fetchWithOptionalProxy(url, BROWSER_HEADERS, fetchImpl);
+    if (!response.ok) return null;
+    const data = extractProductPageData(await response.text());
+    return data.price === null ? null : data;
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchAmazonProductData(
   url: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ data: ProductPageData; blocked: boolean }> {
-  const response = await fetchImpl(url, {
-    headers: BROWSER_HEADERS,
-    redirect: 'follow',
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (response.url && getECommerceStore(response.url) !== 'amazon') {
+  const response = await fetchWithOptionalProxy(url, BROWSER_HEADERS, fetchImpl);
+  const usedProxy = Boolean(process.env['SCRAPER_API_KEY']?.trim());
+  if (!usedProxy && response.url && getECommerceStore(response.url) !== 'amazon') {
     throw new Error('La respuesta redirigió fuera de Amazon.');
   }
   const html = await response.text();
   const data = extractAmazonPrice(html);
   const blocked = !response.ok || (data.price === null && isAmazonBlockedHtml(html));
   return { data, blocked };
+}
+
+export interface MercadoLibreId {
+  id: string;
+  kind: 'product' | 'item';
+}
+
+export interface MercadoLibreApiData extends ProductPageData {
+  permalink: string | null;
+}
+
+export function extractMercadoLibreId(url: string): MercadoLibreId | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (getECommerceStore(url) !== 'mercado_libre') return null;
+
+  const path = decodeURIComponent(parsed.pathname);
+  const catalog = path.match(/\/p\/(M[A-Z]{2})-?(\d+)/i);
+  if (catalog) {
+    return { id: `${catalog[1].toUpperCase()}${catalog[2]}`, kind: 'product' };
+  }
+  const item = path.match(/(?:^|[/_-])(M[A-Z]{2})-?(\d{6,})/i);
+  if (item) {
+    return { id: `${item[1].toUpperCase()}${item[2]}`, kind: 'item' };
+  }
+  const wid = parsed.searchParams.get('wid')?.match(/^(M[A-Z]{2})-?(\d+)$/i);
+  if (wid) {
+    return { id: `${wid[1].toUpperCase()}${wid[2]}`, kind: 'item' };
+  }
+  return null;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+export function parseMercadoLibreApiResponse(
+  kind: MercadoLibreId['kind'],
+  json: unknown,
+): MercadoLibreApiData {
+  const empty: MercadoLibreApiData = {
+    price: null,
+    currency: null,
+    availability: null,
+    permalink: null,
+  };
+  const body = asRecord(json);
+  if (!body) return empty;
+
+  if (kind === 'product') {
+    const winner = asRecord(body['buy_box_winner']);
+    const price = parsePrice(winner?.['price'] ?? body['price']);
+    const permalink =
+      typeof winner?.['permalink'] === 'string'
+        ? winner['permalink']
+        : typeof body['permalink'] === 'string'
+          ? body['permalink']
+          : null;
+    return {
+      price,
+      currency:
+        typeof winner?.['currency_id'] === 'string' ? winner['currency_id'] : null,
+      availability: price === null ? null : winner ? 'in_stock' : 'out_of_stock',
+      permalink,
+    };
+  }
+
+  const price = parsePrice(body['price']);
+  const quantity = body['available_quantity'];
+  const status = typeof body['status'] === 'string' ? body['status'] : '';
+  const unavailable =
+    (typeof quantity === 'number' && quantity <= 0) ||
+    (status !== '' && status !== 'active');
+  return {
+    price,
+    currency: typeof body['currency_id'] === 'string' ? body['currency_id'] : null,
+    availability: price === null ? null : unavailable ? 'out_of_stock' : 'in_stock',
+    permalink: typeof body['permalink'] === 'string' ? body['permalink'] : null,
+  };
+}
+
+// Devuelve null si la URL no tiene ID o la API no entrega precio (para usar el fallback HTML).
+export async function fetchMercadoLibreProductData(
+  url: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<MercadoLibreApiData | null> {
+  const ref = extractMercadoLibreId(url);
+  if (!ref) return null;
+  const endpoint = `https://api.mercadolibre.com/${ref.kind === 'product' ? 'products' : 'items'}/${ref.id}`;
+  try {
+    const response = await fetchImpl(endpoint, {
+      headers: { Accept: 'application/json', 'User-Agent': BROWSER_USER_AGENT },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) return null;
+    const data = parseMercadoLibreApiResponse(ref.kind, await response.json());
+    return data.price === null ? null : data;
+  } catch {
+    return null;
+  }
 }
 
 export function extractProductPageData(html: string): ProductPageData {

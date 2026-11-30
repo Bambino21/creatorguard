@@ -33,6 +33,8 @@ import {
   extractAmazonPrice,
   extractProductPageData,
   fetchAmazonProductData,
+  fetchMercadoLibreProductData,
+  fetchProductHtmlViaProxy,
   getECommerceStore,
   type StoreName,
 } from './store-scrapers';
@@ -352,6 +354,26 @@ export async function extractECommercePrice(
         }
       } catch (error: unknown) {
         console.warn(`Fetch de Amazon falló, usando Playwright (${url}):`, error);
+      }
+    }
+
+    if (store === 'mercado_libre') {
+      const apiData = await fetchMercadoLibreProductData(url);
+      if (apiData) {
+        result.detectedPrice = apiData.price;
+        result.currency = apiData.currency ?? result.currency;
+        result.isAvailable = apiData.availability !== 'out_of_stock';
+        return result;
+      }
+    }
+
+    if (store !== 'amazon' && store !== 'mercado_libre') {
+      const proxied = await fetchProductHtmlViaProxy(url);
+      if (proxied) {
+        result.detectedPrice = proxied.price;
+        result.currency = proxied.currency ?? result.currency;
+        result.isAvailable = proxied.availability !== 'out_of_stock';
+        return result;
       }
     }
 
