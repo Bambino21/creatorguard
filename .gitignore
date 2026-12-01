@@ -11,6 +11,19 @@
 npm-debug.log
 yarn-error.log
 
+# Local environment and private credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*firebase-adminsdk*.json
+*serviceAccount*.json
+*service-account*.json
+*credentials*.json
+
 # IDEs and editors
 .idea/
 .project

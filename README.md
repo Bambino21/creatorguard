@@ -1,59 +1,105 @@
-# MiPrimeraApp
+# CreatorGuard
 
-This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 22.2.2.
+CreatorGuard es una aplicación para creadores de contenido que reúne herramientas de auditoría de enlaces, monitoreo de precios, seguimiento de acuerdos con marcas y análisis de divulgaciones comerciales.
 
-## Development server
+**Demo:** [creatorguard-2f508.web.app](https://creatorguard-2f508.web.app)
 
-To start a local development server, run:
+## Funcionalidades
+
+- Auditoría de enlaces y señales de disponibilidad en contenido de plataformas de video.
+- Vigilante de precios con semáforo, historial y alertas de cambios.
+- Seguimiento de acuerdos con marcas y generación de reportes PDF.
+- Análisis de divulgaciones comerciales y gestión de suscripción con Stripe.
+- Notificaciones en la aplicación, con integraciones opcionales para Discord y Telegram.
+
+La disponibilidad de cada integración depende de su configuración y de servicios externos. Algunas tiendas pueden bloquear el acceso automatizado; ScraperAPI es opcional y puede generar costos.
+
+## Arquitectura y stack
+
+| Capa | Tecnologías y responsabilidades |
+| --- | --- |
+| Cliente | Angular 22, TypeScript, Firebase Authentication y Firestore; interfaz web y proyecto Android con Capacitor. |
+| API y procesamiento | Node.js, Express y TypeScript en `creator-guard-core/`; API autenticada y proceso de auditoría y monitoreo. |
+| Datos y servicios | Firebase Admin SDK y Firestore; Stripe, YouTube Data API y notificaciones opcionales. |
+| Extracción | HTTP y Playwright, con proxy ScraperAPI opcional. |
+| Despliegue | Firebase Hosting para el cliente; Docker y Render para el backend. |
+| Pruebas | Vitest para frontend y backend. |
+
+El cliente usa Firebase para autenticación y datos en tiempo real; la API verifica el token del usuario antes de ejecutar operaciones protegidas. El worker procesa solicitudes y actualiza Firestore. Las reglas locales están en `firestore.rules`.
+
+## Instalación local
+
+### Requisitos
+
+- Node.js 24 y npm 11.
+- Un proyecto Firebase propio con Authentication (Google) y Firestore habilitados.
+- Credenciales de Firebase Admin mediante Application Default Credentials o una cuenta de servicio. Mantén las llaves privadas fuera del repositorio.
+- Las integraciones externas requieren sus propias credenciales y configuración; no son necesarias para ejecutar todas las pruebas unitarias.
+
+### Configuración
+
+1. Clona el repositorio e instala las dependencias de ambos proyectos:
+
+   ```bash
+   git clone https://github.com/Bambino21/creatorguard.git
+   cd creatorguard
+   npm ci
+   npm --prefix creator-guard-core ci
+   ```
+
+2. Copia `creator-guard-core/.env.example` a `creator-guard-core/.env` y completa solo las variables necesarias para tu entorno:
+
+   ```bash
+   cp creator-guard-core/.env.example creator-guard-core/.env
+   ```
+
+   En PowerShell: `Copy-Item creator-guard-core\.env.example creator-guard-core\.env`.
+
+   Define `FIREBASE_PROJECT_ID` y autentica Firebase Admin con la identidad del entorno, `GOOGLE_APPLICATION_CREDENTIALS`, `FIREBASE_SERVICE_ACCOUNT_PATH` o `FIREBASE_SERVICE_ACCOUNT_JSON`. Usa únicamente una cuenta de servicio de tu propio proyecto y nunca subas su contenido.
+
+   Para funciones opcionales configura, según corresponda, `YOUTUBE_API_KEY`, `SCRAPER_API_KEY`, las variables de Stripe, `DISCORD_WEBHOOK_URL` y las de Telegram. Consulta `.env.example` para la lista completa y los valores predeterminados del servidor y el worker.
+
+3. Configura los datos **web** de tu propio proyecto Firebase en `src/environments/environment.ts`. El cliente de desarrollo usa `/api` mediante `proxy.conf.json`, que apunta al backend local en el puerto 3000. Para una compilación de producción propia, revisa también `src/environments/environment.prod.ts` y su URL de API.
+
+4. Habilita Google como proveedor de autenticación, autoriza los dominios correspondientes y despliega las reglas de Firestore en tu proyecto. La configuración Firebase del navegador y su API key no son secretos: restringe la clave en Google Cloud y aplica reglas de Firestore adecuadas para proteger los datos.
+
+5. Instala Chromium para Playwright:
+
+   ```bash
+   cd creator-guard-core
+   npx playwright install chromium
+   cd ..
+   ```
+
+### Ejecutar
+
+Desde la raíz, inicia el cliente y la API juntos:
 
 ```bash
-ng serve
+npm run dev:all
 ```
 
-Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files.
-
-## Code scaffolding
-
-Angular CLI includes powerful code scaffolding tools. To generate a new component, run:
+Abre `http://localhost:4200/`. Para procesar también los ciclos periódicos de monitoreo, inicia el worker en otra terminal:
 
 ```bash
-ng generate component component-name
+cd creator-guard-core
+npm run start:bot
 ```
 
-For a complete list of available schematics (such as `components`, `directives`, or `pipes`), run:
+No uses las credenciales ni la configuración de producción para pruebas locales. Algunas funciones, como los pagos y el acceso Premium, requieren configuración adicional en Firebase y Stripe.
+
+## Pruebas y compilación
 
 ```bash
-ng generate --help
+# Frontend
+npm test -- --watch=false
+npm run build
+
+# Backend
+npm --prefix creator-guard-core test
+npm --prefix creator-guard-core run build
 ```
 
-## Building
+## Seguridad
 
-To build the project run:
-
-```bash
-ng build
-```
-
-This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
-
-## Running unit tests
-
-To execute unit tests with the [Vitest](https://vitest.dev/) test runner, use the following command:
-
-```bash
-ng test
-```
-
-## Running end-to-end tests
-
-For end-to-end (e2e) testing, run:
-
-```bash
-ng e2e
-```
-
-Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
-
-## Additional Resources
-
-For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.
+No incluyas archivos `.env`, llaves de servicio, tokens ni credenciales en commits, imágenes Docker o capturas. Guarda los secretos en variables de entorno del proveedor de despliegue. Antes de publicar un repositorio, revisa también su historial completo y rota cualquier credencial expuesta.
