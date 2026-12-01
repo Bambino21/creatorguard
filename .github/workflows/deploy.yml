@@ -12,6 +12,7 @@ on:
   pull_request_review:
     types:
       - submitted
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -54,6 +55,9 @@ jobs:
         working-directory: creator-guard-core
         run: npm exec vitest -- run --config vitest.config.ts
 
+      - name: Run frontend unit tests
+        run: npm test -- --watch=false
+
       - name: Build Angular production bundle
         run: npm run build -- --configuration production
 
@@ -66,7 +70,7 @@ jobs:
           retention-days: 1
 
   CD_Deploy:
-    if: github.event_name == 'push' && contains(fromJSON('["main", "master"]'), github.ref_name)
+    if: github.event_name == 'workflow_dispatch' && contains(fromJSON('["main", "master"]'), github.ref_name)
     needs: CI_Validation
     runs-on: ubuntu-latest
     timeout-minutes: 15
