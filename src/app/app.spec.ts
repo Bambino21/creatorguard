@@ -659,6 +659,55 @@ describe('App', () => {
     fixture.destroy();
   });
 
+  it('should fall back to the API when Firestore rejects a price-watch deletion', async () => {
+    const fixture = TestBed.createComponent(App);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    deleteDocMock.mockRejectedValueOnce(new Error('permission-denied'));
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response('{}', { status: 200 }));
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    (fixture.componentInstance as unknown as { usuarioActual: unknown }).usuarioActual = {
+      uid: 'user-1',
+      getIdToken: vi.fn().mockResolvedValue('test-id-token'),
+    };
+
+    await fixture.componentInstance.eliminarTarjeta('price-request-1');
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.stringContaining('/api/price-watchdog/price-request-1'),
+      expect.objectContaining({ method: 'DELETE' }),
+    );
+    expect(alertSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+    fixture.destroy();
+  });
+
+  it('should explain blocked price extraction instead of calling the link broken', () => {
+    const fixture = TestBed.createComponent(App);
+    const base = {
+      id: 'p1',
+      userId: 'u',
+      urlVideo: 'https://www.mercadolibre.com.mx/x/p/MLM1',
+      precioEsperado: 1,
+      historialPrecios: [],
+      resultadoSemaforo: 'error' as const,
+    };
+    expect(
+      fixture.componentInstance.esErrorDeLecturaDePrecio({
+        ...base,
+        mensajeSemaforo: 'No se pudo extraer el precio actual de mercado_libre.',
+      }),
+    ).toBe(true);
+    expect(
+      fixture.componentInstance.esErrorDeLecturaDePrecio({
+        ...base,
+        mensajeSemaforo: 'La página respondió 404.',
+      }),
+    ).toBe(false);
+    fixture.destroy();
+  });
+
   it('should leave a price-watch card untouched when deletion is cancelled', async () => {
     const fixture = TestBed.createComponent(App);
     vi.spyOn(window, 'confirm').mockReturnValue(false);

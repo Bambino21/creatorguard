@@ -28,6 +28,7 @@ import { StripePaymentService } from './services/stripe-payment-service';
 import { createPriceMeasurementResult, dispatchPriceChangeAlert } from './price-history';
 import {
   AMAZON_PRICE_SELECTORS,
+  cleanMercadoLibreUrl,
   BROWSER_HEADERS,
   BROWSER_USER_AGENT,
   extractAmazonPrice,
@@ -342,6 +343,9 @@ export async function extractECommercePrice(
 
   try {
     await validatePublicHttpUrl(url);
+    if (store === 'mercado_libre') {
+      url = cleanMercadoLibreUrl(url);
+    }
 
     if (store === 'amazon') {
       try {
@@ -367,7 +371,7 @@ export async function extractECommercePrice(
       }
     }
 
-    if (store !== 'amazon' && store !== 'mercado_libre') {
+    if (store !== 'amazon') {
       const proxied = await fetchProductHtmlViaProxy(url);
       if (proxied) {
         result.detectedPrice = proxied.price;

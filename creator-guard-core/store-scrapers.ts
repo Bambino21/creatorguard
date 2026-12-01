@@ -413,6 +413,70 @@ export async function fetchMercadoLibreProductData(
   }
 }
 
+export function cleanMercadoLibreUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    if (getECommerceStore(url) !== 'mercado_libre') return url;
+    parsed.hash = '';
+    parsed.search = '';
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}
+
+function findPreloadedPrice(value: unknown, depth = 0): ProductPageData | null {
+  if (depth > 12 || value === null || typeof value !== 'object') return null;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = findPreloadedPrice(item, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const priceField = record['price'] ?? record['current_price'];
+  const nested = asRecord(priceField);
+  const price = parsePrice(nested ? nested['value'] : priceField);
+  if (price !== null && price > 0) {
+    const currencyField = nested?.['currency_id'] ?? record['currency_id'];
+    return {
+      price,
+      currency: typeof currencyField === 'string' ? currencyField : null,
+      availability: null,
+    };
+  }
+  for (const child of Object.values(record)) {
+    const found = findPreloadedPrice(child, depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
+
+export function extractPreloadedStatePrice(html: string): ProductPageData | null {
+  const marker = html.match(/__PRELOADED_STATE__\s*=\s*/);
+  if (!marker || marker.index === undefined) return null;
+  const rest = html.slice(marker.index + marker[0].length);
+  const end = rest.search(/<\/script>/i);
+  const raw = (end >= 0 ? rest.slice(0, end) : rest).trim().replace(/;\s*$/, '');
+  try {
+    const found = findPreloadedPrice(JSON.parse(raw) as unknown);
+    if (found) return found;
+  } catch {
+    // El JSON puede venir truncado o con JS; se intenta con una expresión regular.
+  }
+  const loose = raw.match(
+    /"(?:price|current_price)"\s*:\s*(?:\{[^{}]*?"value"\s*:\s*)?"?(\d+(?:\.\d+)?)"?/,
+  );
+  const price = parsePrice(loose?.[1] ?? null);
+  if (price === null || price <= 0) return null;
+  return {
+    price,
+    currency: raw.match(/"currency_id"\s*:\s*"([A-Z]{3})"/)?.[1] ?? null,
+    availability: null,
+  };
+}
+
 export function extractProductPageData(html: string): ProductPageData {
   const jsonLdProducts: ProductPageData[] = [];
   const scripts =
@@ -430,9 +494,13 @@ export function extractProductPageData(html: string): ProductPageData {
   const structuredProduct =
     jsonLdProducts.find((candidate) => candidate.price !== null) ?? jsonLdProducts[0];
   const meta = getMetaProductData(html);
+  const preloaded =
+    structuredProduct?.price == null && meta.price === null
+      ? extractPreloadedStatePrice(html)
+      : null;
   return {
-    price: structuredProduct?.price ?? meta.price,
-    currency: structuredProduct?.currency ?? meta.currency,
+    price: structuredProduct?.price ?? meta.price ?? preloaded?.price ?? null,
+    currency: structuredProduct?.currency ?? meta.currency ?? preloaded?.currency ?? null,
     availability:
       structuredProduct?.availability ??
       meta.availability ??

@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  cleanMercadoLibreUrl,
   extractAmazonPrice,
   extractMercadoLibreId,
+  extractPreloadedStatePrice,
   extractProductPageData,
   fetchAmazonProductData,
   fetchMercadoLibreProductData,
@@ -139,6 +141,40 @@ describe('Mercado Libre API extraction', () => {
       throw new Error('network');
     }) as unknown as typeof fetch;
     expect(await fetchMercadoLibreProductData(url, failing)).toBeNull();
+  });
+  it('falls back (null) on 401/403 from the Mercado Libre API', async () => {
+    const url = 'https://www.mercadolibre.com.mx/x/p/MLM22645512';
+    for (const status of [401, 403]) {
+      const mock = vi.fn(async () => ({
+        ok: false,
+        status,
+        json: async () => ({ message: 'forbidden' }),
+      })) as unknown as typeof fetch;
+      expect(await fetchMercadoLibreProductData(url, mock)).toBeNull();
+    }
+  });
+
+  it('strips tracking params and fragments from Mercado Libre URLs', () => {
+    expect(
+      cleanMercadoLibreUrl(
+        'https://www.mercadolibre.com.mx/x/p/MLM22645512?pdp_filters=a:b#polycard_client=search',
+      ),
+    ).toBe('https://www.mercadolibre.com.mx/x/p/MLM22645512');
+    expect(cleanMercadoLibreUrl('https://www.amazon.com.mx/dp/B1?th=1')).toBe(
+      'https://www.amazon.com.mx/dp/B1?th=1',
+    );
+  });
+
+  it('reads the price from __PRELOADED_STATE__ when no JSON-LD or meta exists', () => {
+    const html =
+      '<script>window.__PRELOADED_STATE__ = {"initialState":{"components":{"price":{"price":{"value":4599,"currency_id":"MXN"}}}}};</script>';
+    expect(extractProductPageData(html)).toMatchObject({ price: 4599, currency: 'MXN' });
+  });
+
+  it('falls back to a loose regex for malformed __PRELOADED_STATE__', () => {
+    const html =
+      '<script>window.__PRELOADED_STATE__ = {"price":1250.5,"currency_id":"MXN", oops</script>';
+    expect(extractPreloadedStatePrice(html)).toMatchObject({ price: 1250.5, currency: 'MXN' });
   });
 });
 

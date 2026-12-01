@@ -29,6 +29,7 @@ type ProcessAuditRequest = (input: {
 }) => Promise<ProcessedRequest>;
 type ProcessPriceRequest = (input: PriceRequest & { userId: string }) => Promise<ProcessedRequest>;
 type ValidateUrl = (url: string) => Promise<URL>;
+type DeletePriceRequest = (userId: string, requestId: string) => Promise<'deleted' | 'forbidden'>;
 
 const STORE_OPTIONS = new Set([
   'Amazon',
@@ -54,8 +55,43 @@ export function createImmediateProcessingRouter(
   processAuditRequest: ProcessAuditRequest,
   processPriceRequest: ProcessPriceRequest,
   validateUrl: ValidateUrl = validatePublicHttpUrl,
+  deletePriceRequest?: DeletePriceRequest,
 ): Router {
   const router = Router();
+
+  router.delete('/price-watchdog/:id', async (req, res) => {
+    let user: AuthenticatedUser;
+    try {
+      const authenticated = await getAuthenticatedUser(req.get('authorization'), verifyIdToken);
+      if (!authenticated) {
+        res.status(401).json({ error: 'Inicia sesión antes de eliminar un monitoreo.' });
+        return;
+      }
+      user = authenticated;
+    } catch (error: unknown) {
+      console.warn('Se rechazó una eliminación de precio con un token inválido:', error);
+      res.status(401).json({ error: 'La sesión de usuario no es válida.' });
+      return;
+    }
+
+    const requestId = req.params['id'];
+    if (!deletePriceRequest || typeof requestId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(requestId)) {
+      res.status(400).json({ error: 'El identificador del monitoreo no es válido.' });
+      return;
+    }
+
+    try {
+      const outcome = await deletePriceRequest(user.uid, requestId);
+      if (outcome === 'forbidden') {
+        res.status(403).json({ error: 'Este monitoreo no te pertenece.' });
+        return;
+      }
+      res.status(200).json({ id: requestId, deleted: true });
+    } catch (error: unknown) {
+      console.error(`No se pudo eliminar el monitoreo ${requestId} de ${user.uid}:`, error);
+      res.status(500).json({ error: 'No se pudo eliminar el monitoreo.' });
+    }
+  });
 
   router.post('/audit', async (req, res) => {
     let user: AuthenticatedUser;

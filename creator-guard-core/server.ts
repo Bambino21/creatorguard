@@ -58,6 +58,15 @@ app.use(
     },
     processAuditImmediately,
     processPriceImmediately,
+    undefined,
+    async (userId, requestId) => {
+      const ref = firestore.collection('solicitudes_precios').doc(requestId);
+      const snapshot = await ref.get();
+      if (!snapshot.exists) return 'deleted';
+      if (snapshot.data()?.['userId'] !== userId) return 'forbidden';
+      await ref.delete();
+      return 'deleted';
+    },
   ),
 );
 app.use(

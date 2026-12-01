@@ -43,6 +43,50 @@ afterEach(async () => {
 });
 
 describe('immediate processing routes', () => {
+  async function deleteRequest(
+    router: ReturnType<typeof createImmediateProcessingRouter>,
+    path: string,
+  ): Promise<Response> {
+    const app = express();
+    app.use('/api', router);
+    const server = app.listen(0, '127.0.0.1');
+    servers.push(server);
+    await new Promise<void>((resolve) => server.once('listening', resolve));
+    const address = server.address() as AddressInfo;
+    return fetch(`http://127.0.0.1:${address.port}/api/${path}`, {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer valid-token' },
+    });
+  }
+
+  it('deletes an owned price-watch request through DELETE /price-watchdog/:id', async () => {
+    const remove = vi.fn().mockResolvedValue('deleted');
+    const router = createImmediateProcessingRouter(
+      async () => ({ uid: 'creator-1' }),
+      async () => null,
+      vi.fn(),
+      vi.fn(),
+      async (url) => new URL(url),
+      remove,
+    );
+    const response = await deleteRequest(router, 'price-watchdog/price-1');
+    expect(response.status).toBe(200);
+    expect(remove).toHaveBeenCalledWith('creator-1', 'price-1');
+  });
+
+  it('rejects deleting a request owned by another user', async () => {
+    const router = createImmediateProcessingRouter(
+      async () => ({ uid: 'creator-1' }),
+      async () => null,
+      vi.fn(),
+      vi.fn(),
+      async (url) => new URL(url),
+      vi.fn().mockResolvedValue('forbidden'),
+    );
+    const response = await deleteRequest(router, 'price-watchdog/price-2');
+    expect(response.status).toBe(403);
+  });
+
   it('authenticates, binds the audit request to the user, and returns its processed state', async () => {
     const processAudit = vi.fn().mockResolvedValue({
       id: 'audit-1',

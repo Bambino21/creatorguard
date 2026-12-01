@@ -1822,7 +1822,15 @@
             ⚠️ ¡El precio cambió! Revisa la recomendación y avisa a tu comunidad.
           </p>
           <p
-            *ngIf="tarjeta.resultadoSemaforo === 'error'"
+            *ngIf="tarjeta.resultadoSemaforo === 'error' && esErrorDeLecturaDePrecio(tarjeta)"
+            class="semaphore-recommendation semaphore-recommendation-error"
+          >
+            ⚠️ No se pudo leer el precio automáticamente (la tienda bloqueó el escaneo
+            automático o requiere proxy activo). Revisa el producto manualmente; seguiremos
+            intentándolo.
+          </p>
+          <p
+            *ngIf="tarjeta.resultadoSemaforo === 'error' && !esErrorDeLecturaDePrecio(tarjeta)"
             class="semaphore-recommendation semaphore-recommendation-error"
           >
             🚨 ¡Acción requerida! El enlace está inaccesible o roto en la tienda. Tus seguidores

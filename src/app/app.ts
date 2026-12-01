@@ -1172,24 +1172,66 @@ export class App implements OnInit, OnDestroy {
     }
   }
 
+  esErrorDeLecturaDePrecio(card: PriceWatchdogCard): boolean {
+    const message = card.mensajeSemaforo ?? '';
+    return (
+      /no se pudo extraer el precio|captcha|bloque/i.test(message) &&
+      !/\b404\b|no encontrad|not found|roto/i.test(message)
+    );
+  }
+
   async eliminarTarjeta(id: string): Promise<void> {
     if (!window.confirm('¿Estás seguro de que deseas eliminar este monitoreo?')) {
       return;
     }
 
     const auditCard = this.auditErrors.find((error) => error.id === id);
-    const collectionName = auditCard?.collectionName ?? 'solicitudes_precios';
+    const isPriceCard = this.priceWatchdogResults.some((card) => card.id === id);
+    const collectionName =
+      !isPriceCard && auditCard ? auditCard.collectionName : 'solicitudes_precios';
 
     this.deletingCardIds.add(id);
     try {
       await new Promise((resolve) => setTimeout(resolve, PRICE_CARD_EXIT_TRANSITION_MS));
-      await deleteDoc(doc(this.db, collectionName, id));
+      try {
+        await deleteDoc(doc(this.db, collectionName, id));
+      } catch (firestoreError: unknown) {
+        if (collectionName !== 'solicitudes_precios') {
+          throw firestoreError;
+        }
+        console.warn(
+          `Firestore rechazó eliminar ${id}; se reintenta con la API:`,
+          firestoreError,
+        );
+        await this.eliminarMonitoreoPrecioPorApi(id);
+      }
+      if (collectionName === 'solicitudes_precios') {
+        this.priceWatchdogResults = this.priceWatchdogResults.filter((card) => card.id !== id);
+      }
     } catch (error: unknown) {
-      console.error(`No se pudo eliminar la tarjeta ${id} de Firestore:`, error);
+      console.error(`No se pudo eliminar la tarjeta ${id}:`, error);
       window.alert('No se pudo eliminar la tarjeta. Inténtalo de nuevo.');
     } finally {
       this.deletingCardIds.delete(id);
       this.changeDetector.markForCheck();
+    }
+  }
+
+  private async eliminarMonitoreoPrecioPorApi(id: string): Promise<void> {
+    const user = this.usuarioActual;
+    if (!user) {
+      throw new Error('La sesión de usuario ya no está disponible.');
+    }
+    const idToken = await user.getIdToken();
+    const response = await fetch(
+      `${this.apiBaseUrl}/api/price-watchdog/${encodeURIComponent(id)}`,
+      {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${idToken}` },
+      },
+    );
+    if (!response.ok) {
+      throw new Error(await getApiResponseError(response));
     }
   }
 
