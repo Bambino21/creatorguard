@@ -166,45 +166,26 @@ export class App implements OnInit, OnDestroy {
     {
       number: '1',
       icon: '🔗',
-      title: '1. Revisor de Enlaces Rotos y Agotados',
-      originalName: 'Link Auditor',
+      title: '1. Analiza tu Video',
+      originalName: 'Enlaces y aviso legal',
       colorClasses: 'guide-blue border-blue-500 bg-blue-50/70',
       badgeClasses: 'badge-blue bg-blue-600 text-white',
       purpose:
-        'Si recomiendas un producto en tu video y la página deja de existir o el producto se agota, pierdes comisiones cada vez que alguien hace clic.',
+        'Revisa tus enlaces y detecta posibles avisos de publicidad faltantes en un solo análisis.',
       supportedSources:
         'Videos de YouTube, TikTok, Instagram, Facebook o Snapchat; revisa enlaces de Amazon, Mercado Libre, Walmart, AliExpress y cualquier tienda online.',
       steps: [
         'Copia el enlace de tu video o publicación en YouTube, TikTok, Instagram, Facebook o Snapchat.',
-        'Pégalo en el cuadro “URL del video” y presiona “Auditar video”.',
-        'Si algún enlace está caído o el producto se agotó, la app te avisa en rojo para que lo cambies por uno disponible.',
+        'Pégalo en el cuadro “URL del video” y presiona “Analizar mi video”.',
+        'Revisa los enlaces afectados y, si se detecta riesgo legal, añade un aviso como #publicidad.',
       ],
       example:
         'Tu video de TikTok recomienda una cafetera. Si la página del producto deja de funcionar o se agota, CreatorGuard te avisa para cambiar el enlace.',
     },
     {
       number: '2',
-      icon: '💸',
-      title: '2. Vigilante de Precios de Productos',
-      originalName: 'Price Watchdog',
-      colorClasses: 'guide-emerald border-emerald-500 bg-emerald-50/70',
-      badgeClasses: 'badge-emerald bg-emerald-600 text-white',
-      purpose:
-        'Si hiciste una reseña diciendo “este producto cuesta $300” y la tienda le sube o baja el precio, tus seguidores se confunden o puedes perder ventas.',
-      supportedSources:
-        'Precios con lectura específica en Amazon, Mercado Libre, Walmart y Liverpool; otras tiendas, como AliExpress, solo si muestran el precio en un formato compatible.',
-      steps: [
-        'Pega el enlace del producto (Amazon, Mercado Libre, Walmart, Liverpool, AliExpress u otra tienda online).',
-        'Escribe el precio actual y elige la tienda.',
-        'Presiona “Vigilar precio”; la app lo revisará automáticamente y te avisará si el precio cambia.',
-      ],
-      example:
-        'Recomendaste unos audífonos a $300 en Amazon. Si el precio cambia, recibirás una alerta para revisar tu recomendación.',
-    },
-    {
-      number: '3',
       icon: '🤝',
-      title: '3. Control de Patrocinios Vencidos',
+      title: '2. Control de Patrocinios Vencidos',
       originalName: 'Brand Deal Tracker',
       colorClasses: 'guide-amber border-amber-500 bg-amber-50/70',
       badgeClasses: 'badge-amber bg-amber-600 text-white',
@@ -219,25 +200,6 @@ export class App implements OnInit, OnDestroy {
       ],
       example:
         'Tu acuerdo con una marca vence el 30 de junio. Si el enlace sigue en tu video, CreatorGuard te avisa para que lo retires o negocies una renovación.',
-    },
-    {
-      number: '4',
-      icon: '🛡️',
-      title: '4. Semáforo Legal de Publicidad',
-      originalName: 'Disclosures Compliance',
-      colorClasses: 'guide-rose border-rose-500 bg-rose-50/70',
-      badgeClasses: 'badge-rose bg-rose-600 text-white',
-      purpose:
-        'Por ley, si una marca te pagó o te regaló un producto, debes avisarlo en la descripción o te pueden multar.',
-      supportedSources:
-        'Revisa descripciones de YouTube, TikTok, Instagram, Facebook y Snapchat. X/Twitter, blogs y otras páginas aún no se admiten como fuentes de video.',
-      steps: [
-        'Al auditar tu video, la app lee automáticamente la descripción y busca marcas o promociones.',
-        'Si detecta una marca sin aviso legal, enciende el Semáforo Rojo: “Peligro de multa”.',
-        'Copia la etiqueta #publicidad que te sugiere la app y pégala en tu descripción para pasar al Semáforo Verde.',
-      ],
-      example:
-        'Mencionas una marca que te pagó, pero no incluyes un aviso. La app te recomienda agregar #publicidad.',
     },
   ];
   readonly supportedVideoPlatforms =
@@ -658,10 +620,10 @@ export class App implements OnInit, OnDestroy {
 
   tituloAlerta(tipo: string): string {
     switch (this.categoriaAlerta(tipo)) {
-      case 'precios': return '#2 Vigilante de Precios';
-      case 'contratos': return '#3 Control de Patrocinios';
-      case 'enlaces': return '#1 Revisor de Enlaces';
-      case 'legal': return '#4 Semáforo Legal';
+      case 'precios': return 'Vigilante de Precios';
+      case 'contratos': return '#2 Control de Patrocinios';
+      case 'enlaces': return '#1 Análisis de video · Enlaces';
+      case 'legal': return '#1 Análisis de video · Aviso legal';
       default: return 'Aviso para ti';
     }
   }

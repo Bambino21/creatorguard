@@ -171,6 +171,44 @@ describe('App', () => {
     }
   });
 
+  it('unifies video analysis and keeps the price form unavailable in both plan views', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    for (const premium of [false, true]) {
+      fixture.componentInstance.previewPremiumOverride = premium;
+      fixture.detectChanges();
+      const element: HTMLElement = fixture.nativeElement;
+      expect(element.textContent).toContain('1. Analiza tu Video');
+      expect(element.textContent).toContain('2. Control de Patrocinios Vencidos');
+      expect(element.textContent).toContain('Próximamente: Vigilante Automático de Precios');
+      expect(element.querySelector('.legal-text-accordion .legal-analysis-form')).not.toBeNull();
+      expect(element.querySelector('[name="productUrl"]')).toBeNull();
+    }
+    fixture.destroy();
+  });
+
+  it('does not present missing audit results or zero links as a successful check', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const listener = getSnapshotListener<{
+      docs: Array<{ id: string; data: () => Record<string, unknown> }>;
+    }>('monitores');
+    if (!listener) throw new Error('Audit listener missing');
+    listener({ docs: [
+      { id: 'zero', data: () => ({ userId: 'user-1', tipo: 'linkAuditor', url: 'https://youtu.be/abcdefghijk', status: 'PROCESADO', enlacesTotales: 0 }) },
+      { id: 'missing', data: () => ({ userId: 'user-1', tipo: 'linkAuditor', url: 'https://youtu.be/abcdefghijl', status: 'PROCESADO', enlacesTotales: 2 }) },
+    ] });
+    fixture.detectChanges();
+    const cards: NodeListOf<HTMLElement> = fixture.nativeElement.querySelectorAll('.audit-error-card');
+    expect(cards[0].textContent).toContain('No encontramos enlaces');
+    expect(cards[1].textContent).toContain('resultado completo de los enlaces no está disponible');
+    for (const card of cards) {
+      expect(card.textContent).not.toContain('Todos tus enlaces funcionan bien');
+      expect(card.textContent).toContain('La revisión legal aún no está disponible');
+    }
+    fixture.destroy();
+  });
+
   it('should create, list, complete, and delete contracts for the signed-in user', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
@@ -356,10 +394,10 @@ describe('App', () => {
     const cards: NodeListOf<HTMLElement> = fixture.nativeElement.querySelectorAll('.creator-alert');
     expect(cards).toHaveLength(4);
     for (const [index, css, label] of [
-      [0, 'alert-price', '#2 Vigilante de Precios'],
-      [1, 'alert-contract', '#3 Control de Patrocinios'],
-      [2, 'alert-link', '#1 Revisor de Enlaces'],
-      [3, 'alert-legal', '#4 Semáforo Legal'],
+      [0, 'alert-price', 'Vigilante de Precios'],
+      [1, 'alert-contract', '#2 Control de Patrocinios'],
+      [2, 'alert-link', '#1 Análisis de video · Enlaces'],
+      [3, 'alert-legal', '#1 Análisis de video · Aviso legal'],
     ] as const) {
       expect(cards[index].classList.contains(css)).toBe(true);
       expect(cards[index].textContent).toContain(label);
@@ -399,11 +437,15 @@ describe('App', () => {
     expect(html).toContain('Enlace roto: https://shop.example/roto');
     expect(html).toContain('✓ Todos tus enlaces funcionan bien');
     expect(html).not.toContain('PROCESADO');
-    expect(html).toContain('Peligro de multa: menciona una marca sin aviso legal');
+    expect(html).toContain('Posible riesgo de multa');
     expect(html).toContain('Sin riesgo legal detectado');
     const clipboard = { writeText: vi.fn().mockResolvedValue(undefined) };
     vi.stubGlobal('navigator', { clipboard });
-    const button: HTMLButtonElement = fixture.nativeElement.querySelector('.legal-video-risk button');
+    const cards: NodeListOf<HTMLElement> = fixture.nativeElement.querySelectorAll('.audit-error-card');
+    expect(cards).toHaveLength(2);
+    expect(cards[0].querySelectorAll('.audit-result-column')).toHaveLength(2);
+    expect(cards[1].querySelectorAll('.audit-result-column')).toHaveLength(2);
+    const button: HTMLButtonElement = cards[0].querySelector('.copy-disclosure-button')!;
     button.click();
     await fixture.whenStable();
     expect(clipboard.writeText).toHaveBeenCalledWith('#publicidad');
@@ -1012,136 +1054,39 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('#dashboard-quick-guide .guide-card')).toBeTruthy();
     expect(
       fixture.nativeElement.querySelectorAll('#dashboard-quick-guide .guide-how-to'),
-    ).toHaveLength(4);
+    ).toHaveLength(2);
     fixture.componentInstance.toggleQuickGuide();
     fixture.detectChanges();
     expect(quickGuide?.hidden).toBe(true);
     fixture.destroy();
   });
 
-  it('should explain all four tools and their instructions before sign-in', () => {
+  it('explains the two active tools before sign-in', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
-    const authListener = onAuthStateChangedMock.mock.calls[0]?.[1] as
-      | ((user: unknown) => void)
-      | undefined;
-
-    if (!authListener) {
-      throw new Error('Firebase Auth state listener was not registered');
-    }
-
+    const authListener = onAuthStateChangedMock.mock.calls[0]?.[1] as ((user: unknown) => void) | undefined;
+    if (!authListener) throw new Error('Firebase Auth state listener was not registered');
     authListener(null);
     fixture.detectChanges();
-    const guide = fixture.nativeElement.querySelector('.auth-welcome .product-guide');
-
-    expect(guide?.textContent).toContain(
-      '¿Qué es CreatorGuard? Tu asistente para no perder dinero ni recibir multas en tus videos',
-    );
-    expect(guide?.textContent).toContain(
-      'Si subes videos recomendando productos o trabajando con marcas, CreatorGuard revisa tus descripciones por ti y te avisa cuando algo falla.',
-    );
-    expect(guide?.textContent).toContain('¿Cómo funciona cada herramienta?');
-    expect(guide?.querySelectorAll('.guide-card')).toHaveLength(4);
-    expect(guide?.textContent).toContain('1. Revisor de Enlaces Rotos y Agotados (Link Auditor)');
-    expect(guide?.textContent).toContain(
-      '2. Vigilante de Precios de Productos (Price Watchdog)',
-    );
-    expect(guide?.textContent).toContain(
-      '3. Control de Patrocinios Vencidos (Brand Deal Tracker)',
-    );
-    expect(guide?.textContent).toContain(
-      '4. Semáforo Legal de Publicidad (Disclosures Compliance)',
-    );
-    expect(guide?.textContent).toContain('¿Para qué sirve?');
-    expect(guide?.querySelectorAll('.guide-how-to')).toHaveLength(4);
-    expect(guide?.querySelectorAll('.guide-how-to ol li')).toHaveLength(12);
-    expect(guide?.textContent).toContain('¿Cómo se usa esta herramienta?');
-    expect(guide?.textContent).toContain('Ejemplo:');
-    expect(guide?.textContent).toContain('URL del video');
-    expect(guide?.textContent).toContain('Vigilar precio');
-    expect(guide?.textContent).toContain('#publicidad');
-    expect(guide?.textContent).toContain('YouTube, TikTok, Instagram, Facebook y Snapchat');
-    expect(guide?.textContent).toContain('X/Twitter, blogs');
-    expect(guide?.textContent).toContain('Amazon, Mercado Libre, Walmart y Liverpool');
-    expect(guide?.textContent).toContain('AliExpress y otras tiendas');
-    expect(guide?.querySelectorAll('.guide-source-scope')).toHaveLength(4);
-    expect(guide?.textContent).toContain('revisa enlaces de Amazon, Mercado Libre, Walmart');
-    expect(guide?.textContent).toContain('no se admiten como fuentes de video');
-    const toolCards = Array.from(guide?.querySelectorAll('[data-tool-order]') ?? []) as HTMLElement[];
-    expect(toolCards.map((card) => card.dataset['toolOrder'])).toEqual(['1', '2', '3', '4']);
-    expect(toolCards[0]?.classList.contains('border-blue-500')).toBe(true);
-    expect(toolCards[0]?.classList.contains('bg-blue-50/70')).toBe(true);
-    expect(toolCards[0]?.querySelector('.tool-number-badge')?.classList.contains('bg-blue-600')).toBe(
-      true,
-    );
-    expect(toolCards[1]?.classList.contains('border-emerald-500')).toBe(true);
-    expect(toolCards[1]?.classList.contains('bg-emerald-50/70')).toBe(true);
-    expect(
-      toolCards[1]?.querySelector('.tool-number-badge')?.classList.contains('bg-emerald-600'),
-    ).toBe(true);
-    expect(toolCards[2]?.classList.contains('border-amber-500')).toBe(true);
-    expect(toolCards[2]?.classList.contains('bg-amber-50/70')).toBe(true);
-    expect(toolCards[2]?.querySelector('.tool-number-badge')?.classList.contains('bg-amber-600')).toBe(
-      true,
-    );
-    expect(toolCards[3]?.classList.contains('border-rose-500')).toBe(true);
-    expect(toolCards[3]?.classList.contains('bg-rose-50/70')).toBe(true);
-    expect(toolCards[3]?.querySelector('.tool-number-badge')?.classList.contains('bg-rose-600')).toBe(
-      true,
-    );
+    const guide: HTMLElement = fixture.nativeElement.querySelector('.auth-welcome .product-guide');
+    expect(guide.querySelectorAll('.guide-card')).toHaveLength(2);
+    expect(guide.textContent).toContain('1. Analiza tu Video');
+    expect(guide.textContent).toContain('2. Control de Patrocinios Vencidos');
+    expect(guide.textContent).toContain('#publicidad');
+    expect(guide.querySelectorAll('.guide-how-to ol li')).toHaveLength(6);
     fixture.destroy();
   });
 
-  it('should render dashboard tools in order with matching color badges', () => {
+  it('shows video analysis before sponsorships and the coming-soon price card', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
-
-    const headings = Array.from(
-      fixture.nativeElement.querySelectorAll('[data-dashboard-tool]'),
-    ) as HTMLElement[];
-    expect(headings.map((heading) => heading.dataset['dashboardTool'])).toEqual([
-      '1',
-      '2',
-      '3',
-      '4',
-    ]);
-    expect(headings[0]?.textContent).toContain(
-      '1. Revisor de Enlaces Rotos y Agotados (Link Auditor)',
-    );
-    expect(headings[1]?.textContent).toContain(
-      '2. Vigilante de Precios de Productos (Price Watchdog)',
-    );
-    expect(headings[2]?.textContent).toContain(
-      '3. Control de Patrocinios Vencidos (Brand Deal Tracker)',
-    );
-    expect(headings[3]?.textContent).toContain(
-      '4. Semáforo Legal de Publicidad (Disclosures Compliance)',
-    );
-    expect(
-      headings.map((heading) => heading.querySelector('.tool-number-badge')?.textContent),
-    ).toEqual(['#1', '#2', '#3', '#4']);
-    const colorClasses = ['badge-blue', 'badge-emerald', 'badge-amber', 'badge-rose'];
-    expect(
-      headings.map((heading, index) =>
-        heading.querySelector('.tool-number-badge')?.classList.contains(colorClasses[index]!),
-      ),
-    ).toEqual([true, true, true, true]);
-    expect(
-      fixture.nativeElement
-        .querySelector('.summary-row')
-        ?.classList.contains('border-blue-500'),
-    ).toBe(true);
-    expect(
-      fixture.nativeElement
-        .querySelector('.premium-watchdog-preview')
-        ?.classList.contains('border-emerald-500'),
-    ).toBe(true);
-    expect(
-      fixture.nativeElement.querySelector('.contracts-panel')?.classList.contains('border-amber-500'),
-    ).toBe(true);
-    expect(
-      fixture.nativeElement.querySelector('.risk-panel')?.classList.contains('border-rose-500'),
-    ).toBe(true);
+    const headings = Array.from(fixture.nativeElement.querySelectorAll('[data-dashboard-tool]')) as HTMLElement[];
+    expect(headings.map((heading) => heading.dataset['dashboardTool'])).toEqual(['1', '2']);
+    expect(headings[0].textContent).toContain('Analiza tu Video');
+    expect(headings[1].textContent).toContain('Control de Patrocinios Vencidos');
+    expect(headings[0].querySelector('.badge-blue')).not.toBeNull();
+    expect(headings[1].querySelector('.badge-amber')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.price-coming-soon')?.textContent).toContain('PRÓXIMAMENTE');
     fixture.destroy();
   });
 
@@ -1239,20 +1184,9 @@ describe('App', () => {
     await fixture.whenStable();
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.querySelector('h1')?.textContent).toContain('CreatorGuard Suite');
-    expect(compiled.querySelector('#risk-title')?.textContent).toContain(
-      '4. Semáforo Legal de Publicidad (Disclosures Compliance)',
-    );
-    expect(compiled.querySelectorAll('.risk-card')).toHaveLength(3);
-    expect(
-      Array.from(compiled.querySelectorAll('.risk-count')).map((count) =>
-        count.textContent?.trim(),
-      ),
-    ).toEqual(['0', '0', '0']);
-    expect(compiled.querySelector('.risk-card[style*="background: #effaf4"]')).toBeTruthy();
-    expect(compiled.querySelector('.risk-card[style*="background: #fff9e9"]')).toBeTruthy();
-    expect(compiled.querySelector('.risk-card[style*="background: #fff1f1"]')).toBeTruthy();
+    expect(compiled.querySelector('.legal-text-accordion')).toBeTruthy();
     expect(compiled.querySelector('.audit-button')?.textContent).toContain(
-      'Auditar video',
+      'Analizar mi video',
     );
     const videoUrlInput = compiled.querySelector('#auditVideoUrl') as HTMLInputElement | null;
     const platformSelect = compiled.querySelector('#auditPlatform') as HTMLSelectElement | null;
@@ -1323,9 +1257,6 @@ describe('App', () => {
     expect(fixture.componentInstance.enlacesCorrectos).toBe(0);
     expect(fixture.componentInstance.patrociniosVencen).toBe(0);
     expect(fixture.componentInstance.riesgoMulta).toBe(0);
-    expect(fixture.nativeElement.querySelectorAll('.risk-count')[0].textContent).toBe('0');
-    expect(fixture.nativeElement.querySelectorAll('.risk-count')[1].textContent).toBe('0');
-    expect(fixture.nativeElement.querySelectorAll('.risk-count')[2].textContent).toBe('0');
 
     fixture.componentInstance.urlVideo = 'https://www.youtube.com/watch?v=abcdefghijk';
     await fixture.componentInstance.iniciarAuditoria('youtube');
@@ -1592,7 +1523,7 @@ describe('App', () => {
     expect(cards[2]?.textContent).toContain('Enlaces rotos: 0');
     expect(cards[2]?.textContent).toContain('Sin riesgo legal detectado');
     expect(cards[8]?.textContent).toContain('Auditoría en proceso');
-    expect(cards[9]?.textContent).toContain('Peligro legal alto');
+    expect(cards[9]?.textContent).toContain('Posible riesgo de multa');
     expect(cards[9]?.textContent).toContain(
       'Peligro de multa: el video menciona una marca pero no tiene aviso legal',
     );
@@ -1651,7 +1582,7 @@ describe('App', () => {
     const metrics = fixture.nativeElement.querySelector('.dashboard-metrics')?.textContent;
     expect(metrics).toContain('4');
     expect(metrics).toContain('Enlaces rotos');
-    expect(metrics).toContain('Infracciones legales');
+    expect(metrics).toContain('Posibles riesgos legales');
     expect(metrics).toContain('Alertas de precio');
     fixture.destroy();
   });
@@ -1667,8 +1598,7 @@ describe('App', () => {
       (fixture.nativeElement.querySelector('.report-button') as HTMLButtonElement).disabled,
     ).toBe(true);
     expect(fixture.nativeElement.querySelector('.premium-upsell')).not.toBeNull();
-    expect(fixture.nativeElement.querySelector('.premium-metrics-preview')).not.toBeNull();
-    expect(fixture.nativeElement.querySelector('.premium-watchdog-preview')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.price-coming-soon')).not.toBeNull();
 
     const subscriptionListener = onSnapshotMock.mock.calls.find(
       ([reference]) => reference.name === 'mock-document',
@@ -1685,26 +1615,13 @@ describe('App', () => {
     fixture.detectChanges();
 
     expect(fixture.componentInstance.isSubscribed).toBe(true);
-    expect(fixture.nativeElement.querySelector('.price-watchdog-box')).not.toBeNull();
-    const storeOptions = (
-      Array.from(
-        fixture.nativeElement.querySelectorAll('#platformSelect option'),
-      ) as HTMLOptionElement[]
-    ).map((option) => option.textContent?.trim());
-    expect(storeOptions).toEqual([
-      'Amazon',
-      'Mercado Libre',
-      'Walmart',
-      'Liverpool',
-      'AliExpress',
-      'Otro / Enlace Directo',
-    ]);
+    expect(fixture.nativeElement.querySelector('.price-watchdog-box')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.price-coming-soon')).not.toBeNull();
     expect(
       (fixture.nativeElement.querySelector('.report-button') as HTMLButtonElement).disabled,
     ).toBe(false);
     expect(fixture.nativeElement.querySelector('.premium-upsell')).toBeNull();
-    expect(fixture.nativeElement.querySelector('.premium-metrics-preview')).toBeNull();
-    expect(fixture.nativeElement.querySelector('.premium-watchdog-preview')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.dashboard-metrics')).not.toBeNull();
     fixture.destroy();
   });
 
@@ -1715,7 +1632,7 @@ describe('App', () => {
     expect(fixture.componentInstance.isSubscribed).toBe(false);
     expect(fixture.componentInstance.previewPremiumOverride).toBeNull();
     expect(fixture.nativeElement.querySelector('.premium-upsell')).not.toBeNull();
-    expect(fixture.nativeElement.querySelector('.premium-watchdog-preview')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.price-coming-soon')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('.price-watchdog-box')).toBeNull();
     expect(collectionMock).not.toHaveBeenCalledWith(
       { name: 'mock-db' },
@@ -1732,14 +1649,11 @@ describe('App', () => {
     expect(fixture.componentInstance.isSubscribed).toBe(false);
     expect(fixture.componentInstance.hasPremiumAccess).toBe(false);
     expect(fixture.nativeElement.querySelector('.premium-upsell')).toBeNull();
-    expect(fixture.nativeElement.querySelector('.premium-watchdog-preview')).toBeNull();
-    expect(fixture.nativeElement.querySelector('.price-watchdog-box')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.price-coming-soon')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.price-watchdog-box')).toBeNull();
     expect(
       (fixture.nativeElement.querySelector('.report-button') as HTMLButtonElement).disabled,
     ).toBe(true);
-    expect(
-      (fixture.nativeElement.querySelector('.watchdog-button') as HTMLButtonElement).disabled,
-    ).toBe(false);
     expect(fixture.nativeElement.textContent).not.toContain(
       'debes tener Premium para activar el monitoreo',
     );
@@ -1771,7 +1685,7 @@ describe('App', () => {
     expect(fixture.componentInstance.previewPremiumOverride).toBe(false);
     expect(fixture.componentInstance.priceWatchdogResults).toEqual([]);
     expect(fixture.nativeElement.querySelector('.premium-upsell')).not.toBeNull();
-    expect(fixture.nativeElement.querySelector('.premium-watchdog-preview')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.price-coming-soon')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('.price-watchdog-box')).toBeNull();
     fixture.destroy();
   });
@@ -1856,7 +1770,7 @@ describe('App', () => {
 
     expect(fixture.componentInstance.isSubscribed).toBe(true);
     expect(fixture.componentInstance.hasPremiumAccess).toBe(true);
-    expect(fixture.nativeElement.querySelector('.price-watchdog-box')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.price-watchdog-box')).toBeNull();
     fixture.destroy();
   });
 

@@ -1098,10 +1098,11 @@
     class="contracts-panel tool-section tool-section-3 border-amber-500 bg-amber-50/70"
     aria-labelledby="contracts-title"
   >
-    <h3 id="contracts-title" class="dashboard-tool-heading" data-dashboard-tool="3">
-      <span class="tool-number-badge badge-amber bg-amber-600 text-white">#3</span>
-      3. Control de Patrocinios Vencidos
+    <h3 id="contracts-title" class="dashboard-tool-heading" data-dashboard-tool="2">
+      <span class="tool-number-badge badge-amber bg-amber-600 text-white">#2</span>
+      2. Control de Patrocinios Vencidos (No regales publicidad gratis)
     </h3>
+    <p>Registra la fecha en que termina tu contrato con una marca. Cuando venza, te avisamos si olvidaste quitar su enlace de tu video.</p>
     <div class="contract-form">
       <label>
         Marca *
@@ -1195,7 +1196,7 @@
             type="button"
             (click)="marcarContratoCumplido(contrato.id)"
           >
-            Ya quité el enlace del video
+            Ya quité el enlace
           </button>
           <button
             type="button"
@@ -1214,121 +1215,7 @@
   </section>
   </ng-template>
 
-  <ng-template #legalSemaphoreTool>
-  <section
-    class="risk-panel tool-section-4 border-rose-500 bg-rose-50/70"
-    aria-labelledby="risk-title"
-  >
-    <div class="section-heading">
-      <div>
-        <h3 id="risk-title" class="dashboard-tool-heading" data-dashboard-tool="4">
-          <span class="tool-number-badge badge-rose bg-rose-600 text-white">#4</span>
-          4. Semáforo Legal de Publicidad
-        </h3>
-        <p>Una vista rápida del estado de tus canales</p>
-      </div>
-      <span class="updated">Estado general · actualizado ahora</span>
-    </div>
-
-    <div class="risk-grid">
-      <article
-        class="risk-card"
-        style="background: #effaf4; border: 1px solid #d4f0df; color: #18794e"
-        aria-labelledby="risk-safe-title"
-      >
-        <div class="risk-card-top">
-          <span class="risk-icon" style="background: #d9f4e4; color: #18804f" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-              <path
-                d="m5 12 4.2 4.2L19 6.5"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </span>
-          <span class="risk-count" [attr.aria-label]="totalSeguro + ' auditorías seguras'">{{
-            totalSeguro
-          }}</span>
-        </div>
-        <h4 id="risk-safe-title">Auditorías seguras</h4>
-        <p>Contenidos revisados sin riesgos detectados.</p>
-        <div class="card-footer"><span>Todo en orden</span><span>Ver detalles&nbsp; →</span></div>
-      </article>
-
-      <article
-        class="risk-card"
-        style="background: #fff9e9; border: 1px solid #f5e6b8; color: #9a6700"
-        aria-labelledby="risk-warning-title"
-      >
-        <div class="risk-card-top">
-          <span class="risk-icon" style="background: #fff0c2; color: #a66b00" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-              <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8" />
-              <path
-                d="M12 7.5v5l3 1.8"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-              />
-            </svg>
-          </span>
-          <span class="risk-count" [attr.aria-label]="totalRiesgo + ' auditorías por revisar'">{{
-            totalRiesgo
-          }}</span>
-        </div>
-        <h4 id="risk-warning-title">Auditorías por revisar</h4>
-        <p>Revisa los resultados que requieren atención.</p>
-        <div class="card-footer"><span>Requiere atención</span><span>Revisar&nbsp; →</span></div>
-      </article>
-
-      <article
-        class="risk-card"
-        style="background: #fff1f1; border: 1px solid #f4d5d5; color: #b4232c"
-        aria-labelledby="risk-danger-title"
-      >
-        <div class="risk-card-top">
-          <span class="risk-icon" style="background: #ffe0e0; color: #bc2932" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-              <path
-                d="M12 3.5 21 19H3l9-15.5Z"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linejoin="round"
-              />
-              <path
-                d="M12 9v4.5m0 2.8v.2"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-              />
-            </svg>
-          </span>
-          <span class="risk-count" [attr.aria-label]="totalPeligro + ' auditorías con peligro'">{{
-            totalPeligro
-          }}</span>
-        </div>
-        <h4 id="risk-danger-title">Riesgos detectados</h4>
-        <p>Auditorías con errores, enlaces rotos o riesgo legal.</p>
-        <div class="card-footer"><span>Acción urgente</span><span>Corregir&nbsp; →</span></div>
-      </article>
-    </div>
-
-    <div class="legal-video-list" aria-label="Resultados legales por video">
-      <ng-container *ngFor="let video of auditErrors">
-      <article *ngIf="video.status === 'PROCESADO' && (video.resultadoLegal === 'RIESGO' || video.resultadoLegal === 'SEGURO')" class="legal-video-card"
-        [class.legal-video-risk]="video.resultadoLegal === 'RIESGO'"
-        [class.legal-video-safe]="video.resultadoLegal === 'SEGURO'">
-          <a [href]="video.urlVideo" target="_blank" rel="noopener">{{ video.urlVideo }}</a>
-          <p *ngIf="video.resultadoLegal === 'SEGURO'">🟢 Sin riesgo legal detectado: revisamos los avisos de publicidad.</p>
-          <p *ngIf="video.resultadoLegal === 'RIESGO'">🔴 Peligro de multa: menciona una marca sin aviso legal.</p>
-          <button *ngIf="video.resultadoLegal === 'RIESGO'" type="button" (click)="copiarPublicidad()">Copiar #publicidad</button>
-      </article>
-      </ng-container>
-      <p *ngIf="copyDisclosureMessage" role="status">{{ copyDisclosureMessage }}</p>
-    </div>
-
+  <ng-template #legalTextAnalysis>
     <form
       class="legal-analysis-form"
       (ngSubmit)="analizarCumplimientoLegal()"
@@ -1382,67 +1269,14 @@
         </p>
       </div>
     </form>
-
-    <div *ngIf="showPremiumFeatures" class="dashboard-metrics" aria-label="Desglose de auditorías">
-      <article class="dashboard-metric">
-        <span aria-hidden="true">🔗</span>
-        <div>
-          <strong>{{ brokenLinksCount }}</strong>
-          <span>Enlaces rotos</span>
-        </div>
-      </article>
-      <article class="dashboard-metric">
-        <span aria-hidden="true">⚖️</span>
-        <div>
-          <strong>{{ legalInfractionsCount + (legalDisclosureResult?.legalRisk ? 1 : 0) }}</strong>
-          <span>Infracciones legales</span>
-        </div>
-      </article>
-      <article class="dashboard-metric">
-        <span aria-hidden="true">💲</span>
-        <div>
-          <strong>{{ priceAlertsCount }}</strong>
-          <span>Alertas de precio</span>
-        </div>
-      </article>
-    </div>
-    <section
-      *ngIf="!showPremiumFeatures"
-      class="premium-locked-preview premium-metrics-preview"
-      aria-label="Desglose detallado disponible con Premium"
-    >
-      <div class="premium-locked-preview__content" aria-hidden="true"></div>
-      <div class="premium-locked-preview__overlay">
-        <span class="premium-lock-icon" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-            <rect
-              x="5"
-              y="10"
-              width="14"
-              height="11"
-              rx="2"
-              stroke="currentColor"
-              stroke-width="1.8"
-            />
-            <path
-              d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-            />
-          </svg>
-        </span>
-        <span>Desbloquea el desglose detallado de auditorías con Premium</span>
-      </div>
-    </section>
-  </section>
   </ng-template>
 
   <section *ngIf="!showPremiumFeatures" class="premium-upsell" aria-labelledby="premium-title">
     <div>
       <p class="eyebrow">CreatorGuard Premium</p>
-      <h3 id="premium-title">Desbloquea el panel avanzado</h3>
-      <p>Accede al desglose de alertas y al monitoreo avanzado de precios.</p>
+      <h3 id="premium-title">CreatorGuard Premium</h3>
+      <p>Desbloquea la descarga del Reporte Ejecutivo PDF y el desglose de auditorías. Confirma el precio y las condiciones en la página de pago.</p>
+      <p>La revisión periódica de videos y las alertas de contratos también están disponibles sin Premium; dependen de que el servicio de monitoreo esté activo.</p>
       <p *ngIf="subscriptionError" class="subscription-error" role="alert">
         {{ subscriptionError }}
       </p>
@@ -1463,7 +1297,7 @@
   >
     <h3 class="dashboard-tool-heading" data-dashboard-tool="1">
       <span class="tool-number-badge badge-blue bg-blue-600 text-white">#1</span>
-      1. Revisor de Enlaces Rotos y Agotados
+      1. Analiza tu Video (Enlaces + Semáforo Legal en un clic)
     </h3>
     <div class="summary-text">
       <span class="summary-icon" aria-hidden="true">
@@ -1477,8 +1311,7 @@
         </svg>
       </span>
       <div>
-        <h3>¿Listo para revisar otro canal?</h3>
-        <p>Analiza enlaces, patrocinios y etiquetas en un solo lugar.</p>
+        <p>Pega el enlace de tu video de YouTube, TikTok o Instagram. Revisamos si tus links de compra funcionan y si tu descripción incluye avisos de #publicidad.</p>
       </div>
     </div>
     <div class="audit-actions">
@@ -1557,7 +1390,7 @@
         enlaces web dentro de las descripciones compatibles sí se revisan.
       </p>
       <button class="audit-button" type="button" (click)="iniciarAuditoria(plataformaRef.value)">
-        Auditar video
+        Analizar mi video
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path
             d="M5 12h14m-6-6 6 6-6 6"
@@ -1658,6 +1491,9 @@
         <p *ngIf="tarjeta.status === 'PROCESANDO'" role="status" aria-live="polite">
           ⏳ Auditoría en proceso…
         </p>
+        <div class="audit-result-columns">
+        <section class="audit-result-column" aria-label="Dinero y enlaces">
+        <h5>Dinero y enlaces</h5>
         <p *ngIf="tarjeta.enlacesTotales !== undefined">
           Enlaces encontrados en la descripción: {{ tarjeta.enlacesTotales }}
         </p>
@@ -1679,138 +1515,60 @@
         >
           Productos agotados: {{ tarjeta.enlacesAgotados }} — estás perdiendo comisiones
         </p>
+        <p *ngIf="tarjeta.enlacesTotales === 0">No encontramos enlaces en la descripción.</p>
+        <p *ngIf="tarjeta.enlacesTotales === undefined">La revisión de enlaces aún no está disponible.</p>
+        <p *ngIf="tarjeta.status === 'PROCESADO' && (tarjeta.enlacesTotales ?? 0) > 0 && (tarjeta.enlacesRotos === undefined || tarjeta.enlacesAgotados === undefined)">El resultado completo de los enlaces no está disponible.</p>
+        </section>
+        <section class="audit-result-column" aria-label="Aviso legal">
+        <h5>Aviso legal</h5>
         <span
           *ngIf="tarjeta.resultadoLegal === 'RIESGO'"
           class="audit-platform-badge audit-result-risk"
           role="status"
         >
-          ⚠
-          {{
-            tarjeta.nivelRiesgo === 'ALTO' ? 'Peligro legal alto' : 'Riesgo legal detectado'
-          }}
+          🔴 Posible riesgo de multa: se detectó una mención comercial sin aviso legal.
         </span>
         <span
           *ngIf="tarjeta.resultadoLegal === 'SEGURO'"
           class="audit-platform-badge audit-result-safe"
           role="status"
-          >✓ Sin riesgo legal detectado</span
+          >🟢 Sin riesgo legal detectado</span
         >
+        <p *ngIf="tarjeta.resultadoLegal === 'SEGURO'">No se detectó riesgo; esto no sustituye una revisión legal.</p>
+        <p *ngIf="tarjeta.resultadoLegal !== 'RIESGO' && tarjeta.resultadoLegal !== 'SEGURO'">La revisión legal aún no está disponible.</p>
+        <button *ngIf="tarjeta.resultadoLegal === 'RIESGO'" class="copy-disclosure-button" type="button" (click)="copiarPublicidad()">Copiar #publicidad</button>
+        <p *ngIf="copyDisclosureMessage" role="status">{{ copyDisclosureMessage }}</p>
+        </section>
+        </div>
       </article>
+      <details class="legal-text-accordion">
+        <summary>Probar solo texto de descripción</summary>
+        <ng-container *ngTemplateOutlet="legalTextAnalysis"></ng-container>
+      </details>
+      <div *ngIf="showPremiumFeatures" class="dashboard-metrics" aria-label="Desglose de auditorías">
+        <article class="dashboard-metric">
+          <span aria-hidden="true">🔗</span>
+          <div><strong>{{ brokenLinksCount }}</strong><span>Enlaces rotos</span></div>
+        </article>
+        <article class="dashboard-metric">
+          <span aria-hidden="true">⚖️</span>
+          <div><strong>{{ legalInfractionsCount + (legalDisclosureResult?.legalRisk ? 1 : 0) }}</strong><span>Posibles riesgos legales</span></div>
+        </article>
+        <article class="dashboard-metric">
+          <span aria-hidden="true">💲</span>
+          <div><strong>{{ priceAlertsCount }}</strong><span>Alertas de precio</span></div>
+        </article>
+      </div>
     </div>
   </section>
 
-  <h2 class="dashboard-tool-heading" data-dashboard-tool="2">
-    <span class="tool-number-badge badge-emerald bg-emerald-600 text-white">#2</span>
-    2. Vigilante de Precios de Productos
-  </h2>
-  <!-- ======================================================== -->
-  <!-- HERRAMIENTA 2: PRICE WATCHDOG (MONITOR DE PRECIOS)       -->
-  <!-- ======================================================== -->
-  <section
-    *ngIf="!showPremiumFeatures"
-    class="premium-locked-preview premium-watchdog-preview tool-section-2 border-emerald-500 bg-emerald-50/70"
-    aria-label="Vigilante de precios y reportes PDF disponibles con Premium"
-  >
-    <div
-      class="premium-locked-preview__content premium-watchdog-preview__content"
-      aria-hidden="true"
-    ></div>
-    <div class="premium-locked-preview__overlay">
-      <span class="premium-lock-icon" aria-hidden="true">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-          <rect
-            x="5"
-            y="10"
-            width="14"
-            height="11"
-            rx="2"
-            stroke="currentColor"
-            stroke-width="1.8"
-          />
-          <path
-            d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-          />
-        </svg>
-      </span>
-      <span>Premium desbloquea el vigilante de precios y la descarga de reportes PDF</span>
-    </div>
-  </section>
-  <section
-    *ngIf="showPremiumFeatures"
-    class="tool-section tool-section-2 price-watchdog-box border-emerald-500 bg-emerald-50/70"
-  >
-    <p class="tool-description">
-      Vigila el precio de los productos que recomiendas y te avisa si cambia.
-    </p>
-
-    <!-- Formulario para ingresar el producto a vigilar -->
-    <div class="form-container">
-      <div class="input-group">
-        <label for="productUrl">Enlace del Producto Afiliado:</label>
-        <input
-          type="text"
-          id="productUrl"
-          name="productUrl"
-          class="watchdog-field"
-          [(ngModel)]="watchdogUrl"
-          placeholder="Pega el enlace de Amazon, Mercado Libre, Walmart, Liverpool, AliExpress u otra tienda online"
-        />
-      </div>
-
-      <div class="input-row">
-        <div class="input-group">
-          <label for="expectedPrice">Precio que debería costar:</label>
-          <input
-            type="number"
-            id="expectedPrice"
-            name="expectedPrice"
-            class="watchdog-field"
-            [(ngModel)]="watchdogExpectedPrice"
-            placeholder="Ej: 299.00"
-          />
-        </div>
-
-        <div class="input-group">
-          <label for="platformSelect">Tienda / Origen:</label>
-          <select
-            id="platformSelect"
-            name="platformSelect"
-            class="watchdog-field"
-            [(ngModel)]="watchdogPlatform"
-          >
-            <option value="Amazon">Amazon</option>
-            <option value="MercadoLibre">Mercado Libre</option>
-            <option value="Walmart">Walmart</option>
-            <option value="Liverpool">Liverpool</option>
-            <option value="AliExpress">AliExpress</option>
-            <option value="Otro">Otro / Enlace Directo</option>
-          </select>
-        </div>
-      </div>
-
-      <p class="tool-supported-note">
-        <strong>Tiendas:</strong> Amazon, Mercado Libre, Walmart y Liverpool tienen lectura
-        específica. En AliExpress y otras tiendas intentaremos leer el precio si la página lo
-        muestra en un formato compatible.
-      </p>
-      <button
-        class="watchdog-button"
-        (click)="enviarPrecioAlBot()"
-      >
-        Vigilar precio
-      </button>
-      <p
-        *ngIf="priceWatchSimulationMessage"
-        class="tool-supported-note"
-        role="status"
-      >
-        {{ priceWatchSimulationMessage }}
-      </p>
-    </div>
-
+  <ng-container *ngTemplateOutlet="brandDealTool"></ng-container>
+  <section class="price-coming-soon border-emerald-500 bg-emerald-50/70" aria-labelledby="price-coming-title">
+    <span class="coming-badge">PRÓXIMAMENTE</span>
+    <h2 id="price-coming-title">🚀 Próximamente: Vigilante Automático de Precios en Tiendas</h2>
+    <p>Muy pronto podrás vigilar automáticamente si los productos que recomiendas en Amazon, Mercado Libre o Liverpool suben o bajan de precio para actualizar tus reseñas.</p>
+    <details *ngIf="priceWatchdogResults.length">
+      <summary>Ver mis monitoreos de precios existentes ({{ priceWatchdogResults.length }})</summary>
     <!-- SEMÁFORO EN TIEMPO REAL PARA PRECIOS -->
     <div class="price-semaphore">
       <h3>Semáforo del Monitor de Precios</h3>
@@ -1912,10 +1670,10 @@
         </article>
       </div>
     </div>
+    </details>
   </section>
 
-  <ng-container *ngTemplateOutlet="brandDealTool"></ng-container>
-  <ng-container *ngTemplateOutlet="legalSemaphoreTool"></ng-container>
+
   <p class="bottom-note">CreatorGuard Suite · Protegiendo tu contenido y tus colaboraciones</p>
 </main>
 
