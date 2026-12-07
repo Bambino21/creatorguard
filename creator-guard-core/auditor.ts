@@ -61,6 +61,7 @@ export interface PriceWatchdogResult {
   detectedPrice: number | null;
   currency: string;
   isAvailable: boolean;
+  blocked?: boolean;
 }
 
 // Producción: 360 minutos (6 horas). Desarrollo: define PRICE_WATCHDOG_INTERVAL_MINUTES=1.
@@ -339,7 +340,7 @@ function parsePrice(text: string | null): number | null {
 
 export async function extractECommercePrice(
   url: string,
-  page: Page,
+  getPage: () => Promise<Page>,
 ): Promise<PriceWatchdogResult> {
   let store = getECommerceStore(url);
   const result: PriceWatchdogResult = {
@@ -348,6 +349,7 @@ export async function extractECommercePrice(
     currency: 'MXN',
     isAvailable: false,
   };
+  let notFound = false;
 
   try {
     url = await normalizeStoreUrl(url);
@@ -356,7 +358,8 @@ export async function extractECommercePrice(
 
     if (store === 'amazon') {
       try {
-        const { data } = await fetchAmazonProductData(url);
+        const { data, blocked } = await fetchAmazonProductData(url);
+        if (blocked) result.blocked = true;
         if (data.price !== null) {
           result.detectedPrice = data.price;
           result.currency = data.currency ?? result.currency;
@@ -389,14 +392,23 @@ export async function extractECommercePrice(
     }
 
     const data = await withMobilePriceFallback(url, async () => {
+      const page = await getPage();
       await protectPageRequests(page);
-      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20_000 });
+      const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20_000 });
+      if (response?.status() === 404) {
+        notFound = true;
+        result.blocked = false;
+      }
+      if ([401, 403, 429].includes(response?.status() ?? 0)) result.blocked = true;
       const resolvedStore = getECommerceStore(page.url());
       if (resolvedStore !== 'unknown') {
         store = resolvedStore;
         result.store = store;
       }
       const html = await page.content();
+      if (!notFound && /captcha|verifica que eres humano|verify you are human|automated access/i.test(html)) {
+        result.blocked = true;
+      }
       const pageData =
         store === 'amazon' ? extractAmazonPrice(html) : extractProductPageData(html);
       let detectedPrice: number | null;
@@ -442,7 +454,7 @@ export async function extractECommercePrice(
       }
 
       return { ...pageData, price: detectedPrice ?? pageData.price };
-    });
+    }, undefined, undefined, () => { if (!notFound) result.blocked = true; });
     result.detectedPrice = data.price;
     result.currency = data.currency ?? result.currency;
     result.isAvailable = data.price !== null && data.availability !== 'out_of_stock';
@@ -756,9 +768,12 @@ async function main(
         .filter((link: string) => getECommerceStore(link) !== 'unknown')
         .map(async (link: string) => {
           await validatePublicHttpUrl(link);
-          const pricePage = await (await getContext()).newPage();
+          let pricePage: Page | undefined;
           try {
-            const priceResult = await extractECommercePrice(link, pricePage);
+            const priceResult = await extractECommercePrice(link, async () => {
+              pricePage = await (await getContext()).newPage();
+              return pricePage;
+            });
             let expectedPrice: number | null = null;
             try {
               const matchingMonitors = await db
@@ -803,7 +818,7 @@ async function main(
             };
           } finally {
             try {
-              await pricePage.close();
+              await pricePage?.close();
             } catch (error: unknown) {
               console.error(`No se pudo cerrar la pestaña de precio para ${link}:`, error);
             }
@@ -985,7 +1000,7 @@ const esperarTiempoHumanoAleatorio = () => {
 
 
 async function procesarPrecios(
-  contexto: BrowserContext,
+  getContext: () => Promise<BrowserContext>,
   immediateRequestId?: string,
 ): Promise<void> {
   let solicitudesVencidas: DocumentSnapshot[];
@@ -1047,10 +1062,15 @@ async function procesarPrecios(
 
       console.log('[Playwright] Abriendo pestaña para consultar el precio...');
       await validatePublicHttpUrl(urlProducto);
-      pagina = await contexto.newPage();
-      await pagina.setExtraHTTPHeaders(BROWSER_HEADERS);
-      const resultadoPrecio = await extractECommercePrice(urlProducto, pagina);
+      const resultadoPrecio = await extractECommercePrice(urlProducto, async () => {
+        pagina = await (await getContext()).newPage();
+        await pagina.setExtraHTTPHeaders(BROWSER_HEADERS);
+        return pagina;
+      });
       if (!resultadoPrecio.isAvailable || resultadoPrecio.detectedPrice === null) {
+        if (resultadoPrecio.blocked) {
+          throw new Error('La tienda bloqueó la lectura automática del precio.');
+        }
         throw new Error(`No se pudo extraer el precio actual de ${resultadoPrecio.store}.`);
       }
 
@@ -1187,7 +1207,7 @@ const context = await browser.newContext({
       }
 
       try {
-        await procesarPrecios(context);
+        await procesarPrecios(async () => context);
       } catch (error: unknown) {
         console.error('Error durante el procesamiento de precios:', error);
       }
@@ -1213,28 +1233,30 @@ const context = await browser.newContext({
 let immediateBrowserQueue: Promise<void> = Promise.resolve();
 
 async function withImmediateBrowserContext<T>(
-  callback: (context: BrowserContext) => Promise<T>,
+  callback: (getContext: () => Promise<BrowserContext>) => Promise<T>,
 ): Promise<T> {
-  const previous = immediateBrowserQueue;
-  let releaseQueue!: () => void;
-  immediateBrowserQueue = new Promise<void>((resolve) => {
-    releaseQueue = resolve;
-  });
-  await previous;
-
+  let releaseQueue: (() => void) | undefined;
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   let context: BrowserContext | undefined;
-  try {
+  const getContext = async (): Promise<BrowserContext> => {
+    if (context) return context;
+    const previous = immediateBrowserQueue;
+    immediateBrowserQueue = new Promise<void>((resolve) => {
+      releaseQueue = resolve;
+    });
+    await previous;
     browser = await chromium.launch({
       headless: process.env.HEADLESS !== 'false',
       args: ['--no-sandbox', '--disable-setuid-sandbox'],
     });
     context = await browser.newContext({
-      userAgent:
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+      userAgent: BROWSER_USER_AGENT,
       viewport: { width: 1280, height: 720 },
     });
-    return await callback(context);
+    return context;
+  };
+  try {
+    return await callback(getContext);
   } finally {
     try {
       if (context) await context.close();
@@ -1242,7 +1264,7 @@ async function withImmediateBrowserContext<T>(
       try {
         if (browser) await browser.close();
       } finally {
-        releaseQueue();
+        releaseQueue?.();
       }
     }
   }
@@ -1342,7 +1364,7 @@ export async function processPriceImmediately(input: {
   });
 
   try {
-    await withImmediateBrowserContext((context) => procesarPrecios(context, request.id));
+    await withImmediateBrowserContext((getContext) => procesarPrecios(getContext, request.id));
   } catch (error: unknown) {
     const message =
       error instanceof Error ? error.message : 'Error desconocido al consultar el precio.';

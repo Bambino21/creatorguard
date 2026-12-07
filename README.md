@@ -95,6 +95,10 @@ resuelve redirecciones públicas y normaliza los enlaces de Amazon y Mercado Lib
 La lectura depende de la disponibilidad de la tienda y sus medidas antibot;
 si falla Playwright, se intenta gratuitamente una lectura móvil directa de Amazon
 o Mercado Libre. Esta no requiere API externa y también puede ser bloqueada.
+Si tampoco funciona, se consulta Jina Reader con el identificador público canónico
+de productos compatibles de Amazon, Mercado Libre México, Walmart, Liverpool o
+AliExpress, sin parámetros de afiliación. Mercado Libre puede rechazar su API pública
+sin autenticación; en ese caso se utilizan los respaldos disponibles.
 `SCRAPER_API_KEY` es opcional y no garantiza acceso a todos los sitios.
 
 No uses las credenciales ni la configuración de producción para pruebas locales. Algunas funciones, como los pagos y el acceso Premium, requieren configuración adicional en Firebase y Stripe.

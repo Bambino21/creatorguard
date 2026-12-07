@@ -1768,12 +1768,16 @@
           *ngFor="let tarjeta of priceWatchdogResults"
           [class.semaphore-match]="tarjeta.resultadoSemaforo === 'match'"
           [class.semaphore-changed]="tarjeta.resultadoSemaforo === 'changed'"
-          [class.semaphore-error]="tarjeta.resultadoSemaforo === 'error'"
+          [class.semaphore-error]="tarjeta.resultadoSemaforo === 'error' && !esReintentoPorBloqueo(tarjeta)"
+          [class.semaphore-retry]="esReintentoPorBloqueo(tarjeta)"
           [class.is-deleting]="deletingCardIds.has(tarjeta.id)"
         >
           <div class="semaphore-card-heading">
             <h4>
-              {{ tarjeta.isPreviewSimulation ? 'Vista de ejemplo' : tarjeta.resultadoSemaforo }}
+              <span *ngIf="esReintentoPorBloqueo(tarjeta)" class="semaphore-retry-badge">REINTENTO PROGRAMADO</span>
+              <ng-container *ngIf="!esReintentoPorBloqueo(tarjeta)">
+                {{ tarjeta.isPreviewSimulation ? 'Vista de ejemplo' : tarjeta.resultadoSemaforo }}
+              </ng-container>
             </h4>
             <button
               *ngIf="!tarjeta.isPreviewSimulation"
@@ -1809,7 +1813,10 @@
             </ng-container>
           </p>
           <p *ngIf="tarjeta.tendenciaPrecio === 'ESTABLE'">Sin cambios</p>
-          <p>{{ tarjeta.mensajeSemaforo }}</p>
+          <p *ngIf="!esReintentoPorBloqueo(tarjeta)">{{ tarjeta.mensajeSemaforo }}</p>
+          <p *ngIf="esReintentoPorBloqueo(tarjeta)">
+            Amazon o la tienda limitó la lectura instantánea; el sistema seguirá reintentando automáticamente en segundo plano.
+          </p>
           <details *ngIf="tarjeta.historialPrecios.length">
             <summary>Historial reciente ({{ tarjeta.historialPrecios.length }})</summary>
             <ul>
@@ -1833,7 +1840,7 @@
             ⚠️ ¡El precio cambió! Revisa la recomendación y avisa a tu comunidad.
           </p>
           <p
-            *ngIf="tarjeta.resultadoSemaforo === 'error' && esErrorDeLecturaDePrecio(tarjeta)"
+            *ngIf="tarjeta.resultadoSemaforo === 'error' && !esReintentoPorBloqueo(tarjeta) && esErrorDeLecturaDePrecio(tarjeta)"
             class="semaphore-recommendation semaphore-recommendation-error"
           >
             ⚠️ No se pudo leer el precio automáticamente (la tienda bloqueó el escaneo

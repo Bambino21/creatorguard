@@ -8,6 +8,7 @@ import {
   extractPreloadedStatePrice,
   extractProductPageData,
   fetchAmazonProductData,
+  fetchJinaProductData,
   fetchMercadoLibreProductData,
   fetchMobileProductData,
   fetchProductHtmlViaProxy,
@@ -103,11 +104,93 @@ describe('free mobile price fallback', () => {
         amazonUrl,
         async () => ({ price: null, currency: null, availability: null }),
         (url) => fetchMobileProductData(url, fetcher, validateUrl),
+        async () => null,
       )).resolves.toEqual({ price: null, currency: null, availability: null });
-      expect(warning).toHaveBeenCalledOnce();
+      expect(warning).toHaveBeenCalledTimes(2);
     } finally {
       warning.mockRestore();
     }
+  });
+
+  describe('Jina Reader fallback', () => {
+    const url = 'https://www.amazon.com.mx/ejemplo/dp/B0BCFJMQ3B?tag=private#tracking';
+
+    it('tries Jina after the primary and mobile attempts fail', async () => {
+      const fetcher = vi.fn().mockResolvedValue(new Response(
+        '# Cafetera\nPrecio actual: MXN $1,299.90\n# Productos relacionados\nPrecio: $100.00',
+        { status: 200 },
+      ));
+      const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const mobile = vi.fn().mockRejectedValue(new Error('HTTP 403'));
+        const onBlock = vi.fn();
+        const result = await withMobilePriceFallback(
+          url,
+          async () => { throw new Error('CAPTCHA'); },
+          mobile,
+          (input) => fetchJinaProductData(input, fetcher),
+          onBlock,
+        );
+        expect(result).toMatchObject({ price: 1299.9, currency: 'MXN' });
+        expect(onBlock).toHaveBeenCalledOnce();
+        expect(fetcher.mock.calls[0][0]).toBe(
+          'https://r.jina.ai/https://www.amazon.com.mx/dp/B0BCFJMQ3B',
+        );
+        expect(fetcher.mock.calls[0][1].redirect).toBe('manual');
+      } finally {
+        warning.mockRestore();
+      }
+    });
+
+    it('sends Mercado Libre catalog IDs without tracking or arbitrary path data', async () => {
+      const fetcher = vi.fn().mockResolvedValue(new Response('Precio: $500.00'));
+      await expect(fetchJinaProductData(
+        'https://www.mercadolibre.com.mx/private-text/p/MLM22645512?matt_tool=secret',
+        fetcher,
+      )).resolves.toMatchObject({ price: 500, currency: 'MXN' });
+      expect(fetcher.mock.calls[0][0]).toBe(
+        'https://r.jina.ai/https://www.mercadolibre.com.mx/p/MLM22645512',
+      );
+    });
+
+    it.each([
+      ['https://www.walmart.com.mx/ip/nombre/123456?secret=x', 'https://www.walmart.com.mx/ip/123456'],
+      ['https://www.liverpool.com.mx/tienda/pdp/nombre/123456?secret=x', 'https://www.liverpool.com.mx/tienda/pdp/123456'],
+      ['https://www.aliexpress.com/item/100500123456.html?secret=x', 'https://www.aliexpress.com/item/100500123456.html'],
+      ['https://www.mercadolibre.com.mx/up/MLMU571454442?secret=x', 'https://www.mercadolibre.com.mx/up/MLMU571454442'],
+    ])('sends only the public product identifier for %s', async (input, canonical) => {
+      const fetcher = vi.fn().mockResolvedValue(new Response('Precio: $648.00'));
+      await fetchJinaProductData(input, fetcher);
+      expect(fetcher.mock.calls[0][0]).toBe(`https://r.jina.ai/${canonical}`);
+    });
+
+    it('does not send unsupported or non-product URLs to Jina', async () => {
+      const fetcher = vi.fn();
+      for (const input of [
+        'https://example.com/product?id=secret',
+        'https://www.amazon.com.mx/search?q=secret',
+        'https://www.mercadolibre.com.mx/search?q=secret',
+      ]) expect(await fetchJinaProductData(input, fetcher)).toBeNull();
+      expect(fetcher).not.toHaveBeenCalled();
+    });
+
+    it('rejects ambiguous prices and preserves primary failures when Jina fails', async () => {
+      const fetcher = vi.fn().mockResolvedValue(new Response('Precio: $200.00\nPrecio: $300.00'));
+      expect(await fetchJinaProductData(url, fetcher)).toBeNull();
+      const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const primary = { price: null, currency: null, availability: null };
+        await expect(withMobilePriceFallback(
+          url,
+          async () => primary,
+          async () => null,
+          async () => { throw new Error('HTTP 503'); },
+        )).resolves.toEqual(primary);
+        expect(warning).toHaveBeenCalledTimes(2);
+      } finally {
+        warning.mockRestore();
+      }
+    });
   });
 
   it('invokes the mobile fallback through the worker after Playwright fails', async () => {
@@ -146,7 +229,7 @@ describe('free mobile price fallback', () => {
         route: vi.fn().mockResolvedValue(undefined),
         goto: vi.fn().mockRejectedValue(new Error('Playwright CAPTCHA')),
       };
-      await expect(extractECommercePrice(amazonUrl, page as never)).resolves.toMatchObject({
+      await expect(extractECommercePrice(amazonUrl, async () => page as never)).resolves.toMatchObject({
         store: 'amazon',
         detectedPrice: 1299.9,
         currency: 'MXN',
@@ -314,6 +397,7 @@ describe('Mercado Libre API extraction', () => {
     ['https://articulo.mercadolibre.com.mx/MLM-123456789-silla-gamer-_JM', 'MLM123456789', 'item'],
     ['https://www.mercadolibre.com.ar/MLA-987654321-algo', 'MLA987654321', 'item'],
     ['https://www.mercadolibre.com.co/x/p/MCO1234567', 'MCO1234567', 'product'],
+    ['https://www.mercadolibre.com.mx/up/MLMU571454442?matt_tool=1', 'MLMU571454442', 'product'],
   ] as const)('detects the id in %s', (url, id, kind) => {
     expect(extractMercadoLibreId(url)).toEqual({ id, kind });
   });
@@ -347,6 +431,93 @@ describe('Mercado Libre API extraction', () => {
     );
   });
 
+    it('reads a 648 MXN buy-box price from a universal catalog URL', async () => {
+      const fetcher = vi.fn().mockResolvedValue({
+        ok: true, json: async () => ({ buy_box_winner: { price: 648, currency_id: 'MXN' } }),
+      });
+      await expect(fetchMercadoLibreProductData(
+        'https://www.mercadolibre.com.mx/up/MLMU571454442?tracking=x', fetcher,
+      )).resolves.toMatchObject({ price: 648, currency: 'MXN' });
+      expect(fetcher).toHaveBeenCalledOnce();
+      expect(fetcher.mock.calls[0][0]).toBe('https://api.mercadolibre.com/products/MLMU571454442');
+    });
+
+    it('uses the first item when the universal product has no buy-box price', async () => {
+      const fetcher = vi.fn()
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ buy_box_winner: null }) })
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ results: [{ price: 648, currency_id: 'MXN' }] }) });
+      await expect(fetchMercadoLibreProductData(
+        'https://www.mercadolibre.com.mx/up/MLMU571454442', fetcher,
+      )).resolves.toMatchObject({ price: 648 });
+      expect(fetcher.mock.calls[1][0]).toBe('https://api.mercadolibre.com/products/MLMU571454442/items');
+    });
+
+    it('uses the HTML fallback when both universal product API calls are forbidden', async () => {
+      const fetcher = vi.fn().mockResolvedValue({ ok: false, status: 403 });
+      const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        expect(await fetchMercadoLibreProductData(
+          'https://www.mercadolibre.com.mx/up/MLMU571454442', fetcher,
+        )).toBeNull();
+        expect(fetcher).toHaveBeenCalledTimes(2);
+      } finally {
+        warning.mockRestore();
+      }
+    });
+
+    it('retrieves the first item when the product items endpoint returns only an ID', async () => {
+      const fetcher = vi.fn()
+        .mockResolvedValueOnce({ ok: true, json: async () => ({}) })
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ results: ['MLM123456789'] }) })
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ price: 648, currency_id: 'MXN' }) });
+      await expect(fetchMercadoLibreProductData(
+        'https://www.mercadolibre.com.mx/up/MLMU571454442', fetcher,
+      )).resolves.toMatchObject({ price: 648 });
+      expect(fetcher.mock.calls[2][0]).toBe('https://api.mercadolibre.com/items/MLM123456789');
+    });
+
+    it('returns the Mercado Libre API price without creating a Playwright page', async () => {
+      vi.resetModules();
+      vi.doMock('firebase-admin/app', () => ({ getApps: () => [], initializeApp: () => ({}) }));
+      vi.doMock('firebase-admin/firestore', async (importOriginal) => ({
+        ...await importOriginal<typeof import('firebase-admin/firestore')>(),
+        getFirestore: () => ({}),
+      }));
+      vi.doMock('../firebase-admin-config', () => ({ getFirebaseAdminConfiguration: () => ({}) }));
+      vi.doMock('../url-validation', async (importOriginal) => ({
+        ...await importOriginal<typeof import('../url-validation')>(),
+        validatePublicHttpUrl: async (target: string) => new URL(target),
+      }));
+      const fetcher = vi.fn().mockResolvedValue({
+        ok: true, json: async () => ({ buy_box_winner: { price: 648, currency_id: 'MXN' } }),
+      });
+      vi.stubGlobal('fetch', fetcher);
+      try {
+        const { extractECommercePrice } = await import('../auditor');
+        const getPage = vi.fn();
+        await expect(extractECommercePrice(
+          'https://www.mercadolibre.com.mx/up/MLMU571454442', getPage,
+        )).resolves.toMatchObject({
+          store: 'mercado_libre', detectedPrice: 648, currency: 'MXN', isAvailable: true,
+        });
+        expect(getPage).not.toHaveBeenCalled();
+        expect(fetcher).toHaveBeenCalledOnce();
+      } finally {
+        vi.unstubAllGlobals();
+        vi.doUnmock('firebase-admin/app');
+        vi.doUnmock('firebase-admin/firestore');
+        vi.doUnmock('../firebase-admin-config');
+        vi.doUnmock('../url-validation');
+        vi.resetModules();
+      }
+    });
+
+    it.each([0, -1, '648', null])('does not accept an invalid API price %s', async (price) => {
+      const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ price }) });
+      expect(await fetchMercadoLibreProductData(
+        'https://articulo.mercadolibre.com.mx/MLM-123456789-producto', fetcher,
+      )).toBeNull();
+    });
   it('reads price and stock from the items API for direct listings', async () => {
     const fetchMock = jsonResponse({
       price: 1299.9,

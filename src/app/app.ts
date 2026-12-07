@@ -1193,6 +1193,14 @@ export class App implements OnInit, OnDestroy {
     );
   }
 
+  esReintentoPorBloqueo(card: PriceWatchdogCard): boolean {
+    return card.resultadoSemaforo === 'error' &&
+      card['status'] === 'activo' &&
+      (card['proximoChequeo'] instanceof Timestamp || card['proximoChequeo'] instanceof Date) &&
+      /captcha|bloque|limit[oó] la lectura/i.test(card.mensajeSemaforo ?? '') &&
+      !/\b404\b|no encontrad|not found|roto/i.test(card.mensajeSemaforo ?? '');
+  }
+
   async eliminarTarjeta(id: string): Promise<void> {
     if (!window.confirm('¿Estás seguro de que deseas eliminar este monitoreo?')) {
       return;

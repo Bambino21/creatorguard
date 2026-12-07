@@ -729,6 +729,48 @@ describe('App', () => {
     fixture.destroy();
   });
 
+  it('shows a scheduled retry badge only for active blocked monitors', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const listener = onSnapshotMock.mock.calls.find(
+      ([reference]) => reference.name === 'mock-document',
+    )?.[1] as unknown as (snapshot: {
+      exists: () => boolean;
+      data: () => Record<string, unknown>;
+    }) => void;
+    listener({ exists: () => true, data: () => ({ isPremium: true }) });
+    const priceListener = getSnapshotListener<{
+      docs: Array<{ id: string; data: () => Record<string, unknown> }>;
+    }>('solicitudes_precios');
+    if (!priceListener) throw new Error('Price listener missing');
+    priceListener({ docs: [
+      { id: 'blocked', data: () => ({
+        userId: 'user-1', urlVideo: 'https://amazon.com.mx/dp/B0BCFJMQ3B',
+        status: 'activo', proximoChequeo: Timestamp.fromDate(new Date()),
+        resultadoSemaforo: 'error', mensajeSemaforo: 'La tienda bloqueó la lectura automática del precio.',
+      }) },
+      { id: 'missing', data: () => ({
+        userId: 'user-1', urlVideo: 'https://example.com/missing',
+        status: 'activo', proximoChequeo: Timestamp.fromDate(new Date()),
+        resultadoSemaforo: 'error', mensajeSemaforo: 'La página respondió 404.',
+      }) },
+    ] });
+    fixture.detectChanges();
+    const cards = fixture.nativeElement.querySelectorAll('.price-semaphore .semaphore-card');
+    expect(cards).toHaveLength(2);
+    expect(cards[0].querySelector('.semaphore-retry-badge')?.textContent).toContain('REINTENTO PROGRAMADO');
+    expect(cards[0].textContent).toContain('el sistema seguirá reintentando automáticamente en segundo plano');
+    expect(cards[0].classList.contains('semaphore-error')).toBe(false);
+    expect(cards[1].classList.contains('semaphore-error')).toBe(true);
+    expect(cards[1].querySelector('.semaphore-retry-badge')).toBeNull();
+    expect(fixture.componentInstance.esReintentoPorBloqueo({
+      id: 'inactive', userId: 'user-1', urlVideo: '', historialPrecios: [],
+      status: 'cancelado', proximoChequeo: Timestamp.fromDate(new Date()),
+      resultadoSemaforo: 'error', mensajeSemaforo: 'CAPTCHA',
+    })).toBe(false);
+    fixture.destroy();
+  });
+
   it('should leave a price-watch card untouched when deletion is cancelled', async () => {
     const fixture = TestBed.createComponent(App);
     vi.spyOn(window, 'confirm').mockReturnValue(false);
