@@ -811,6 +811,36 @@
   gap: 12px;
 }
 
+.creator-alert.alert-price,
+.creator-alert.alert-contract,
+.creator-alert.alert-link,
+.creator-alert.alert-legal {
+  border-left-width: 4px;
+}
+
+.creator-alert.alert-price { border-left-color: #10b981; }
+.creator-alert.alert-contract { border-left-color: #f59e0b; }
+.creator-alert.alert-link { border-left-color: #3b82f6; }
+.creator-alert.alert-legal { border-left-color: #f43f5e; }
+
+.creator-alert-badge {
+  display: inline-block;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #e2e8f0;
+  color: #334155;
+}
+.alert-price .creator-alert-badge { background: #d1fae5; color: #065f46; }
+.alert-contract .creator-alert-badge { background: #fef3c7; color: #92400e; }
+.alert-link .creator-alert-badge { background: #dbeafe; color: #1e40af; }
+.alert-legal .creator-alert-badge { background: #ffe4e6; color: #9f1239; }
+
+.legal-video-list { display: grid; gap: 10px; margin: 16px 0; }
+.legal-video-card:empty { display: none; }
+.legal-video-card { padding: 12px; border: 1px solid #cbd5e1; border-radius: 10px; overflow-wrap: anywhere; }
+.legal-video-safe { background: #f0fdf4; border-color: #86efac; }
+.legal-video-risk { background: #fff1f2; border-color: #fda4af; }
+
 .alerts-clear {
   border: 0;
   background: transparent;

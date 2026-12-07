@@ -254,12 +254,12 @@ describe('App', () => {
       'Ver video afectado',
     );
 
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
     await app.marcarContratoCumplido('contract-1');
     expect(updateDocMock).toHaveBeenCalledWith(
       { name: 'mock-document' },
       expect.objectContaining({ status: 'completed', completedAt: expect.any(Timestamp) }),
     );
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     await app.eliminarContrato('contract-1');
     expect(deleteDocMock).toHaveBeenCalledWith({ name: 'mock-document' });
     fixture.destroy();
@@ -335,6 +335,78 @@ describe('App', () => {
     );
     await fixture.componentInstance.marcarAlertaLeida('alert-1');
     expect(updateDocMock).toHaveBeenCalledWith({ name: 'mock-document' }, { leida: true });
+    fixture.destroy();
+  });
+
+  it('renders human alert labels and colors without exposing type codes', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const listener = getSnapshotListener<{
+      docs: Array<{ id: string; data: () => Record<string, unknown> }>;
+    }>('alertas');
+    if (!listener) throw new Error('Alerts listener missing');
+    const types = ['price_watchdog', 'contract_expiration', 'link_auditor', 'compliance_risk'];
+    listener({ docs: types.map((type, index) => ({
+      id: type, data: () => ({
+        userId: 'user-1', tipo: type, mensaje: 'Tienes una novedad.', url: '',
+        leida: true, createdAt: Timestamp.fromMillis(100 - index),
+      }),
+    })) });
+    fixture.detectChanges();
+    const cards: NodeListOf<HTMLElement> = fixture.nativeElement.querySelectorAll('.creator-alert');
+    expect(cards).toHaveLength(4);
+    for (const [index, css, label] of [
+      [0, 'alert-price', '#2 Vigilante de Precios'],
+      [1, 'alert-contract', '#3 Control de Patrocinios'],
+      [2, 'alert-link', '#1 Revisor de Enlaces'],
+      [3, 'alert-legal', '#4 Semáforo Legal'],
+    ] as const) {
+      expect(cards[index].classList.contains(css)).toBe(true);
+      expect(cards[index].textContent).toContain(label);
+      expect(cards[index].textContent).not.toContain(types[index]);
+    }
+    fixture.destroy();
+  });
+
+  it('shows specific link issues and individual legal results for audited videos', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const monitorListener = getSnapshotListener<{
+      docs: Array<{ id: string; data: () => Record<string, unknown> }>;
+    }>('monitores');
+    const scanListener = getSnapshotListener<{
+      docs: Array<{ id: string; data: () => Record<string, unknown> }>;
+    }>('scans_history');
+    if (!monitorListener || !scanListener) throw new Error('Audit listeners missing');
+    monitorListener({ docs: [
+      { id: 'm1', data: () => ({
+        userId: 'user-1', tipo: 'linkAuditor', status: 'PROCESADO',
+        url: 'https://youtube.com/watch?v=abcdefghijk', reportId: 'r1',
+        enlacesTotales: 2, enlacesRotos: 1, enlacesAgotados: 0, resultadoLegal: 'RIESGO',
+      }) },
+      { id: 'm2', data: () => ({
+        userId: 'user-1', tipo: 'linkAuditor', status: 'PROCESADO',
+        url: 'https://youtube.com/watch?v=abcdefghijl',
+        enlacesTotales: 1, enlacesRotos: 0, enlacesAgotados: 0, resultadoLegal: 'SEGURO',
+      }) },
+    ] });
+    scanListener({ docs: [{ id: 'r1', data: () => ({
+      userId: 'user-1', links: [{ url: 'https://shop.example/roto', status: 'roto' }],
+    }) }] });
+    fixture.detectChanges();
+    const html = fixture.nativeElement.textContent as string;
+    expect(html).toContain('Enlaces encontrados en la descripción: 2');
+    expect(html).toContain('Enlace roto: https://shop.example/roto');
+    expect(html).toContain('✓ Todos tus enlaces funcionan bien');
+    expect(html).not.toContain('PROCESADO');
+    expect(html).toContain('Peligro de multa: menciona una marca sin aviso legal');
+    expect(html).toContain('Sin riesgo legal detectado');
+    const clipboard = { writeText: vi.fn().mockResolvedValue(undefined) };
+    vi.stubGlobal('navigator', { clipboard });
+    const button: HTMLButtonElement = fixture.nativeElement.querySelector('.legal-video-risk button');
+    button.click();
+    await fixture.whenStable();
+    expect(clipboard.writeText).toHaveBeenCalledWith('#publicidad');
     fixture.destroy();
   });
 
@@ -435,8 +507,8 @@ describe('App', () => {
     fixture.detectChanges();
     const cards: NodeListOf<HTMLElement> = fixture.nativeElement.querySelectorAll('.contract-card');
     expect(cards).toHaveLength(2);
-    expect(cards[0].querySelector('.contract-status-expired')?.textContent).toContain('Vencido');
-    expect(cards[1].querySelector('.contract-status-active')?.textContent).toContain('Vigente');
+    expect(cards[0].querySelector('.contract-status-expired')?.textContent).toContain('Contrato vencido');
+    expect(cards[1].querySelector('.contract-status-active')?.textContent).toContain('Contrato vigente');
     for (const card of cards) {
       expect(card.querySelector('a')?.getAttribute('href')).toBe('https://youtu.be/abcdefghijk');
       expect(card.querySelector('.contract-delete')).not.toBeNull();
@@ -1509,14 +1581,14 @@ describe('App', () => {
 
     const cards = fixture.nativeElement.querySelectorAll('.audit-error-card');
     expect(cards).toHaveLength(12);
-    expect(cards[0]?.textContent).toContain('ERROR');
+    expect(cards[0]?.textContent).toContain('No se pudo completar la revisión');
     expect(cards[0]?.textContent).toContain('URL de video no válida');
     expect(cards[0]?.textContent).toContain('Instagram');
-    expect(cards[1]?.textContent).toContain('PENDIENTE');
+    expect(cards[1]?.textContent).toContain('Esperando revisión');
     expect(cards[1]?.textContent).toContain('Facebook');
-    expect(cards[2]?.textContent).toContain('PROCESADO');
+    expect(cards[2]?.textContent).toContain('Revisión terminada');
     expect(cards[2]?.textContent).toContain('Snapchat');
-    expect(cards[2]?.textContent).toContain('Enlaces totales: 4');
+    expect(cards[2]?.textContent).toContain('Enlaces encontrados en la descripción: 4');
     expect(cards[2]?.textContent).toContain('Enlaces rotos: 0');
     expect(cards[2]?.textContent).toContain('Sin riesgo legal detectado');
     expect(cards[8]?.textContent).toContain('Auditoría en proceso');
@@ -1533,9 +1605,9 @@ describe('App', () => {
     expect(cards[11]?.textContent).toContain(
       'Productos agotados: 1 — estás perdiendo comisiones',
     );
-    expect(cards[3]?.textContent).toContain('MATCH');
+    expect(cards[3]?.textContent).toContain('Sin cambios');
     expect(cards[3]?.textContent).toContain('YouTube');
-    expect(cards[4]?.textContent).toContain('CHANGED');
+    expect(cards[4]?.textContent).toContain('Hay cambios');
     expect(cards[4]?.textContent).toContain('TikTok');
     expect(fixture.componentInstance.enlacesCorrectos).toBe(1);
     expect(fixture.componentInstance.patrociniosVencen).toBe(1);

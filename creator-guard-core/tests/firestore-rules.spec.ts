@@ -52,4 +52,10 @@ describe('Firestore client state protection rules', () => {
       /match \/solicitudes_precios\/\{requestId\}[\s\S]*?allow update: if ownsUserDocument\(\) &&\s*ownsNewUserDocument\(\) &&\s*hasPremiumAccess\(\)/,
     );
   });
+
+  it('lets the owner mark an expired contract as completed without changing managed fields', () => {
+    expect(rules).toMatch(
+      /match \/contracts\/\{contractId\}[\s\S]*?allow update: if ownsUserDocument\(\) &&\s*ownsNewUserDocument\(\) &&\s*changesNoServerManagedFields\(\)[\s\S]*?resource\.data\.status in \['active', 'pending', 'expired'\][\s\S]*?request\.resource\.data\.status == 'completed'/,
+    );
+  });
 });

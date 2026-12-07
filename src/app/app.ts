@@ -9,7 +9,6 @@ import {
   collection,
   deleteDoc,
   doc,
-  limit,
   onSnapshot,
   orderBy,
   query,
@@ -68,6 +67,11 @@ interface CreatorAlert {
   url: string;
   leida: boolean;
   createdAt: Timestamp;
+}
+
+interface AuditLinkIssue {
+  url: string;
+  status: 'roto' | 'agotado';
 }
 
 interface BrandDeal {
@@ -261,7 +265,10 @@ export class App implements OnInit, OnDestroy {
     nivelRiesgo?: string;
     mensajeLegal?: string;
     sugerenciaLegal?: string;
+    reportId?: string;
   }[] = [];
+  auditLinkIssues = new Map<string, AuditLinkIssue[]>();
+  copyDisclosureMessage = '';
 
   // Variables para la Herramienta 2: Price Watchdog
   watchdogUrl: string = '';
@@ -568,6 +575,7 @@ export class App implements OnInit, OnDestroy {
     this.priceWatchdogResults = [];
     this.alertas = [];
     this.brandDeals = [];
+    this.auditLinkIssues.clear();
     this.auditErrors = [];
     this.enlacesCorrectos = 0;
     this.patrociniosVencen = 0;
@@ -637,6 +645,50 @@ export class App implements OnInit, OnDestroy {
     } catch (error: unknown) {
       console.error(`No se pudo marcar como leída la alerta ${id}:`, error);
     }
+  }
+
+  categoriaAlerta(tipo: string): 'precios' | 'contratos' | 'enlaces' | 'legal' | 'otra' {
+    const normalized = tipo.toLowerCase();
+    if (normalized.includes('price') || normalized.includes('precio')) return 'precios';
+    if (normalized.includes('contract') || normalized.includes('brand_deal')) return 'contratos';
+    if (normalized.includes('compliance') || normalized.includes('legal') || normalized.includes('disclosure')) return 'legal';
+    if (normalized.includes('link') || normalized.includes('enlace')) return 'enlaces';
+    return 'otra';
+  }
+
+  tituloAlerta(tipo: string): string {
+    switch (this.categoriaAlerta(tipo)) {
+      case 'precios': return '#2 Vigilante de Precios';
+      case 'contratos': return '#3 Control de Patrocinios';
+      case 'enlaces': return '#1 Revisor de Enlaces';
+      case 'legal': return '#4 Semáforo Legal';
+      default: return 'Aviso para ti';
+    }
+  }
+
+  estadoAuditoria(status: string): string {
+    switch (status.toUpperCase()) {
+      case 'PROCESADO': return 'Revisión terminada';
+      case 'PROCESANDO': return 'Revisando tu video';
+      case 'PENDIENTE':
+      case 'PENDING': return 'Esperando revisión';
+      case 'ERROR': return 'No se pudo completar la revisión';
+      case 'MATCH': return 'Sin cambios';
+      case 'CHANGED': return 'Hay cambios';
+      case 'WARNING': return 'Necesita tu atención';
+      default: return 'Estado por confirmar';
+    }
+  }
+
+  async copiarPublicidad(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText('#publicidad');
+      this.copyDisclosureMessage = 'Copiado: #publicidad';
+    } catch (error: unknown) {
+      console.error('No se pudo copiar el aviso de publicidad:', error);
+      this.copyDisclosureMessage = 'No se pudo copiar. Selecciona y copia #publicidad manualmente.';
+    }
+    this.changeDetector.markForCheck();
   }
 
   async eliminarAlerta(id: string): Promise<void> {
@@ -825,6 +877,7 @@ export class App implements OnInit, OnDestroy {
   }
 
   async marcarContratoCumplido(id: string): Promise<void> {
+    if (!window.confirm('Confirma que ya quitaste el enlace de tu video.')) return;
     try {
       await updateDoc(doc(this.db, 'contracts', id), {
         status: 'completed',
@@ -976,7 +1029,6 @@ export class App implements OnInit, OnDestroy {
       collection(this.db, 'solicitudes_auditoria'),
       where('userId', '==', currentUserId),
       orderBy('fecha', 'desc'),
-      limit(10),
     );
 
     let monitorCards: typeof this.auditErrors = [];
@@ -986,7 +1038,7 @@ export class App implements OnInit, OnDestroy {
       const userCards = [...monitorCards, ...legacyCards].filter(
         (card) => card.userId === currentUserId,
       );
-      this.auditErrors = userCards.slice(0, 20);
+      this.auditErrors = userCards;
       const counters = userCards.reduce(
         (totals, card) => {
           const status = card.status.toUpperCase();
@@ -1073,6 +1125,7 @@ export class App implements OnInit, OnDestroy {
               typeof data['mensajeLegal'] === 'string' ? data['mensajeLegal'] : undefined,
             sugerenciaLegal:
               typeof data['sugerenciaLegal'] === 'string' ? data['sugerenciaLegal'] : undefined,
+            reportId: typeof data['reportId'] === 'string' ? data['reportId'] : undefined,
           },
         ];
       });
@@ -1123,6 +1176,7 @@ export class App implements OnInit, OnDestroy {
               typeof data['mensajeLegal'] === 'string' ? data['mensajeLegal'] : undefined,
             sugerenciaLegal:
               typeof data['sugerenciaLegal'] === 'string' ? data['sugerenciaLegal'] : undefined,
+            reportId: typeof data['reportId'] === 'string' ? data['reportId'] : undefined,
           },
         ];
       });
@@ -1150,6 +1204,22 @@ export class App implements OnInit, OnDestroy {
     return onSnapshot(
       scansQuery,
       (snapshot) => {
+        if (this.usuarioActual?.uid !== currentUserId) return;
+        const issues = new Map<string, AuditLinkIssue[]>();
+        for (const document of snapshot.docs) {
+          const data = document.data();
+          if (data['userId'] !== currentUserId || !Array.isArray(data['links'])) continue;
+          issues.set(document.id, data['links'].flatMap((link: unknown): AuditLinkIssue[] => {
+            if (link === null || typeof link !== 'object') return [];
+            const value = link as Record<string, unknown>;
+            if (typeof value['url'] !== 'string') return [];
+            if (value['isOutOfStock'] === true || value['status'] === 'agotado') {
+              return [{ url: value['url'], status: 'agotado' }];
+            }
+            return value['status'] === 'roto' ? [{ url: value['url'], status: 'roto' }] : [];
+          }));
+        }
+        this.auditLinkIssues = issues;
         this.updateDashboardMetrics(snapshot.docs.map((documento) => documento.data()));
       },
       (error) => {

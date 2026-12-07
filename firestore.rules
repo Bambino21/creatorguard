@@ -117,7 +117,7 @@ service cloud.firestore {
         (
           request.resource.data.status == resource.data.status ||
           (
-            resource.data.status in ['active', 'pending'] &&
+            resource.data.status in ['active', 'pending', 'expired'] &&
             request.resource.data.status == 'completed'
           )
         );

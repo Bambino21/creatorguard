@@ -1053,9 +1053,17 @@
         *ngFor="let alerta of alertas"
         class="creator-alert"
         [class.unread]="!alerta.leida"
+        [class.alert-price]="categoriaAlerta(alerta.tipo) === 'precios'"
+        [class.alert-contract]="categoriaAlerta(alerta.tipo) === 'contratos'"
+        [class.alert-link]="categoriaAlerta(alerta.tipo) === 'enlaces'"
+        [class.alert-legal]="categoriaAlerta(alerta.tipo) === 'legal'"
       >
         <div>
-          <strong>{{ alerta.tipo }}</strong>
+          <strong class="creator-alert-badge">{{ tituloAlerta(alerta.tipo) }}</strong>
+          <p *ngIf="categoriaAlerta(alerta.tipo) === 'precios'">El precio de un producto necesita tu atención.</p>
+          <p *ngIf="categoriaAlerta(alerta.tipo) === 'contratos'">Revisa tu contrato de patrocinio y el enlace de tu video.</p>
+          <p *ngIf="categoriaAlerta(alerta.tipo) === 'enlaces'">Revisa el estado de tus enlaces y productos.</p>
+          <p *ngIf="categoriaAlerta(alerta.tipo) === 'legal'">Revisa si tu video necesita un aviso de #publicidad.</p>
           <p>{{ alerta.mensaje }}</p>
           <p *ngIf="alerta.url">{{ alerta.url }}</p>
           <strong
@@ -1092,7 +1100,7 @@
   >
     <h3 id="contracts-title" class="dashboard-tool-heading" data-dashboard-tool="3">
       <span class="tool-number-badge badge-amber bg-amber-600 text-white">#3</span>
-      3. Control de Patrocinios Vencidos (Brand Deal Tracker)
+      3. Control de Patrocinios Vencidos
     </h3>
     <div class="contract-form">
       <label>
@@ -1163,7 +1171,12 @@
           <span class="contract-status"
             [class.contract-status-active]="estadoContrato(contrato) === 'vigente'"
             [class.contract-status-expired]="estadoContrato(contrato) === 'vencido'">
-            {{ estadoContrato(contrato) === 'vigente' ? 'Vigente' : estadoContrato(contrato) === 'vencido' ? 'Vencido' : 'Cumplido' }}
+            <ng-container *ngIf="estadoContrato(contrato) === 'vigente'">🟢 Contrato vigente (aún dentro de fecha)</ng-container>
+            <ng-container *ngIf="estadoContrato(contrato) === 'vencido'">
+              <ng-container *ngIf="contrato.enlaceSigueActivo; else contractNeedsReview">🔴 Contrato vencido: quita el enlace de tu video para no regalar publicidad gratis</ng-container>
+              <ng-template #contractNeedsReview>🔴 Contrato vencido: revisa si el enlace sigue publicado</ng-template>
+            </ng-container>
+            <ng-container *ngIf="estadoContrato(contrato) === 'cumplido'">✓ Enlace ya retirado por el creador</ng-container>
           </span>
           <strong
             *ngIf="contrato.status === 'expired' && contrato.enlaceSigueActivo"
@@ -1178,11 +1191,11 @@
         </div>
         <div class="contract-actions">
           <button
-            *ngIf="contrato.status === 'active' || contrato.status === 'pending'"
+            *ngIf="contrato.status !== 'completed'"
             type="button"
             (click)="marcarContratoCumplido(contrato.id)"
           >
-            Marcar cumplido
+            Ya quité el enlace del video
           </button>
           <button
             type="button"
@@ -1210,7 +1223,7 @@
       <div>
         <h3 id="risk-title" class="dashboard-tool-heading" data-dashboard-tool="4">
           <span class="tool-number-badge badge-rose bg-rose-600 text-white">#4</span>
-          4. Semáforo Legal de Publicidad (Disclosures Compliance)
+          4. Semáforo Legal de Publicidad
         </h3>
         <p>Una vista rápida del estado de tus canales</p>
       </div>
@@ -1300,6 +1313,20 @@
         <p>Auditorías con errores, enlaces rotos o riesgo legal.</p>
         <div class="card-footer"><span>Acción urgente</span><span>Corregir&nbsp; →</span></div>
       </article>
+    </div>
+
+    <div class="legal-video-list" aria-label="Resultados legales por video">
+      <ng-container *ngFor="let video of auditErrors">
+      <article *ngIf="video.status === 'PROCESADO' && (video.resultadoLegal === 'RIESGO' || video.resultadoLegal === 'SEGURO')" class="legal-video-card"
+        [class.legal-video-risk]="video.resultadoLegal === 'RIESGO'"
+        [class.legal-video-safe]="video.resultadoLegal === 'SEGURO'">
+          <a [href]="video.urlVideo" target="_blank" rel="noopener">{{ video.urlVideo }}</a>
+          <p *ngIf="video.resultadoLegal === 'SEGURO'">🟢 Sin riesgo legal detectado: revisamos los avisos de publicidad.</p>
+          <p *ngIf="video.resultadoLegal === 'RIESGO'">🔴 Peligro de multa: menciona una marca sin aviso legal.</p>
+          <button *ngIf="video.resultadoLegal === 'RIESGO'" type="button" (click)="copiarPublicidad()">Copiar #publicidad</button>
+      </article>
+      </ng-container>
+      <p *ngIf="copyDisclosureMessage" role="status">{{ copyDisclosureMessage }}</p>
     </div>
 
     <form
@@ -1436,7 +1463,7 @@
   >
     <h3 class="dashboard-tool-heading" data-dashboard-tool="1">
       <span class="tool-number-badge badge-blue bg-blue-600 text-white">#1</span>
-      1. Revisor de Enlaces Rotos y Agotados (Link Auditor)
+      1. Revisor de Enlaces Rotos y Agotados
     </h3>
     <div class="summary-text">
       <span class="summary-icon" aria-hidden="true">
@@ -1556,7 +1583,7 @@
         [class.is-deleting]="deletingCardIds.has(tarjeta.id)"
       >
         <div class="semaphore-card-heading">
-          <h4>{{ tarjeta.status }}</h4>
+          <h4>{{ estadoAuditoria(tarjeta.status) }}</h4>
           <div class="audit-platform-badges" aria-label="Plataforma">
             <span
               *ngIf="tarjeta.plataforma?.toLowerCase() === 'youtube'"
@@ -1632,8 +1659,18 @@
           ⏳ Auditoría en proceso…
         </p>
         <p *ngIf="tarjeta.enlacesTotales !== undefined">
-          Enlaces totales: {{ tarjeta.enlacesTotales }}
+          Enlaces encontrados en la descripción: {{ tarjeta.enlacesTotales }}
         </p>
+        <p *ngIf="tarjeta.status === 'PROCESADO' && tarjeta.enlacesTotales !== undefined && tarjeta.enlacesTotales > 0 && tarjeta.enlacesRotos === 0 && tarjeta.enlacesAgotados === 0" class="audit-result-safe">
+          ✓ Todos tus enlaces funcionan bien
+        </p>
+        <div *ngIf="(tarjeta.enlacesRotos ?? 0) > 0 || (tarjeta.enlacesAgotados ?? 0) > 0" class="audit-result-risk">
+          ⚠️ Hay enlaces rotos o productos agotados; podrías estar perdiendo comisiones.
+          <ul *ngIf="tarjeta.reportId && auditLinkIssues.get(tarjeta.reportId) as issues">
+            <li *ngFor="let issue of issues">{{ issue.status === 'roto' ? 'Enlace roto' : 'Producto agotado' }}: {{ issue.url }}</li>
+          </ul>
+          <p *ngIf="!tarjeta.reportId || !auditLinkIssues.has(tarjeta.reportId)">No se guardó el detalle de estos enlaces; vuelve a revisar el video.</p>
+        </div>
         <p *ngIf="tarjeta.enlacesRotos !== undefined">Enlaces rotos: {{ tarjeta.enlacesRotos }}</p>
         <p
           *ngIf="tarjeta.enlacesAgotados !== undefined && tarjeta.enlacesAgotados > 0"
@@ -1664,7 +1701,7 @@
 
   <h2 class="dashboard-tool-heading" data-dashboard-tool="2">
     <span class="tool-number-badge badge-emerald bg-emerald-600 text-white">#2</span>
-    2. Vigilante de Precios de Productos (Price Watchdog)
+    2. Vigilante de Precios de Productos
   </h2>
   <!-- ======================================================== -->
   <!-- HERRAMIENTA 2: PRICE WATCHDOG (MONITOR DE PRECIOS)       -->
@@ -1672,7 +1709,7 @@
   <section
     *ngIf="!showPremiumFeatures"
     class="premium-locked-preview premium-watchdog-preview tool-section-2 border-emerald-500 bg-emerald-50/70"
-    aria-label="Price Watchdog y reportes PDF disponibles con Premium"
+    aria-label="Vigilante de precios y reportes PDF disponibles con Premium"
   >
     <div
       class="premium-locked-preview__content premium-watchdog-preview__content"
@@ -1698,7 +1735,7 @@
           />
         </svg>
       </span>
-      <span>Premium desbloquea el Price Watchdog y la descarga de reportes PDF</span>
+      <span>Premium desbloquea el vigilante de precios y la descarga de reportes PDF</span>
     </div>
   </section>
   <section
@@ -1794,7 +1831,7 @@
             <h4>
               <span *ngIf="esReintentoPorBloqueo(tarjeta)" class="semaphore-retry-badge">REINTENTO PROGRAMADO</span>
               <ng-container *ngIf="!esReintentoPorBloqueo(tarjeta)">
-                {{ tarjeta.isPreviewSimulation ? 'Vista de ejemplo' : tarjeta.resultadoSemaforo }}
+                {{ tarjeta.isPreviewSimulation ? 'Vista de ejemplo' : tarjeta.resultadoSemaforo === 'match' ? 'Precio sin cambios' : tarjeta.resultadoSemaforo === 'changed' ? 'El precio cambió' : tarjeta.resultadoSemaforo === 'error' ? 'No se pudo leer el precio' : 'Esperando revisión' }}
               </ng-container>
             </h4>
             <button
@@ -1969,7 +2006,7 @@
         <span class="guide-card-icon" aria-hidden="true">{{ tool.icon }}</span>
         <h3>
           <span class="tool-number-badge" [ngClass]="tool.badgeClasses">#{{ tool.number }}</span>
-          {{ tool.title }} <small>({{ tool.originalName }})</small>
+          {{ tool.title }}
         </h3>
         <p><strong>¿Para qué sirve?</strong> {{ tool.purpose }}</p>
         <p class="guide-source-scope">
