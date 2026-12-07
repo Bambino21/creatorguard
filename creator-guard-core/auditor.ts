@@ -46,6 +46,7 @@ import {
   type VideoPlatform,
 } from './video-platform';
 import { fetchYouTubeVideoDetails } from './youtube-data-api';
+import { enqueueDueLinkAudits } from './link-audit-scheduler';
 
 const adminApp =
   getApps().find((app) => app.name === 'creatorGuardBot') ??
@@ -76,6 +77,12 @@ const BRAND_DEAL_SCAN_INTERVAL_MS = Number(
 );
 if (!Number.isSafeInteger(BRAND_DEAL_SCAN_INTERVAL_MS) || BRAND_DEAL_SCAN_INTERVAL_MS < 1) {
   throw new Error('BRAND_DEAL_SCAN_INTERVAL_MS debe ser un entero positivo.');
+}
+const LINK_AUDITOR_RECHECK_INTERVAL_MS = Number(
+  process.env.LINK_AUDITOR_RECHECK_INTERVAL_MS ?? 7 * 24 * 60 * 60 * 1000,
+);
+if (!Number.isSafeInteger(LINK_AUDITOR_RECHECK_INTERVAL_MS) || LINK_AUDITOR_RECHECK_INTERVAL_MS < 1) {
+  throw new Error('LINK_AUDITOR_RECHECK_INTERVAL_MS debe ser un entero positivo.');
 }
 const PRICE_PROCESSING_LEASE_MS = 5 * 60_000;
 
@@ -629,6 +636,7 @@ async function main(
         page.setDefaultTimeout(10_000);
         page.setDefaultNavigationTimeout(20_000);
         await page.setExtraHTTPHeaders({ 'Accept-Language': 'es-MX,es;q=0.9,en;q=0.8' });
+        await protectPageRequests(page);
         await page.goto(urlVideo, { waitUntil: 'domcontentloaded', timeout: 20_000 });
         descriptionText =
           extractVideoDescriptionFromHtml(platform, await page.content()) ?? '';
@@ -886,6 +894,7 @@ async function main(
         mensajeError: null,
         errorMessage: null,
         reportId: reportReference.id,
+        ultimaAuditoria: Timestamp.now(),
         fechaActualizacion: Timestamp.now(),
       });
       console.log(
@@ -1157,8 +1166,19 @@ const context = await browser.newContext({
 
   try {
     let nextBrandDealScanAt = 0;
+    let nextLinkAuditCheckAt = 0;
     while (true) {
       console.log('Iniciando un nuevo ciclo de revisión...');
+      if (Date.now() >= nextLinkAuditCheckAt) {
+        try {
+          const queued = await enqueueDueLinkAudits(db, LINK_AUDITOR_RECHECK_INTERVAL_MS);
+          console.log(`Link Auditor: ${queued} monitor(es) encolados para revisión periódica.`);
+          nextLinkAuditCheckAt = Date.now() + Math.min(LINK_AUDITOR_RECHECK_INTERVAL_MS, 60 * 60 * 1000);
+        } catch (error: unknown) {
+          console.error('Error al programar las revisiones de enlaces:', error);
+          nextLinkAuditCheckAt = Date.now() + 60_000;
+        }
+      }
       try {
         await main(context);
       } catch (error: unknown) {

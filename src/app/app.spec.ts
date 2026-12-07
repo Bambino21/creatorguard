@@ -184,6 +184,7 @@ describe('App', () => {
     app.brandDealStartDate = '2026-01-01';
     app.brandDealEndDate = '2026-12-01';
     app.brandDealLinkOrNote = 'https://example.com/campaign';
+    app.brandDealVideoUrl = 'https://youtube.com/watch?v=abcdefghijk';
     await app.crearContrato();
 
     const contractsCollection = collectionMock.mock.results.find(
@@ -197,6 +198,7 @@ describe('App', () => {
       startDate: Timestamp.fromDate(new Date('2026-01-01T00:00:00')),
       endDate: Timestamp.fromDate(new Date('2026-12-01T23:59:59.999')),
       linkOrNote: 'https://example.com/campaign',
+      videoUrl: 'https://youtube.com/watch?v=abcdefghijk',
       status: 'active',
       exclusiveKeywords: [],
       alertSent: false,
@@ -262,6 +264,24 @@ describe('App', () => {
     expect(deleteDocMock).toHaveBeenCalledWith({ name: 'mock-document' });
     fixture.destroy();
   });
+
+  it.each(['', 'not-a-url', 'javascript:alert(1)', 'https://user@example.com'])(
+    'requires a valid sponsored video URL: %s',
+    async (videoUrl) => {
+      const fixture = TestBed.createComponent(App);
+      fixture.detectChanges();
+      const app = fixture.componentInstance;
+      app.brandName = 'Acme';
+      app.brandDealAmount = 100;
+      app.brandDealStartDate = '2026-01-01';
+      app.brandDealEndDate = '2026-12-01';
+      app.brandDealVideoUrl = videoUrl;
+      await app.crearContrato();
+      expect(addDocMock).not.toHaveBeenCalled();
+      expect(app.brandDealError).toContain('URL HTTP o HTTPS válida');
+      fixture.destroy();
+    },
+  );
 
   it('should listen to and render only the current user alerts', async () => {
     const fixture = TestBed.createComponent(App);
@@ -548,6 +568,7 @@ describe('App', () => {
     fixture.componentInstance.brandDealAmount = 100;
     fixture.componentInstance.brandDealStartDate = '2026-01-01';
     fixture.componentInstance.brandDealEndDate = '2026-12-01';
+    fixture.componentInstance.brandDealVideoUrl = 'https://youtube.com/watch?v=abcdefghijk';
     addDocMock.mockRejectedValueOnce(firebaseError);
 
     await fixture.componentInstance.crearContrato();

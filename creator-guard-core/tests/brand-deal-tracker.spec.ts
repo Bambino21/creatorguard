@@ -15,20 +15,34 @@ const mocks = vi.hoisted(() => {
   const monitorWhereMock = vi.fn();
   const alertAddMock = vi.fn();
   const batchUpdateMock = vi.fn();
+  const batchCreateMock = vi.fn();
+  const transactionUpdateMock = vi.fn();
+  const transactionCreateMock = vi.fn();
+  const monitorDocMock = vi.fn();
   const batchCommitMock = vi.fn();
   const contractQuery = { where: contractWhereMock, get: contractGetMock };
-  const batch = { update: batchUpdateMock, commit: batchCommitMock };
+  const batch = { update: batchUpdateMock, create: batchCreateMock, commit: batchCommitMock };
   const dbMock = {
     collection: vi.fn((name: string) => {
       if (name === 'contracts') {
         return contractQuery;
       }
       if (name === 'monitores') {
-        return { where: monitorWhereMock };
+        return { where: monitorWhereMock, doc: monitorDocMock };
       }
       return { add: alertAddMock };
     }),
     batch: vi.fn(() => batch),
+    runTransaction: vi.fn((callback) => callback({
+      get: vi.fn(async (ref: { id: string }) => {
+        const document = state.contractDocs.find(
+          (entry) => (entry as { id: string }).id === ref.id,
+        ) as ReturnType<typeof makeDocument> | undefined;
+        return { exists: !!document, data: () => document?.data() };
+      }),
+      update: transactionUpdateMock,
+      create: transactionCreateMock,
+    })),
   };
   return {
     state,
@@ -37,6 +51,10 @@ const mocks = vi.hoisted(() => {
     monitorWhereMock,
     alertAddMock,
     batchUpdateMock,
+    batchCreateMock,
+    transactionUpdateMock,
+    transactionCreateMock,
+    monitorDocMock,
     batchCommitMock,
     dbMock,
   };
@@ -67,8 +85,84 @@ describe('checkExpiredContracts', () => {
       }),
     }));
     mocks.batchCommitMock.mockResolvedValue(undefined);
+    mocks.monitorDocMock.mockReturnValue({ id: 'new-monitor-1' });
     mocks.alertAddMock.mockResolvedValue({ id: 'alert-1' });
     NotificationService.configureFirestore(mocks.dbMock as never);
+  });
+
+  it('queues the exact registered video even without an existing audit', async () => {
+    const ref = { id: 'contract-video' };
+    mocks.state.contractDocs = [
+      makeDocument('contract-video', {
+        userId: 'creator-1',
+        brandName: 'Acme',
+        status: 'active',
+        endDate: new Date(Date.now() - 60_000),
+        videoUrl: 'https://www.youtube.com/watch?v=abcdefghijk',
+      }, ref),
+    ];
+
+    await expect(checkExpiredContracts(mocks.dbMock as never)).resolves.toBe(1);
+
+    expect(mocks.transactionCreateMock).toHaveBeenCalledWith(
+      { id: 'new-monitor-1' },
+      expect.objectContaining({
+        userId: 'creator-1',
+        url: 'https://www.youtube.com/watch?v=abcdefghijk',
+        tipo: 'linkAuditor',
+        status: 'PENDIENTE',
+        recheckEnabled: false,
+        contratosPendientesRevision: ['contract-video'],
+      }),
+    );
+    expect(mocks.transactionUpdateMock).toHaveBeenCalledWith(ref, expect.objectContaining({
+      status: 'pending',
+      revisionMonitorId: 'new-monitor-1',
+    }));
+    expect(mocks.alertAddMock).not.toHaveBeenCalled();
+    expect(mocks.batchCommitMock).not.toHaveBeenCalled();
+  });
+
+  it('does not enqueue a second audit while the registered video is being processed', async () => {
+    mocks.state.contractDocs = [makeDocument('contract-video', {
+      userId: 'creator-1',
+      brandName: 'Acme',
+      endDate: new Date(Date.now() - 60_000),
+      status: 'pending',
+      videoUrl: 'https://youtube.com/watch?v=abcdefghijk',
+      revisionMonitorId: 'monitor-1',
+    })];
+    mocks.state.monitorDocs = [makeDocument('monitor-1', {
+      userId: 'creator-1',
+      tipo: 'linkAuditor',
+      status: 'PROCESANDO',
+      url: 'https://youtube.com/watch?v=abcdefghijk',
+    })];
+    await checkExpiredContracts(mocks.dbMock as never);
+    expect(mocks.batchCreateMock).not.toHaveBeenCalled();
+    expect(mocks.batchUpdateMock).not.toHaveBeenCalled();
+  });
+
+  it('does not create an audit if another worker has already assigned one', async () => {
+    const data = {
+      userId: 'creator-1',
+      brandName: 'Acme',
+      status: 'active',
+      endDate: new Date(Date.now() - 60_000),
+      videoUrl: 'https://youtube.com/watch?v=abcdefghijk',
+    };
+    mocks.state.contractDocs = [makeDocument('contract-video', data)];
+    mocks.dbMock.runTransaction.mockImplementationOnce((callback) => callback({
+      get: vi.fn().mockResolvedValue({
+        exists: true,
+        data: () => ({ ...data, status: 'pending', revisionMonitorId: 'other-monitor' }),
+      }),
+      create: mocks.transactionCreateMock,
+      update: mocks.transactionUpdateMock,
+    }));
+    await checkExpiredContracts(mocks.dbMock as never);
+    expect(mocks.transactionCreateMock).not.toHaveBeenCalled();
+    expect(mocks.transactionUpdateMock).not.toHaveBeenCalled();
   });
 
   it('queues a fresh scan for a same-user audited video before sending any critical alert', async () => {
@@ -305,6 +399,40 @@ describe('completeExpiredContractReview', () => {
         enlaceSigueActivo: false,
         videoUrl: null,
       }),
+    );
+  });
+
+  it('preserves the registered video when a fresh audit does not find the brand', async () => {
+    const videoUrl = 'https://youtube.com/watch?v=abcdefghijk';
+    const contractReference = {
+      get: vi.fn().mockResolvedValue({
+        exists: true,
+        data: () => ({
+          userId: 'creator-1',
+          brandName: 'Acme',
+          status: 'pending',
+          revisionMonitorId: 'monitor-1',
+          videoUrl,
+        }),
+      }),
+      update: vi.fn().mockResolvedValue(undefined),
+    };
+    const db = {
+      collection: vi.fn((name: string) => name === 'contracts'
+        ? { doc: vi.fn().mockReturnValue(contractReference) }
+        : { add: vi.fn().mockResolvedValue({ id: 'alert' }) }),
+    };
+    NotificationService.configureFirestore(db as never);
+    await completeExpiredContractReview(db as never, {
+      contractId: 'contract-1',
+      monitorId: 'monitor-1',
+      userId: 'creator-1',
+      description: 'Un producto distinto.',
+      links: [],
+      videoUrl,
+    });
+    expect(contractReference.update).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'expired', enlaceSigueActivo: false, videoUrl }),
     );
   });
 });

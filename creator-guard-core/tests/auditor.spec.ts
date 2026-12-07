@@ -4,6 +4,61 @@ import {
   dispatchPriceChangeAlert,
 } from '../price-history';
 import { extractHttpLinks, extractYouTubeDescription, getVideoPlatform } from '../video-platform';
+import { enqueueDueLinkAudits, isLinkAuditDue } from '../link-audit-scheduler';
+
+describe('periodic Link Auditor scheduling', () => {
+  const now = new Date('2026-11-18T12:00:00Z');
+  const interval = 7 * 24 * 60 * 60 * 1000;
+  const due = {
+    tipo: 'linkAuditor',
+    status: 'PROCESADO',
+    ultimaAuditoria: new Date(now.getTime() - interval),
+  };
+
+  it('checks the exact interval and legacy timestamps', () => {
+    expect(isLinkAuditDue(due, now, interval)).toBe(true);
+    expect(isLinkAuditDue({ ...due, ultimaAuditoria: new Date(now.getTime() - interval + 1) }, now, interval)).toBe(false);
+    expect(isLinkAuditDue({ ...due, ultimaAuditoria: null, updatedAt: due.ultimaAuditoria }, now, interval)).toBe(true);
+    expect(isLinkAuditDue({ tipo: 'linkAuditor', status: 'PROCESADO' }, now, interval)).toBe(true);
+  });
+
+  it('excludes disabled, pending, processing, and contract-only monitors', () => {
+    for (const changes of [
+      { recheckEnabled: false },
+      { activo: false },
+      { status: 'PENDIENTE' },
+      { status: 'PROCESANDO' },
+      { tipo: 'priceWatchdog' },
+    ]) {
+      expect(isLinkAuditDue({ ...due, ...changes }, now, interval)).toBe(false);
+    }
+    expect(isLinkAuditDue({ ...due, status: 'ERROR', fechaActualizacion: now }, now, interval)).toBe(false);
+  });
+
+  it('rechecks the current document in a transaction before enqueueing', async () => {
+    const ref1 = { id: 'due' };
+    const ref2 = { id: 'claimed' };
+    const update = vi.fn();
+    const transaction = {
+      get: vi.fn(async (ref: { id: string }) => ({
+        exists: true,
+        data: () => ref.id === 'due' ? due : { ...due, status: 'PROCESANDO' },
+      })),
+      update,
+    };
+    const get = vi.fn().mockResolvedValue({
+      docs: [ref1, ref2].map((ref) => ({ ref, data: () => due })),
+    });
+    const query = { where: vi.fn().mockReturnThis(), get };
+    const db = {
+      collection: vi.fn().mockReturnValue(query),
+      runTransaction: vi.fn((callback) => callback(transaction)),
+    };
+    await expect(enqueueDueLinkAudits(db as never, interval, now)).resolves.toBe(1);
+    expect(update).toHaveBeenCalledOnce();
+    expect(update).toHaveBeenCalledWith(ref1, expect.objectContaining({ status: 'PENDIENTE' }));
+  });
+});
 
 describe('getVideoPlatform', () => {
   it('detects YouTube video URLs', () => {

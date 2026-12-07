@@ -19,6 +19,7 @@ export interface BrandContract {
   amount?: number;
   linkOrNote?: string;
   linkRoute?: string;
+  videoUrl?: string;
 }
 
 interface AuditedMonitor {
@@ -206,10 +207,66 @@ export async function checkExpiredContracts(db: Firestore): Promise<number> {
       const contractData = contract.data();
       const existingMonitorId = contractData['revisionMonitorId'];
       const userMonitors = monitorCache.get(userId) ?? [];
+      const registeredVideoUrl =
+        typeof contractData['videoUrl'] === 'string' ? contractData['videoUrl'].trim() : '';
       const retryMonitor =
         typeof existingMonitorId === 'string'
-          ? userMonitors.find((monitor) => monitor.id === existingMonitorId)
+          ? userMonitors.find((monitor) =>
+              monitor.id === existingMonitorId &&
+              monitor.get('userId') === userId &&
+              monitor.get('tipo') === 'linkAuditor' &&
+              (!registeredVideoUrl ||
+                (monitor.get('url') ?? monitor.get('videoUrl')) === registeredVideoUrl),
+            )
           : undefined;
+
+      if (registeredVideoUrl && !retryMonitor) {
+        const monitorRef = db.collection('monitores').doc();
+        await db.runTransaction(async (transaction) => {
+          const current = await transaction.get(contract.ref);
+          const data = current.data();
+          if (
+            !current.exists ||
+            !data ||
+            data['userId'] !== userId ||
+            !['active', 'pending'].includes(data['status']) ||
+            data['videoUrl'] !== registeredVideoUrl ||
+            data['revisionMonitorId'] !== existingMonitorId
+          ) {
+            return;
+          }
+          const currentEndDate = getDate(data['expirationDate']) ?? getDate(data['endDate']);
+          if (!currentEndDate || currentEndDate.getTime() > now.getTime()) return;
+          if (typeof existingMonitorId === 'string') {
+            const existing = await transaction.get(db.collection('monitores').doc(existingMonitorId));
+            const existingData = existing.data();
+            if (
+              existing.exists &&
+              existingData?.['userId'] === userId &&
+              existingData['tipo'] === 'linkAuditor' &&
+              (existingData['url'] ?? existingData['videoUrl']) === registeredVideoUrl
+            ) {
+              return;
+            }
+          }
+          transaction.create(monitorRef, {
+            userId,
+            url: registeredVideoUrl,
+            tipo: 'linkAuditor',
+            status: 'PENDIENTE',
+            recheckEnabled: false,
+            contratosPendientesRevision: [contract.id],
+            fechaActualizacion: Timestamp.fromDate(now),
+          });
+          transaction.update(contract.ref, {
+            status: 'pending',
+            alertSent: false,
+            revisionMonitorId: monitorRef.id,
+            ultimaRevisionContrato: Timestamp.fromDate(now),
+          });
+        });
+        continue;
+      }
       const matchingMonitor =
         retryMonitor ??
         userMonitors.find((document) => {
@@ -299,7 +356,9 @@ export async function completeExpiredContractReview(
     !contract ||
     contract['userId'] !== input.userId ||
     contract['status'] !== 'pending' ||
-    contract['revisionMonitorId'] !== input.monitorId
+    contract['revisionMonitorId'] !== input.monitorId ||
+    (typeof contract['videoUrl'] === 'string' &&
+      contract['videoUrl'].trim() !== input.videoUrl)
   ) {
     return;
   }
@@ -323,7 +382,9 @@ export async function completeExpiredContractReview(
     status: 'expired',
     alertSent: true,
     enlaceSigueActivo: linkIsActive,
-    videoUrl: linkIsActive ? input.videoUrl : null,
+    videoUrl: typeof contract['videoUrl'] === 'string'
+      ? contract['videoUrl']
+      : linkIsActive ? input.videoUrl : null,
     ultimaRevisionContrato: Timestamp.now(),
   });
 }

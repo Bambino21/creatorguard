@@ -283,6 +283,7 @@ export class App implements OnInit, OnDestroy {
   brandDealStartDate = new Date().toISOString().slice(0, 10);
   brandDealEndDate = '';
   brandDealLinkOrNote = '';
+  brandDealVideoUrl = '';
   brandDealError = '';
   deletingCardIds = new Set<string>();
 
@@ -697,8 +698,18 @@ export class App implements OnInit, OnDestroy {
 
     const brandName = this.brandName.trim();
     const linkOrNote = this.brandDealLinkOrNote.trim();
+    const videoUrl = this.brandDealVideoUrl.trim();
     const startDate = new Date(`${this.brandDealStartDate}T00:00:00`);
     const endDate = new Date(`${this.brandDealEndDate}T23:59:59.999`);
+    try {
+      const parsed = new URL(videoUrl);
+      if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+        throw new Error('URL inválida');
+      }
+    } catch {
+      this.brandDealError = 'Ingresa una URL HTTP o HTTPS válida para el video patrocinado.';
+      return;
+    }
     if (
       !brandName ||
       this.brandDealAmount === null ||
@@ -724,6 +735,7 @@ export class App implements OnInit, OnDestroy {
         startDate: Timestamp.fromDate(startDate),
         endDate: Timestamp.fromDate(endDate),
         linkOrNote,
+        videoUrl,
         status: 'active',
         exclusiveKeywords: [],
         alertSent: false,
@@ -732,6 +744,7 @@ export class App implements OnInit, OnDestroy {
       this.brandDealAmount = null;
       this.brandDealEndDate = '';
       this.brandDealLinkOrNote = '';
+      this.brandDealVideoUrl = '';
       this.changeDetector.markForCheck();
     } catch (error: unknown) {
       const details = getErrorDetails(error);

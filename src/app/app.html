@@ -1112,6 +1112,17 @@
         <input name="brandDealEndDate" [(ngModel)]="brandDealEndDate" type="date" required />
       </label>
       <label class="contract-wide">
+        URL del video patrocinado *
+        <input
+          name="brandDealVideoUrl"
+          [(ngModel)]="brandDealVideoUrl"
+          type="url"
+          maxlength="2048"
+          placeholder="https://..."
+          required
+        />
+      </label>
+      <label class="contract-wide">
         Enlace o nota
         <input
           name="brandDealLinkOrNote"

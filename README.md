@@ -86,6 +86,10 @@ cd creator-guard-core
 npm run start:bot
 ```
 
+El worker revisa los videos procesados cada siete días por defecto. Configura
+`LINK_AUDITOR_RECHECK_INTERVAL_MS` para cambiar ese intervalo; los contratos
+nuevos requieren la URL del video patrocinado y se verifican al vencer.
+
 No uses las credenciales ni la configuración de producción para pruebas locales. Algunas funciones, como los pagos y el acceso Premium, requieren configuración adicional en Firebase y Stripe.
 
 ## Pruebas y compilación
