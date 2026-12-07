@@ -151,3 +151,34 @@ export async function validatePublicHttpUrl(
 
   return url;
 }
+
+export class RedirectFetchError extends Error {
+  constructor(cause: unknown) {
+    super('No se pudo consultar la URL durante la resolución de redirecciones.', { cause });
+    this.name = 'RedirectFetchError';
+  }
+}
+
+export async function fetchWithValidatedRedirects(
+  input: string,
+  init: RequestInit,
+  fetcher: typeof fetch = fetch,
+  validateUrl: (url: string) => Promise<URL> = validatePublicHttpUrl,
+  maxRedirects = 5,
+): Promise<{ response: Response; url: URL }> {
+  let url = await validateUrl(input);
+  for (let count = 0; ; count += 1) {
+    let response: Response;
+    try {
+      response = await fetcher(url.toString(), { ...init, redirect: 'manual' });
+    } catch (error: unknown) {
+      throw new RedirectFetchError(error);
+    }
+    if (![301, 302, 303, 307, 308].includes(response.status)) return { response, url };
+    const location = response.headers.get('location');
+    await response.body?.cancel();
+    if (!location) throw new Error('La redirección no incluye una URL de destino.');
+    if (count >= maxRedirects) throw new Error('Demasiadas redirecciones en la URL.');
+    url = await validateUrl(new URL(location, url).toString());
+  }
+}

@@ -190,4 +190,25 @@ describe('immediate processing routes', () => {
       store: 'Amazon',
     });
   });
+
+  it('accepts an affiliate short link without changing the saved original URL', async () => {
+    const processPrice = vi.fn().mockResolvedValue({ id: 'price-2', status: 'activo' });
+    const router = createImmediateProcessingRouter(
+      async () => ({ uid: 'creator-1' }),
+      async () => ({ isPremium: true }),
+      vi.fn(),
+      processPrice,
+      async (url) => new URL(url),
+    );
+    const response = await postRequest(router, 'price-watchdog', {
+      url: 'https://short.example/affiliate',
+      expectedPrice: 199,
+      store: 'Amazon',
+    });
+    expect(response.status).toBe(200);
+    expect(processPrice).toHaveBeenCalledWith(expect.objectContaining({
+      url: 'https://short.example/affiliate',
+      store: 'Amazon',
+    }));
+  });
 });

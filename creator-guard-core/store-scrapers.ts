@@ -1,3 +1,5 @@
+import { fetchWithValidatedRedirects, RedirectFetchError, validatePublicHttpUrl } from './url-validation';
+
 export type StoreName =
   | 'amazon'
   | 'mercado_libre'
@@ -21,7 +23,7 @@ function isAmazonDomain(hostname: string): boolean {
 export function getECommerceStore(url: string): StoreName {
   try {
     const hostname = new URL(url).hostname.toLowerCase();
-    if (isAmazonDomain(hostname)) return 'amazon';
+    if (isAmazonDomain(hostname) || hostname === 'amzn.to' || hostname === 'a.co') return 'amazon';
     if (/(^|\.)mercadolibre\.com(?:\.[a-z]{2})?$/.test(hostname)) return 'mercado_libre';
     if (/(^|\.)walmart\.(?:com|com\.mx|ca)$/.test(hostname)) return 'walmart';
     if (/(^|\.)liverpool\.com\.mx$/.test(hostname)) return 'liverpool';
@@ -175,7 +177,7 @@ function readVisibleStockSignal(html: string): ProductPageData['availability'] {
 }
 
 export const BROWSER_USER_AGENT =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36';
 
 export const BROWSER_HEADERS: Record<string, string> = {
   'User-Agent': BROWSER_USER_AGENT,
@@ -242,8 +244,14 @@ export function extractAmazonPrice(html: string): ProductPageData {
   if (price === null) price = firstAmazonOffscreenPrice(html);
 
   if (price === null) {
-    const embedded = html.match(/"priceAmount"\s*:\s*"?(\d+(?:[.,]\d+)*)"?/i);
-    price = parsePrice(embedded?.[1] ?? null);
+    const decoded = decodeHtmlEntities(html).replace(/\\"/g, '"');
+    const buyboxIndex = decoded.indexOf('desktop_buybox_group_1');
+    const buybox = buyboxIndex >= 0 ? decoded.slice(buyboxIndex, buyboxIndex + 12000) : '';
+    const embedded =
+      buybox.match(/"priceAmount"\s*:\s*(?:"([^"]+)"|(\d+(?:\.\d+)?))/i) ??
+      buybox.match(/"displayPrice"\s*:\s*"([^"]+)"/i) ??
+      decoded.match(/"priceAmount"\s*:\s*(?:"([^"]+)"|(\d+(?:\.\d+)?))/i);
+    price = parsePrice(embedded?.[1] ?? embedded?.[2] ?? null);
   }
 
   const currency =
@@ -263,14 +271,15 @@ export async function fetchWithOptionalProxy(
   targetUrl: string,
   headers: Record<string, string> = BROWSER_HEADERS,
   fetchImpl: typeof fetch = fetch,
+  validateUrl: (url: string) => Promise<URL> = validatePublicHttpUrl,
 ): Promise<Response> {
   const apiKey = process.env['SCRAPER_API_KEY']?.trim();
   if (!apiKey) {
-    return fetchImpl(targetUrl, {
+    const { response } = await fetchWithValidatedRedirects(targetUrl, {
       headers,
-      redirect: 'follow',
       signal: AbortSignal.timeout(15_000),
-    });
+    }, fetchImpl, validateUrl);
+    return response;
   }
 
   const proxyUrl = `https://api.scraperapi.com/?api_key=${encodeURIComponent(apiKey)}&url=${encodeURIComponent(targetUrl)}&country_code=mx`;
@@ -295,8 +304,9 @@ export async function fetchProductHtmlViaProxy(
 export async function fetchAmazonProductData(
   url: string,
   fetchImpl: typeof fetch = fetch,
+  validateUrl: (url: string) => Promise<URL> = validatePublicHttpUrl,
 ): Promise<{ data: ProductPageData; blocked: boolean }> {
-  const response = await fetchWithOptionalProxy(url, BROWSER_HEADERS, fetchImpl);
+  const response = await fetchWithOptionalProxy(url, BROWSER_HEADERS, fetchImpl, validateUrl);
   const usedProxy = Boolean(process.env['SCRAPER_API_KEY']?.trim());
   if (!usedProxy && response.url && getECommerceStore(response.url) !== 'amazon') {
     throw new Error('La respuesta redirigió fuera de Amazon.');
@@ -417,11 +427,59 @@ export function cleanMercadoLibreUrl(url: string): string {
   try {
     const parsed = new URL(url);
     if (getECommerceStore(url) !== 'mercado_libre') return url;
+    const ref = extractMercadoLibreId(url);
+    const pathRef = extractMercadoLibreId(`${parsed.origin}${parsed.pathname}`);
     parsed.hash = '';
     parsed.search = '';
+    if (ref && !pathRef) parsed.searchParams.set('wid', ref.id);
     return parsed.toString();
   } catch {
     return url;
+  }
+}
+
+export function canonicalizeStoreUrl(input: string): string {
+  const parsed = new URL(input);
+  if (isAmazonDomain(parsed.hostname)) {
+    const asin = parsed.pathname.match(/\/(?:dp|gp\/product)\/([a-z0-9]{10})(?:\/|$)/i);
+    if (asin) return `${parsed.origin}/dp/${asin[1].toUpperCase()}`;
+  }
+  return getECommerceStore(input) === 'mercado_libre' ? cleanMercadoLibreUrl(input) : input;
+}
+
+export async function normalizeStoreUrl(
+  input: string,
+  fetcher: typeof fetch = fetch,
+  validateUrl: (url: string) => Promise<URL> = validatePublicHttpUrl,
+): Promise<string> {
+  const parsed = await validateUrl(input);
+  const store = getECommerceStore(parsed.toString());
+  const needsResolution =
+    store === 'unknown' ||
+    (store === 'amazon' && !isAmazonDomain(parsed.hostname)) ||
+    (store === 'mercado_libre' && !extractMercadoLibreId(parsed.toString()));
+  if (!needsResolution) return canonicalizeStoreUrl(parsed.toString());
+
+  try {
+    let result = await fetchWithValidatedRedirects(parsed.toString(), {
+      method: 'HEAD',
+      headers: BROWSER_HEADERS,
+      signal: AbortSignal.timeout(15_000),
+    }, fetcher, validateUrl);
+    if ([403, 405, 501].includes(result.response.status)) {
+      await result.response.body?.cancel();
+      result = await fetchWithValidatedRedirects(parsed.toString(), {
+        method: 'GET',
+        headers: BROWSER_HEADERS,
+        signal: AbortSignal.timeout(15_000),
+      }, fetcher, validateUrl);
+    }
+    await result.response.body?.cancel();
+    return canonicalizeStoreUrl(result.url.toString());
+  } catch (error: unknown) {
+    if (!(error instanceof RedirectFetchError)) throw error;
+    console.warn('No se pudo resolver el enlace por HTTP; se intentará con Playwright:', error);
+    return parsed.toString();
   }
 }
 

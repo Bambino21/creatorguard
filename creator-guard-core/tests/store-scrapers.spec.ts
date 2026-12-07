@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   cleanMercadoLibreUrl,
+  canonicalizeStoreUrl,
   extractAmazonPrice,
   extractMercadoLibreId,
   extractPreloadedStatePrice,
@@ -11,11 +12,16 @@ import {
   fetchWithOptionalProxy,
   getECommerceStore,
   isAmazonBlockedHtml,
+  normalizeStoreUrl,
 } from '../store-scrapers';
+
+const validateUrl = async (url: string) => new URL(url);
 
 describe('store selection compatibility', () => {
   it.each([
     ['https://www.amazon.com.mx/dp/B000000001', 'amazon'],
+    ['https://amzn.to/123', 'amazon'],
+    ['https://a.co/d/example', 'amazon'],
     ['https://articulo.mercadolibre.com.mx/MLM-123', 'mercado_libre'],
     ['https://www.walmart.com.mx/ip/producto/123', 'walmart'],
     ['https://www.liverpool.com.mx/tienda/pdp/producto/123', 'liverpool'],
@@ -23,6 +29,71 @@ describe('store selection compatibility', () => {
     ['https://tienda.example/producto/123', 'unknown'],
   ] as const)('maps selector option URL %s to %s', (url, store) => {
     expect(getECommerceStore(url)).toBe(store);
+  });
+});
+
+describe('store URL normalization', () => {
+  it.each([
+    ['https://www.amazon.com.mx/FIORETTO-producto/dp/B0BCFJMQ3B/ref=zg_bs?pd_rd_w=x&tag=y#tracking', 'https://www.amazon.com.mx/dp/B0BCFJMQ3B'],
+    ['https://www.amazon.com/gp/product/b0bcfjmq3b?ref=x', 'https://www.amazon.com/dp/B0BCFJMQ3B'],
+    ['https://www.mercadolibre.com.mx/x/p/MLM22645512?matt_tool=x#polycard_client=x', 'https://www.mercadolibre.com.mx/x/p/MLM22645512'],
+    ['https://www.mercadolibre.com.mx/x?wid=MLM123456789&matt_tool=x', 'https://www.mercadolibre.com.mx/x?wid=MLM123456789'],
+  ])('normalizes %s', (input, expected) => {
+    expect(canonicalizeStoreUrl(input)).toBe(expected);
+  });
+
+  it('resolves a short affiliate chain before canonicalizing the product', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: 'https://www.amazon.com.mx/FIORETTO/dp/B0BCFJMQ3B?tag=foo' } }))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }));
+    await expect(normalizeStoreUrl('https://amzn.to/link', fetcher, validateUrl))
+      .resolves.toBe('https://www.amazon.com.mx/dp/B0BCFJMQ3B');
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher.mock.calls[0][1]).toMatchObject({ method: 'HEAD', redirect: 'manual' });
+  });
+
+  it('uses GET when a short-link server does not support HEAD', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 405 }))
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: 'https://www.mercadolibre.com.mx/x/p/MLM22645512?matt_tool=x' } }))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }));
+    await expect(normalizeStoreUrl('https://short.example/link', fetcher, validateUrl))
+      .resolves.toBe('https://www.mercadolibre.com.mx/x/p/MLM22645512');
+    expect(fetcher.mock.calls[1][1].method).toBe('GET');
+  });
+
+  it('uses the original URL for browser fallback after a network failure', async () => {
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await expect(normalizeStoreUrl(
+        'https://short.example/link',
+        vi.fn().mockRejectedValue(new Error('network')),
+        validateUrl,
+      )).resolves.toBe('https://short.example/link');
+      expect(warning).toHaveBeenCalledOnce();
+    } finally {
+      warning.mockRestore();
+    }
+  });
+
+  it('uses the normalized Amazon URL to fetch an HTML price', async () => {
+    const url = await normalizeStoreUrl(
+      'https://www.amazon.com.mx/FIORETTO/dp/B0BCFJMQ3B/ref=zg_bs?pd_rd_w=x',
+      vi.fn(),
+      validateUrl,
+    );
+    const fetcher = vi.fn().mockResolvedValue(new Response(
+      '<div id="corePrice_feature_div"><span class="a-price"><span class="a-offscreen">$1,299.90</span></span></div>',
+      { status: 200 },
+    ));
+    vi.stubEnv('SCRAPER_API_KEY', '');
+    try {
+      const { data } = await fetchAmazonProductData(url, fetcher, validateUrl);
+      expect(data.price).toBe(1299.9);
+      expect(fetcher.mock.calls[0][0]).toBe('https://www.amazon.com.mx/dp/B0BCFJMQ3B');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 
@@ -43,6 +114,18 @@ describe('Amazon México price extraction', () => {
     expect(extractAmazonPrice(html)).toMatchObject({ price: 349.5, currency: 'MXN' });
   });
 
+  it.each([
+    ['"priceAmount":1299.90', 1299.9],
+    ['"displayPrice":"$1,299.90"', 1299.9],
+  ])('reads desktop_buybox_group_1 %s', (field, expected) => {
+    expect(extractAmazonPrice(`<script>{"desktop_buybox_group_1":{"offer":{${field}}}}</script>`).price).toBe(expected);
+  });
+
+  it('reads JSON-LD and og price metadata for Amazon', () => {
+    expect(extractAmazonPrice('<script type="application/ld+json">{"@type":"Product","offers":{"price":"399.50","priceCurrency":"MXN"}}</script>').price).toBe(399.5);
+    expect(extractAmazonPrice('<meta property="og:price:amount" content="299.90">').price).toBe(299.9);
+  });
+
   it('falls back to meta tags', () => {
     expect(
       extractAmazonPrice('<meta property="product:price:amount" content="799.00">').price,
@@ -61,6 +144,7 @@ describe('Amazon México price extraction', () => {
     const { data, blocked } = await fetchAmazonProductData(
       'https://www.amazon.com.mx/dp/B000000001',
       fetchMock,
+      validateUrl,
     );
     expect(data.price).toBeNull();
     expect(blocked).toBe(true);
@@ -191,7 +275,7 @@ describe('fetchWithOptionalProxy', () => {
   it('fetches directly with browser headers when SCRAPER_API_KEY is not set', async () => {
     vi.stubEnv('SCRAPER_API_KEY', '');
     const mock = okFetch();
-    await fetchWithOptionalProxy('https://www.walmart.com.mx/ip/x/1', undefined, mock);
+    await fetchWithOptionalProxy('https://www.walmart.com.mx/ip/x/1', undefined, mock, validateUrl);
     expect(calls(mock)[0][0]).toBe('https://www.walmart.com.mx/ip/x/1');
     expect(calls(mock)[0][1].headers['Accept-Language']).toBe('es-MX,es;q=0.9');
   });

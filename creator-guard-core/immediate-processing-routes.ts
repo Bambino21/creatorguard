@@ -204,10 +204,6 @@ export function createImmediateProcessingRouter(
       res.status(400).json({ error: 'La URL del producto no es válida o no es accesible de forma segura.' });
       return;
     }
-    if (getECommerceStore(url) === 'unknown' && store !== 'Otro') {
-      res.status(400).json({ error: 'La tienda seleccionada no coincide con la URL del producto.' });
-      return;
-    }
     if (getECommerceStore(url) !== 'unknown' && store === 'Otro') {
       res.status(400).json({ error: 'Selecciona la tienda correspondiente a la URL del producto.' });
       return;

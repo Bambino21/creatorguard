@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { parsePublicHttpUrl, validatePublicHttpUrl } from '../url-validation';
+import { fetchWithValidatedRedirects, parsePublicHttpUrl, validatePublicHttpUrl } from '../url-validation';
 
 describe('parsePublicHttpUrl', () => {
   it.each(['file:///etc/passwd', 'ftp://example.com', 'javascript:alert(1)'])(
@@ -28,6 +28,32 @@ describe('parsePublicHttpUrl', () => {
     'http://[fe80::1]/',
   ])('rejects private or internal destinations: %s', (url) => {
     expect(() => parsePublicHttpUrl(url)).toThrow();
+  });
+
+  describe('validated redirect traversal', () => {
+    it('rejects a redirect to a private destination before issuing another request', async () => {
+      const fetcher = vi.fn().mockResolvedValue(new Response(null, {
+        status: 302,
+        headers: { location: 'http://169.254.169.254/latest/meta-data/' },
+      }));
+      await expect(fetchWithValidatedRedirects(
+        'https://short.example/x', { method: 'HEAD' }, fetcher,
+        async (url) => parsePublicHttpUrl(url),
+      )).rejects.toThrow('privadas o reservadas');
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects redirect loops after the configured limit', async () => {
+      const fetcher = vi.fn().mockImplementation(async () => new Response(null, {
+        status: 302,
+        headers: { location: '/x' },
+      }));
+      await expect(fetchWithValidatedRedirects(
+        'https://short.example/x', { method: 'HEAD' }, fetcher,
+        async (url) => parsePublicHttpUrl(url), 2,
+      )).rejects.toThrow('Demasiadas redirecciones');
+      expect(fetcher).toHaveBeenCalledTimes(3);
+    });
   });
 
   it('rejects URLs containing embedded credentials', () => {
