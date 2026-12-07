@@ -93,6 +93,8 @@ nuevos requieren la URL del video patrocinado y se verifican al vencer.
 Price Watchdog acepta enlaces de afiliados y URL con parámetros de seguimiento:
 resuelve redirecciones públicas y normaliza los enlaces de Amazon y Mercado Libre.
 La lectura depende de la disponibilidad de la tienda y sus medidas antibot;
+si falla Playwright, se intenta gratuitamente una lectura móvil directa de Amazon
+o Mercado Libre. Esta no requiere API externa y también puede ser bloqueada.
 `SCRAPER_API_KEY` es opcional y no garantiza acceso a todos los sitios.
 
 No uses las credenciales ni la configuración de producción para pruebas locales. Algunas funciones, como los pagos y el acceso Premium, requieren configuración adicional en Firebase y Stripe.

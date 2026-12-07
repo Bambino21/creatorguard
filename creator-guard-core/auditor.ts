@@ -37,6 +37,7 @@ import {
   fetchProductHtmlViaProxy,
   getECommerceStore,
   normalizeStoreUrl,
+  withMobilePriceFallback,
   type StoreName,
 } from './store-scrapers';
 import {
@@ -387,63 +388,64 @@ export async function extractECommercePrice(
       }
     }
 
-    await protectPageRequests(page);
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20_000 });
-    const resolvedStore = getECommerceStore(page.url());
-    if (resolvedStore !== 'unknown') {
-      store = resolvedStore;
-      result.store = store;
-    }
-    const html = await page.content();
-    const pageData =
-      store === 'amazon' ? extractAmazonPrice(html) : extractProductPageData(html);
-
-    if (store === 'amazon') {
-      if (pageData.price === null) await detectAmazonAccessBlock(page);
-      result.detectedPrice = parsePrice(
-        await getFirstPriceText(page, AMAZON_PRICE_SELECTORS),
-      );
-    } else if (store === 'mercado_libre') {
-      const pageText = await page.locator('body').innerText();
-      if (/stock indisponible/i.test(pageText)) {
-        return result;
+    const data = await withMobilePriceFallback(url, async () => {
+      await protectPageRequests(page);
+      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20_000 });
+      const resolvedStore = getECommerceStore(page.url());
+      if (resolvedStore !== 'unknown') {
+        store = resolvedStore;
+        result.store = store;
       }
-      result.detectedPrice = parsePrice(
-        await getFirstPriceText(page, [
-          '.ui-pdp-price__second-line .andes-money-amount__fraction',
-          '.ui-pdp-price .andes-money-amount__fraction',
-        ]),
-      );
-    } else if (store === 'walmart') {
-      result.detectedPrice = parsePrice(
-        await getFirstPriceText(page, [
-          '[data-testid="price-wrap"] .w_iUH7',
-          '[itemprop="price"]',
-        ]),
-      );
-    } else if (store === 'liverpool') {
-      result.detectedPrice = parsePrice(
-        await getFirstPriceText(page, [
-          'p.a-product__paragraphQtyPrice',
-          '#a-product__paragraphQtyPrice',
-        ]),
-      );
-    } else {
-      result.detectedPrice = parsePrice(
-        await getFirstPriceText(page, [
-          'meta[property="product:price:amount"]',
-          'meta[property="og:price:amount"]',
-          'meta[itemprop="price"]',
-          '[itemprop="price"]',
-          '[data-testid="price"]',
-        ]),
-      );
-    }
+      const html = await page.content();
+      const pageData =
+        store === 'amazon' ? extractAmazonPrice(html) : extractProductPageData(html);
+      let detectedPrice: number | null;
 
-    result.detectedPrice ??= pageData.price;
-    result.currency = pageData.currency ?? result.currency;
-    result.isAvailable =
-      result.detectedPrice !== null && pageData.availability !== 'out_of_stock';
+      if (store === 'amazon') {
+        if (pageData.price === null) await detectAmazonAccessBlock(page);
+        detectedPrice = parsePrice(await getFirstPriceText(page, AMAZON_PRICE_SELECTORS));
+      } else if (store === 'mercado_libre') {
+        const pageText = await page.locator('body').innerText();
+        if (/stock indisponible/i.test(pageText)) {
+          return { price: null, currency: pageData.currency, availability: 'out_of_stock' };
+        }
+        detectedPrice = parsePrice(
+          await getFirstPriceText(page, [
+            '.ui-pdp-price__second-line .andes-money-amount__fraction',
+            '.ui-pdp-price .andes-money-amount__fraction',
+          ]),
+        );
+      } else if (store === 'walmart') {
+        detectedPrice = parsePrice(
+          await getFirstPriceText(page, [
+            '[data-testid="price-wrap"] .w_iUH7',
+            '[itemprop="price"]',
+          ]),
+        );
+      } else if (store === 'liverpool') {
+        detectedPrice = parsePrice(
+          await getFirstPriceText(page, [
+            'p.a-product__paragraphQtyPrice',
+            '#a-product__paragraphQtyPrice',
+          ]),
+        );
+      } else {
+        detectedPrice = parsePrice(
+          await getFirstPriceText(page, [
+            'meta[property="product:price:amount"]',
+            'meta[property="og:price:amount"]',
+            'meta[itemprop="price"]',
+            '[itemprop="price"]',
+            '[data-testid="price"]',
+          ]),
+        );
+      }
+
+      return { ...pageData, price: detectedPrice ?? pageData.price };
+    });
+    result.detectedPrice = data.price;
+    result.currency = data.currency ?? result.currency;
+    result.isAvailable = data.price !== null && data.availability !== 'out_of_stock';
   } catch (error: unknown) {
     console.error(`No se pudo extraer el precio de ${store} (${url}):`, error);
     result.detectedPrice = null;

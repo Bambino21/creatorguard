@@ -191,6 +191,13 @@ export const BROWSER_HEADERS: Record<string, string> = {
   'Upgrade-Insecure-Requests': '1',
 };
 
+export const MOBILE_BROWSER_HEADERS: Record<string, string> = {
+  'User-Agent':
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1',
+  Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+  'Accept-Language': 'es-MX,es;q=0.9',
+};
+
 export const AMAZON_PRICE_SELECTORS = [
   '#corePriceDisplay_desktop_feature_div .a-price .a-offscreen',
   '#corePrice_feature_div .a-price .a-offscreen',
@@ -445,6 +452,102 @@ export function canonicalizeStoreUrl(input: string): string {
     if (asin) return `${parsed.origin}/dp/${asin[1].toUpperCase()}`;
   }
   return getECommerceStore(input) === 'mercado_libre' ? cleanMercadoLibreUrl(input) : input;
+}
+
+export function extractMobileTextPrice(text: string, url: string): ProductPageData | null {
+  const visible = decodeHtmlEntities(
+    text
+      .replace(/<(script|style|noscript|template|s|del)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ')
+      .replace(/<\/(?:p|div|section|h[1-6]|li|br)\s*>|<br\s*\/?>/gi, '\n')
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/&nbsp;|&#160;/gi, ' '),
+  );
+  const currencyPattern = /(?:MXN|USD|US\$|MX\$|\$)\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?![\d.,])/gi;
+  for (const rawLine of visible.split(/\r?\n/)) {
+    const line = rawLine.replace(/\s+/g, ' ').trim();
+    if (
+      !/\b(?:precio(?:\s+(?:actual|de venta|final))?|price|ahora)\b/i.test(line) ||
+      /mensual|meses|cuotas?|installments?|por mes|antes|anterior|tachado|env[ií]o|ahorr|descuento|relacionad|recomendad|sugerid/i.test(line)
+    ) continue;
+    const matches = [...line.matchAll(currencyPattern)];
+    if (matches.length !== 1) continue;
+    const match = matches[0];
+    if (/[-−]$/.test(line.slice(0, match?.index ?? 0).trimEnd())) continue;
+    const price = parsePrice(match?.[1]);
+    if (price === null || price <= 0) continue;
+    const marker = match?.[0].toUpperCase() ?? '';
+    const hostname = new URL(url).hostname.toLowerCase();
+    const currency = /USD|US\$/.test(marker)
+      ? 'USD'
+      : /MXN|MX\$/.test(marker) || hostname.endsWith('.com.mx')
+        ? 'MXN'
+        : hostname.endsWith('amazon.com') ? 'USD' : null;
+    return { price, currency, availability: readVisibleStockSignal(text) };
+  }
+  return null;
+}
+
+export async function fetchMobileProductData(
+  input: string,
+  fetcher: typeof fetch = fetch,
+  validateUrl: (url: string) => Promise<URL> = validatePublicHttpUrl,
+): Promise<ProductPageData | null> {
+  const url = canonicalizeStoreUrl(input);
+  const store = getECommerceStore(url);
+  if (store !== 'amazon' && store !== 'mercado_libre') return null;
+  const validateStoreUrl = async (target: string): Promise<URL> => {
+    const validated = await validateUrl(target);
+    if (getECommerceStore(validated.toString()) !== store) {
+      throw new Error('El respaldo móvil redirigió fuera de la tienda original.');
+    }
+    return validated;
+  };
+  const { response, url: finalUrl } = await fetchWithValidatedRedirects(
+    url,
+    { headers: MOBILE_BROWSER_HEADERS, signal: AbortSignal.timeout(15_000) },
+    fetcher,
+    validateStoreUrl,
+  );
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error(`El respaldo móvil respondió HTTP ${response.status}.`);
+  }
+  const html = await response.text();
+  if (isAmazonBlockedHtml(html) || /captcha|verifica que eres humano|verify you are human/i.test(html)) {
+    throw new Error('La tienda devolvió una página de bloqueo.');
+  }
+  const structured = store === 'amazon' ? extractAmazonPrice(html) : extractProductPageData(html);
+  if (structured.price !== null && Number.isFinite(structured.price) && structured.price > 0) {
+    return structured;
+  }
+  return extractMobileTextPrice(html, finalUrl.toString());
+}
+
+export async function withMobilePriceFallback(
+  url: string,
+  primary: () => Promise<ProductPageData>,
+  mobile: (url: string) => Promise<ProductPageData | null> = fetchMobileProductData,
+): Promise<ProductPageData> {
+  let result: ProductPageData = { price: null, currency: null, availability: null };
+  try {
+    result = await primary();
+  } catch (error: unknown) {
+    console.warn('La lectura principal del precio falló; se intentará el respaldo móvil:', error);
+  }
+  if ((result.price !== null && result.price > 0) || result.availability === 'out_of_stock') {
+    return result;
+  }
+  try {
+    const data = await mobile(url);
+    if (!data) {
+      console.warn('El respaldo móvil no encontró un precio válido.');
+      return result;
+    }
+    return data;
+  } catch (error: unknown) {
+    console.warn('No se pudo leer el precio mediante el respaldo móvil:', error);
+    return result;
+  }
 }
 
 export async function normalizeStoreUrl(

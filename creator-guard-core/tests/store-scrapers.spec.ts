@@ -3,19 +3,169 @@ import {
   cleanMercadoLibreUrl,
   canonicalizeStoreUrl,
   extractAmazonPrice,
+  extractMobileTextPrice,
   extractMercadoLibreId,
   extractPreloadedStatePrice,
   extractProductPageData,
   fetchAmazonProductData,
   fetchMercadoLibreProductData,
+  fetchMobileProductData,
   fetchProductHtmlViaProxy,
   fetchWithOptionalProxy,
   getECommerceStore,
   isAmazonBlockedHtml,
   normalizeStoreUrl,
+  withMobilePriceFallback,
 } from '../store-scrapers';
 
 const validateUrl = async (url: string) => new URL(url);
+
+describe('free mobile price fallback', () => {
+  const amazonUrl = 'https://www.amazon.com.mx/ejemplo/dp/B0BCFJMQ3B?tag=affiliate';
+  const mercadoUrl = 'https://www.mercadolibre.com.mx/x/p/MLM22645512?matt_tool=x';
+
+  it.each([
+    [amazonUrl, '<h1>Cafetera</h1><p>Precio actual: MXN $1,299.90</p>', 1299.9, 'MXN'],
+    [mercadoUrl, '<h1>Audífonos</h1><p>Precio: $2,499.50</p>', 2499.5, 'MXN'],
+    ['https://www.amazon.com/dp/B0BCFJMQ3B', '<p>Price: US$ 29.99</p>', 29.99, 'USD'],
+  ])('uses the mobile response after Playwright is blocked for %s', async (url, html, price, currency) => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(html, { status: 200 }));
+    const primary = vi.fn().mockRejectedValue(new Error('Playwright CAPTCHA'));
+    const mobile = vi.fn((target: string) => fetchMobileProductData(target, fetcher, validateUrl));
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await expect(withMobilePriceFallback(url, primary, mobile))
+        .resolves.toMatchObject({ price, currency });
+      expect(primary).toHaveBeenCalledOnce();
+      expect(mobile).toHaveBeenCalledWith(url);
+      expect(fetcher.mock.calls[0][1].headers).toMatchObject({
+        'Accept-Language': 'es-MX,es;q=0.9',
+        'User-Agent': expect.stringContaining('iPhone'),
+      });
+      expect(fetcher.mock.calls[0][1].redirect).toBe('manual');
+      expect(fetcher.mock.calls[0][0]).not.toContain('tag=');
+      expect(fetcher.mock.calls[0][0]).not.toContain('matt_tool=');
+    } finally {
+      warning.mockRestore();
+    }
+  });
+
+  it('falls back if Playwright returns no price, and accepts structured mobile data', async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(
+      '<meta property="product:price:amount" content="499.90"><meta property="product:price:currency" content="MXN">',
+      { status: 200 },
+    ));
+    await expect(withMobilePriceFallback(
+      mercadoUrl,
+      async () => ({ price: null, currency: null, availability: null }),
+      (url) => fetchMobileProductData(url, fetcher, validateUrl),
+    )).resolves.toMatchObject({ price: 499.9, currency: 'MXN' });
+  });
+
+  it.each([
+    'Precio: $0.00',
+    'Precio: -$500.00',
+    '12 meses sin intereses de $50.00',
+    'Precio anterior: $999.00',
+    'Precio: $999.00 o $89.00 por mes',
+    'Recomendados Precio: $999.00',
+    'Precio: $999.00 y $899.00',
+    'Producto $499.00',
+  ])('does not treat ambiguous or invalid text as a price: %s', (text) => {
+    expect(extractMobileTextPrice(text, amazonUrl)).toBeNull();
+  });
+
+  it('does not use the fallback if the primary price or out-of-stock status is known', async () => {
+    const mobile = vi.fn();
+    for (const data of [
+      { price: 500, currency: 'MXN', availability: 'in_stock' as const },
+      { price: null, currency: null, availability: 'out_of_stock' as const },
+    ]) {
+      await expect(withMobilePriceFallback(amazonUrl, async () => data, mobile)).resolves.toEqual(data);
+    }
+    expect(mobile).not.toHaveBeenCalled();
+  });
+
+  it('does not follow a redirect outside the original store', async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(null, {
+      status: 302, headers: { location: 'http://127.0.0.1/private' },
+    }));
+    await expect(fetchMobileProductData(amazonUrl, fetcher, validateUrl))
+      .rejects.toThrow('fuera de la tienda original');
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
+  it('reports blocking and never returns a price from a CAPTCHA page', async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response('<p>CAPTCHA</p><p>Precio: $300.00</p>', { status: 200 }));
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await expect(withMobilePriceFallback(
+        amazonUrl,
+        async () => ({ price: null, currency: null, availability: null }),
+        (url) => fetchMobileProductData(url, fetcher, validateUrl),
+      )).resolves.toEqual({ price: null, currency: null, availability: null });
+      expect(warning).toHaveBeenCalledOnce();
+    } finally {
+      warning.mockRestore();
+    }
+  });
+
+  it('invokes the mobile fallback through the worker after Playwright fails', async () => {
+    vi.resetModules();
+    vi.doMock('firebase-admin/app', () => ({
+      getApps: () => [],
+      initializeApp: () => ({}),
+    }));
+    vi.doMock('firebase-admin/firestore', async (importOriginal) => ({
+      ...await importOriginal<typeof import('firebase-admin/firestore')>(),
+      getFirestore: () => ({}),
+    }));
+    vi.doMock('../firebase-admin-config', () => ({
+      getFirebaseAdminConfiguration: () => ({}),
+    }));
+    vi.doMock('../url-validation', async (importOriginal) => ({
+      ...await importOriginal<typeof import('../url-validation')>(),
+      validatePublicHttpUrl: async (url: string) => new URL(url),
+    }));
+    vi.doMock('../store-scrapers', async (importOriginal) => ({
+      ...await importOriginal<typeof import('../store-scrapers')>(),
+      fetchAmazonProductData: async () => ({
+        data: { price: null, currency: null, availability: null },
+        blocked: true,
+      }),
+    }));
+    const fetcher = vi.fn().mockResolvedValue(new Response(
+      '<h1>Cafetera</h1><p>Precio actual: $1,299.90</p>',
+      { status: 200 },
+    ));
+    vi.stubGlobal('fetch', fetcher);
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const { extractECommercePrice } = await import('../auditor');
+      const page = {
+        route: vi.fn().mockResolvedValue(undefined),
+        goto: vi.fn().mockRejectedValue(new Error('Playwright CAPTCHA')),
+      };
+      await expect(extractECommercePrice(amazonUrl, page as never)).resolves.toMatchObject({
+        store: 'amazon',
+        detectedPrice: 1299.9,
+        currency: 'MXN',
+        isAvailable: true,
+      });
+      expect(page.goto).toHaveBeenCalledOnce();
+      expect(fetcher).toHaveBeenCalledOnce();
+    } finally {
+      warning.mockRestore();
+      vi.unstubAllGlobals();
+      vi.doUnmock('firebase-admin/app');
+      vi.doUnmock('firebase-admin/firestore');
+      vi.doUnmock('../firebase-admin-config');
+      vi.doUnmock('../url-validation');
+      vi.doUnmock('../store-scrapers');
+      vi.resetModules();
+    }
+  });
+});
 
 describe('store selection compatibility', () => {
   it.each([
