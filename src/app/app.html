@@ -1041,8 +1041,14 @@
   </section>
 
   <section *ngIf="alertas.length" class="alerts-panel" aria-labelledby="alerts-title">
-    <h3 id="alerts-title">Tus alertas</h3>
-    <div class="alerts-list">
+    <div class="alerts-heading">
+      <h3 id="alerts-title">Tus alertas ({{ alertas.length }})</h3>
+      <button type="button" class="alerts-clear" (click)="limpiarAlertas()"
+        [disabled]="limpiandoAlertas || alertasEnEliminacion.size > 0">
+        Limpiar todas las alertas
+      </button>
+    </div>
+    <div class="alerts-list" [class.alerts-scroll]="alertas.length > 4" tabindex="0">
       <article
         *ngFor="let alerta of alertas"
         class="creator-alert"
@@ -1060,14 +1066,21 @@
           </strong>
           <time>{{ alerta.createdAt.toDate() | date: 'short' }}</time>
         </div>
-        <button
-          *ngIf="!alerta.leida"
-          type="button"
-          (click)="marcarAlertaLeida(alerta.id)"
-          [attr.aria-label]="'Marcar alerta como leída: ' + alerta.mensaje"
-        >
-          Marcar leída
-        </button>
+        <div class="alert-actions">
+          <button
+            *ngIf="!alerta.leida"
+            type="button"
+            (click)="marcarAlertaLeida(alerta.id)"
+            [attr.aria-label]="'Marcar alerta como leída: ' + alerta.mensaje"
+          >
+            Marcar leída
+          </button>
+          <button type="button" (click)="eliminarAlerta(alerta.id)"
+            [disabled]="limpiandoAlertas || alertasEnEliminacion.has(alerta.id)"
+            [attr.aria-label]="'Eliminar alerta: ' + alerta.mensaje">
+            Eliminar
+          </button>
+        </div>
       </article>
     </div>
   </section>
@@ -1147,7 +1160,11 @@
             Entrega: {{ contrato.endDate.toDate() | date: 'mediumDate' }}
           </p>
           <p *ngIf="contrato.linkOrNote">{{ contrato.linkOrNote }}</p>
-          <span class="contract-status">{{ contrato.status }}</span>
+          <span class="contract-status"
+            [class.contract-status-active]="estadoContrato(contrato) === 'vigente'"
+            [class.contract-status-expired]="estadoContrato(contrato) === 'vencido'">
+            {{ estadoContrato(contrato) === 'vigente' ? 'Vigente' : estadoContrato(contrato) === 'vencido' ? 'Vencido' : 'Cumplido' }}
+          </span>
           <strong
             *ngIf="contrato.status === 'expired' && contrato.enlaceSigueActivo"
             class="contract-expired-active-badge"
@@ -1155,8 +1172,9 @@
             Contrato vencido — Enlace activo detectado (regalando publicidad)
           </strong>
           <a *ngIf="contrato.videoUrl" [href]="contrato.videoUrl" target="_blank" rel="noopener">
-            Ver video afectado
+            Ver video afectado: {{ contrato.videoUrl }}
           </a>
+          <p *ngIf="!contrato.videoUrl">Contrato anterior sin URL de video registrada.</p>
         </div>
         <div class="contract-actions">
           <button

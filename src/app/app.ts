@@ -62,6 +62,7 @@ type AuditPlatform = 'tiktok' | 'youtube' | 'instagram' | 'facebook' | 'snapchat
 
 interface CreatorAlert {
   id: string;
+  userId: string;
   tipo: string;
   mensaje: string;
   url: string;
@@ -273,6 +274,8 @@ export class App implements OnInit, OnDestroy {
   isAnalyzingLegal = false;
   priceWatchdogResults: PriceWatchdogCard[] = [];
   alertas: CreatorAlert[] = [];
+  limpiandoAlertas = false;
+  alertasEnEliminacion = new Set<string>();
   brandDeals: BrandDeal[] = [];
   isDownloadingReport = false;
   reportDownloadError = '';
@@ -594,6 +597,7 @@ export class App implements OnInit, OnDestroy {
     return onSnapshot(
       alertasQuery,
       (snapshot) => {
+        if (this.usuarioActual?.uid !== currentUserId) return;
         this.alertas = snapshot.docs
           .flatMap((documento) => {
             const data = documento.data();
@@ -610,6 +614,7 @@ export class App implements OnInit, OnDestroy {
             }
             return [{
               id: documento.id,
+              userId: currentUserId,
               tipo: data['tipo'],
               mensaje: data['mensaje'],
               url: data['url'],
@@ -631,6 +636,55 @@ export class App implements OnInit, OnDestroy {
       await updateDoc(doc(this.db, 'alertas', id), { leida: true });
     } catch (error: unknown) {
       console.error(`No se pudo marcar como leída la alerta ${id}:`, error);
+    }
+  }
+
+  async eliminarAlerta(id: string): Promise<void> {
+    const userId = this.usuarioActual?.uid;
+    if (!userId || !this.alertas.some((alerta) => alerta.id === id && alerta.userId === userId)) {
+      console.error(`No se puede eliminar la alerta ${id}: no pertenece a la sesión actual.`);
+      window.alert('No se pudo eliminar la alerta. Verifica tu sesión.');
+      return;
+    }
+    if (this.alertasEnEliminacion.has(id) || this.limpiandoAlertas) return;
+    this.alertasEnEliminacion.add(id);
+    try {
+      await deleteDoc(doc(this.db, 'alertas', id));
+    } catch (error: unknown) {
+      console.error(`No se pudo eliminar la alerta ${id}:`, error);
+      window.alert('No se pudo eliminar la alerta. Inténtalo de nuevo.');
+    } finally {
+      this.alertasEnEliminacion.delete(id);
+      this.changeDetector.markForCheck();
+    }
+  }
+
+  async limpiarAlertas(): Promise<void> {
+    const userId = this.usuarioActual?.uid;
+    if (!userId || this.limpiandoAlertas || this.alertasEnEliminacion.size > 0) return;
+    const ids = this.alertas.filter((alerta) => alerta.userId === userId).map((alerta) => alerta.id);
+    if (!ids.length || !window.confirm(`¿Eliminar las ${ids.length} alertas visibles de tu cuenta?`)) return;
+    this.limpiandoAlertas = true;
+    let fallidas = 0;
+    try {
+      for (const id of ids) {
+        if (this.usuarioActual?.uid !== userId) {
+          fallidas += 1;
+          continue;
+        }
+        try {
+          await deleteDoc(doc(this.db, 'alertas', id));
+        } catch (error: unknown) {
+          fallidas += 1;
+          console.error(`No se pudo eliminar la alerta ${id}:`, error);
+        }
+      }
+      if (fallidas) {
+        window.alert(`No se pudieron eliminar ${fallidas} alertas. Inténtalo de nuevo.`);
+      }
+    } finally {
+      this.limpiandoAlertas = false;
+      this.changeDetector.markForCheck();
     }
   }
 
@@ -703,11 +757,24 @@ export class App implements OnInit, OnDestroy {
     const endDate = new Date(`${this.brandDealEndDate}T23:59:59.999`);
     try {
       const parsed = new URL(videoUrl);
-      if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+      if (
+        !['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password ||
+        parsed.pathname === '/'
+      ) {
         throw new Error('URL inválida');
       }
+      const host = parsed.hostname.toLowerCase();
+      if (host === 'youtube.com' || host === 'www.youtube.com' || host === 'm.youtube.com') {
+        const validWatch = parsed.pathname === '/watch' &&
+          /^[\w-]{11}$/.test(parsed.searchParams.get('v') ?? '');
+        const validVideoPath = /^\/(?:shorts|embed|live)\/[\w-]{11}\/?$/.test(parsed.pathname);
+        if (!validWatch && !validVideoPath) throw new Error('URL de video inválida');
+      }
+      if (host === 'youtu.be' && !/^\/[\w-]{11}\/?$/.test(parsed.pathname)) {
+        throw new Error('URL de video inválida');
+      }
     } catch {
-      this.brandDealError = 'Ingresa una URL HTTP o HTTPS válida para el video patrocinado.';
+      this.brandDealError = 'Pega el enlace completo de un video válido (HTTP o HTTPS), no solo la portada.';
       return;
     }
     if (
@@ -718,10 +785,13 @@ export class App implements OnInit, OnDestroy {
       !this.brandDealStartDate ||
       !this.brandDealEndDate ||
       Number.isNaN(startDate.getTime()) ||
-      Number.isNaN(endDate.getTime()) ||
-      endDate < startDate
+      Number.isNaN(endDate.getTime())
     ) {
       this.brandDealError = 'Completa los campos obligatorios y verifica las fechas y el monto.';
+      return;
+    }
+    if (endDate < startDate) {
+      this.brandDealError = 'La fecha de vencimiento debe ser igual o posterior a la fecha de inicio.';
       return;
     }
 
@@ -764,6 +834,13 @@ export class App implements OnInit, OnDestroy {
       console.error(`No se pudo marcar como cumplido el contrato ${id}:`, error);
       window.alert('No se pudo actualizar el contrato. Inténtalo de nuevo.');
     }
+  }
+
+  estadoContrato(contract: BrandDeal): 'vigente' | 'vencido' | 'cumplido' {
+    if (contract.status === 'completed') return 'cumplido';
+    return contract.status === 'expired' || contract.endDate.toMillis() < Date.now()
+      ? 'vencido'
+      : 'vigente';
   }
 
   async eliminarContrato(id: string): Promise<void> {

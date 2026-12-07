@@ -804,6 +804,53 @@
   font-weight: 700;
 }
 
+.alerts-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.alerts-clear {
+  border: 0;
+  background: transparent;
+  color: #475569;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.8rem;
+  text-decoration: underline;
+}
+
+.alerts-scroll {
+  max-height: 24rem;
+  overflow-y: auto;
+  scroll-behavior: smooth;
+}
+
+.alert-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-content: center;
+}
+
+.contract-status {
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #475569;
+}
+
+.contract-status.contract-status-active {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.contract-status.contract-status-expired {
+  background: #ffe4e6;
+  color: #9f1239;
+}
+
 @media (max-width: 560px) {
   .dashboard-metrics {
     grid-template-columns: 1fr;

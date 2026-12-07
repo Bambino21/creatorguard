@@ -265,7 +265,7 @@ describe('App', () => {
     fixture.destroy();
   });
 
-  it.each(['', 'not-a-url', 'javascript:alert(1)', 'https://user@example.com'])(
+  it.each(['', 'not-a-url', 'javascript:alert(1)', 'https://user@example.com', 'https://youtube.com/?feature=share', 'https://youtube.com/watch?v=short', 'https://youtube.com/@channel', 'https://youtu.be/short'])(
     'requires a valid sponsored video URL: %s',
     async (videoUrl) => {
       const fixture = TestBed.createComponent(App);
@@ -278,7 +278,7 @@ describe('App', () => {
       app.brandDealVideoUrl = videoUrl;
       await app.crearContrato();
       expect(addDocMock).not.toHaveBeenCalled();
-      expect(app.brandDealError).toContain('URL HTTP o HTTPS válida');
+      expect(app.brandDealError).toContain('enlace completo de un video válido');
       fixture.destroy();
     },
   );
@@ -335,6 +335,112 @@ describe('App', () => {
     );
     await fixture.componentInstance.marcarAlertaLeida('alert-1');
     expect(updateDocMock).toHaveBeenCalledWith({ name: 'mock-document' }, { leida: true });
+    fixture.destroy();
+  });
+
+  it('renders all alerts and deletes only an alert owned by the current user', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const listener = getSnapshotListener<{
+      docs: Array<{ id: string; data: () => Record<string, unknown> }>;
+    }>('alertas');
+    if (!listener) throw new Error('Alerts listener missing');
+    listener({ docs: Array.from({ length: 6 }, (_, index) => ({
+      id: `alert-${index}`,
+      data: () => ({
+        userId: 'user-1', tipo: 'test', mensaje: `Alerta ${index}`, url: '',
+        leida: true, createdAt: Timestamp.fromMillis(index + 1),
+      }),
+    })) });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.alerts-heading').textContent).toContain('Tus alertas (6)');
+    expect(fixture.nativeElement.querySelectorAll('.creator-alert')).toHaveLength(6);
+    expect(fixture.nativeElement.querySelector('.alerts-list').classList.contains('alerts-scroll')).toBe(true);
+    await fixture.componentInstance.eliminarAlerta('alert-1');
+    expect(docMock).toHaveBeenCalledWith(firestoreInstance, 'alertas', 'alert-1');
+    expect(deleteDocMock).toHaveBeenCalledOnce();
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    await fixture.componentInstance.eliminarAlerta('other-user-alert');
+    expect(deleteDocMock).toHaveBeenCalledOnce();
+    expect(alert).toHaveBeenCalled();
+    fixture.destroy();
+  });
+
+  it('confirms clearing alerts and reports partial deletion failures', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const listener = getSnapshotListener<{
+      docs: Array<{ id: string; data: () => Record<string, unknown> }>;
+    }>('alertas');
+    if (!listener) throw new Error('Alerts listener missing');
+    listener({ docs: ['a', 'b'].map((id) => ({
+      id, data: () => ({
+        userId: 'user-1', tipo: 'test', mensaje: id, url: '', leida: false,
+        createdAt: Timestamp.now(),
+      }),
+    })) });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    await fixture.componentInstance.limpiarAlertas();
+    expect(deleteDocMock).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    deleteDocMock.mockRejectedValueOnce(new Error('permission denied')).mockResolvedValueOnce(undefined);
+    await fixture.componentInstance.limpiarAlertas();
+    expect(deleteDocMock).toHaveBeenCalledTimes(2);
+    expect(docMock).toHaveBeenCalledWith(firestoreInstance, 'alertas', 'a');
+    expect(docMock).toHaveBeenCalledWith(firestoreInstance, 'alertas', 'b');
+    expect(alert).toHaveBeenCalledWith(expect.stringContaining('1 alertas'));
+    fixture.destroy();
+  });
+
+  it('shows a specific message for an end date earlier than the start date', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const app = fixture.componentInstance;
+    app.brandName = 'Acme';
+    app.brandDealAmount = 100;
+    app.brandDealStartDate = '2027-01-02';
+    app.brandDealEndDate = '2027-01-01';
+    app.brandDealVideoUrl = 'https://youtube.com/watch?v=abcdefghijk';
+    await app.crearContrato();
+    expect(app.brandDealError).toBe('La fecha de vencimiento debe ser igual o posterior a la fecha de inicio.');
+    expect(addDocMock).not.toHaveBeenCalled();
+    app.brandDealEndDate = '2027-01-02';
+    await app.crearContrato();
+    expect(addDocMock).toHaveBeenCalledOnce();
+    fixture.destroy();
+  });
+
+  it('renders contract status badges, video links, and delete controls', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const listener = getSnapshotListener<{
+      docs: Array<{ id: string; data: () => Record<string, unknown> }>;
+    }>('contracts');
+    if (!listener) throw new Error('Contracts listener missing');
+    listener({ docs: [
+      { id: 'active', data: () => ({
+        userId: 'user-1', brandName: 'Activa', campaignName: 'Campaña', amount: 100,
+        startDate: Timestamp.fromDate(new Date('2025-01-01')),
+        endDate: Timestamp.fromDate(new Date('2099-01-01')),
+        linkOrNote: '', status: 'active', videoUrl: 'https://youtu.be/abcdefghijk',
+      }) },
+      { id: 'expired', data: () => ({
+        userId: 'user-1', brandName: 'Vencida', campaignName: 'Campaña', amount: 100,
+        startDate: Timestamp.fromDate(new Date('2020-01-01')),
+        endDate: Timestamp.fromDate(new Date('2021-01-01')),
+        linkOrNote: '', status: 'expired', videoUrl: 'https://youtu.be/abcdefghijk',
+      }) },
+    ] });
+    fixture.detectChanges();
+    const cards: NodeListOf<HTMLElement> = fixture.nativeElement.querySelectorAll('.contract-card');
+    expect(cards).toHaveLength(2);
+    expect(cards[0].querySelector('.contract-status-expired')?.textContent).toContain('Vencido');
+    expect(cards[1].querySelector('.contract-status-active')?.textContent).toContain('Vigente');
+    for (const card of cards) {
+      expect(card.querySelector('a')?.getAttribute('href')).toBe('https://youtu.be/abcdefghijk');
+      expect(card.querySelector('.contract-delete')).not.toBeNull();
+    }
     fixture.destroy();
   });
 
