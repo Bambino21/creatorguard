@@ -59,6 +59,27 @@ async function getApiResponseError(response: Response): Promise<string> {
 
 type AuditPlatform = 'tiktok' | 'youtube' | 'instagram' | 'facebook' | 'snapchat' | 'desconocido';
 
+function plataformaVideo(url: string): Exclude<AuditPlatform, 'desconocido'> | null {
+  try {
+    const parsed = new URL(url);
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || /\s/.test(url)) return null;
+    const host = parsed.hostname.toLowerCase();
+    if (/^(?:(?:www|m)\.)?youtube\.com$/.test(host)) {
+      return (parsed.pathname === '/watch' && /^[\w-]{11}$/.test(parsed.searchParams.get('v') ?? '')) ||
+        /^\/(?:shorts|embed|live)\/[\w-]{11}$/.test(parsed.pathname) ? 'youtube' : null;
+    }
+    if (host === 'youtu.be') return /^\/[\w-]{11}$/.test(parsed.pathname) ? 'youtube' : null;
+    if (/^(?:(?:www|m|vm|vt)\.)?tiktok\.com$/.test(host)) return 'tiktok';
+    const isDomain = (domain: string) => host === domain || host.endsWith(`.${domain}`);
+    if (isDomain('instagram.com') || isDomain('instagr.am')) return 'instagram';
+    if (isDomain('facebook.com') || isDomain('fb.com') || isDomain('fb.watch')) return 'facebook';
+    if (isDomain('snapchat.com') || isDomain('snap.com')) return 'snapchat';
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 interface CreatorAlert {
   id: string;
   userId: string;
@@ -145,6 +166,9 @@ export class App implements OnInit, OnDestroy {
   videosMonitoreados: number = 0;
   limiteVideos: number = 10;
   mostrarAlertaUpgrade = false;
+  enviandoVideos = false;
+  mensajeVideos = '';
+  errorVideos = '';
 
   private readonly changeDetector = inject(ChangeDetectorRef);
   private unsubscribeAuthListener?: AuthUnsubscribe;
@@ -166,9 +190,9 @@ export class App implements OnInit, OnDestroy {
     {
       number: '1',
       icon: '🔗',
-      title: '1. Analiza tu Video',
+      title: '1. Revisa tus Videos',
       originalName: 'Enlaces y aviso legal',
-      colorClasses: 'guide-blue border-blue-500 bg-blue-50/70',
+      colorClasses: 'guide-blue border-blue-500',
       badgeClasses: 'badge-blue bg-blue-600 text-white',
       purpose:
         'Revisa tus enlaces y detecta posibles avisos de publicidad faltantes en un solo análisis.',
@@ -176,7 +200,7 @@ export class App implements OnInit, OnDestroy {
         'Videos de YouTube, TikTok, Instagram, Facebook o Snapchat; revisa enlaces de Amazon, Mercado Libre, Walmart, AliExpress y cualquier tienda online.',
       steps: [
         'Copia el enlace de tu video o publicación en YouTube, TikTok, Instagram, Facebook o Snapchat.',
-        'Pégalo en el cuadro “URL del video” y presiona “Analizar mi video”.',
+        'Pega hasta 10 enlaces, uno por línea, y presiona “Analizar mis videos”.',
         'Revisa los enlaces afectados y, si se detecta riesgo legal, añade un aviso como #publicidad.',
       ],
       example:
@@ -185,9 +209,9 @@ export class App implements OnInit, OnDestroy {
     {
       number: '2',
       icon: '🤝',
-      title: '2. Control de Patrocinios Vencidos',
+      title: '2. Control de Patrocinios',
       originalName: 'Brand Deal Tracker',
-      colorClasses: 'guide-amber border-amber-500 bg-amber-50/70',
+      colorClasses: 'guide-amber border-amber-500',
       badgeClasses: 'badge-amber bg-amber-600 text-white',
       purpose:
         'Cuando una marca te paga por poner su enlace durante uno o tres meses y se te olvida quitarlo al terminar el contrato, le estás regalando publicidad gratis.',
@@ -1573,26 +1597,28 @@ export class App implements OnInit, OnDestroy {
     }
   }
 
-  async iniciarAuditoria(plataformaId: string): Promise<void> {
-    const plataformaNormalizada = plataformaId.toLowerCase();
-    const plataformasValidas = ['youtube', 'tiktok', 'instagram', 'facebook', 'snapchat'];
-    if (!plataformasValidas.includes(plataformaNormalizada)) {
-      console.error(`Plataforma de auditoría no válida: ${plataformaId}`);
-      window.alert(
-        'Selecciona una plataforma válida (YouTube, TikTok, Instagram, Facebook o Snapchat) antes de iniciar la auditoría.',
-      );
-      return;
-    }
-
+  async iniciarAuditoria(): Promise<void> {
+    if (this.enviandoVideos) return;
     if (!this.usuarioActual) {
       console.error('No se puede iniciar la auditoría sin una sesión autenticada.');
       window.alert('Inicia sesión antes de comenzar una auditoría.');
       return;
     }
 
-    const url = this.urlVideo.trim();
-    if (!url) {
+    const urls = this.urlVideo.split(/\r?\n/).map((url) => url.trim()).filter(Boolean);
+    this.errorVideos = '';
+    this.mensajeVideos = '';
+    if (!urls.length) {
       window.alert('Ingresa la URL del canal o video que deseas auditar.');
+      return;
+    }
+    if (urls.length > 10) {
+      this.errorVideos = 'Puedes enviar hasta 10 enlaces por vez.';
+      return;
+    }
+    const invalidas = urls.filter((url) => !plataformaVideo(url));
+    if (invalidas.length) {
+      this.errorVideos = `Revisa estos enlaces no válidos o no admitidos: ${invalidas.join(', ')}`;
       return;
     }
 
@@ -1604,55 +1630,41 @@ export class App implements OnInit, OnDestroy {
     }
 
     this.mostrarAlertaUpgrade = false;
-    this.enlacesCorrectos = 0;
-    this.patrociniosVencen = 0;
-    this.riesgoMulta = 0;
+    const userId = this.usuarioActual.uid;
+    const disponibles = Math.max(0, this.limiteVideos - this.videosMonitoreados);
+    const pendientes = [...urls];
+    let enviados = 0;
+    this.enviandoVideos = true;
     this.changeDetector.markForCheck();
 
     try {
-      const user = this.usuarioActual;
-      if (!user) {
-        throw new Error('La sesión de usuario ya no está disponible.');
+      while (pendientes.length && enviados < disponibles) {
+        if (this.usuarioActual?.uid !== userId) throw new Error('La sesión cambió durante el envío.');
+        const url = pendientes[0];
+        const plataforma = plataformaVideo(url);
+        if (!plataforma) throw new Error(`El enlace dejó de ser válido: ${url}`);
+        const ahora = Timestamp.now();
+        await addDoc(collection(this.db, 'monitores'), {
+          userId, url, plataforma, status: 'PENDIENTE', tipo: 'linkAuditor',
+          ultimaVerificacion: ahora, proximoChequeo: ahora,
+        });
+        pendientes.shift();
+        enviados += 1;
+        this.videosMonitoreados += 1;
+        this.urlVideo = pendientes.join('\n');
+        this.mensajeVideos = `Se enviaron ${enviados} ${enviados === 1 ? 'video' : 'videos'} a revisión. Los resultados aparecerán abajo cuando termine el análisis.`;
+        this.changeDetector.markForCheck();
       }
-      const idToken = await user.getIdToken();
-      const response = await fetch(`${this.apiBaseUrl}/api/audit`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${idToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ url, platform: plataformaNormalizada }),
-      });
-      if (!response.ok) {
-        throw new Error(await getApiResponseError(response));
+      if (pendientes.length) {
+        this.mostrarAlertaUpgrade = true;
+        this.errorVideos = `Quedaron ${pendientes.length} enlaces sin enviar por el límite de tu plan.`;
       }
-      const payload: unknown = await response.json();
-      if (
-        payload === null ||
-        typeof payload !== 'object' ||
-        !('id' in payload) ||
-        typeof payload.id !== 'string' ||
-        !('status' in payload) ||
-        payload.status !== 'PROCESADO'
-      ) {
-        throw new Error(
-          payload !== null &&
-            typeof payload === 'object' &&
-            'mensajeError' in payload &&
-            typeof payload.mensajeError === 'string'
-            ? payload.mensajeError
-            : 'El servidor no confirmó que la auditoría haya terminado.',
-        );
-      }
-
-      this.urlVideo = '';
-      this.plataformaSeleccionada = 'youtube';
-      this.videosMonitoreados += 1;
-      this.changeDetector.markForCheck();
     } catch (error: unknown) {
       const details = getErrorDetails(error);
       console.error(`Error al iniciar la auditoría (${details}):`, error);
-      alert(`No se pudo iniciar la auditoría: ${details}`);
+      this.errorVideos = `No se pudieron enviar todos los videos: ${details}. Los enlaces restantes siguen en el cuadro.`;
+    } finally {
+      this.enviandoVideos = false;
       this.changeDetector.markForCheck();
     }
   }

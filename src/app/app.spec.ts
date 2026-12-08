@@ -178,16 +178,15 @@ describe('App', () => {
       fixture.componentInstance.previewPremiumOverride = premium;
       fixture.detectChanges();
       const element: HTMLElement = fixture.nativeElement;
-      expect(element.textContent).toContain('1. Analiza tu Video');
-      expect(element.textContent).toContain('2. Control de Patrocinios Vencidos');
+      expect(element.textContent).toContain('1. Revisa tus Videos');
+      expect(element.textContent).toContain('2. Control de Patrocinios');
       expect(element.textContent).toContain('Próximamente: Vigilante Automático de Precios');
-      expect(element.querySelector('.legal-text-accordion .legal-analysis-form')).not.toBeNull();
+      expect(element.textContent).not.toContain('Probar solo texto de descripción');
       expect(element.querySelector('[name="productUrl"]')).toBeNull();
       expect(element.querySelector('.summary-header .report-button')).not.toBeNull();
       expect(element.querySelector('.summary-header [data-dashboard-tool="1"]')).not.toBeNull();
       const inputs = element.querySelector('.audit-source-inputs');
-      expect(inputs?.querySelector('#auditPlatform')).not.toBeNull();
-      expect(inputs?.querySelector('#auditVideoUrl')).not.toBeNull();
+      expect(inputs?.querySelector('textarea#auditVideoUrl')).not.toBeNull();
       expect(inputs?.querySelector('.audit-button')).not.toBeNull();
     }
     fixture.destroy();
@@ -1116,8 +1115,8 @@ describe('App', () => {
     fixture.detectChanges();
     const guide: HTMLElement = fixture.nativeElement.querySelector('.auth-welcome .product-guide');
     expect(guide.querySelectorAll('.guide-card')).toHaveLength(2);
-    expect(guide.textContent).toContain('1. Analiza tu Video');
-    expect(guide.textContent).toContain('2. Control de Patrocinios Vencidos');
+    expect(guide.textContent).toContain('1. Revisa tus Videos');
+    expect(guide.textContent).toContain('2. Control de Patrocinios');
     expect(guide.textContent).toContain('#publicidad');
     expect(guide.querySelectorAll('.guide-how-to ol li')).toHaveLength(6);
     fixture.destroy();
@@ -1128,8 +1127,8 @@ describe('App', () => {
     fixture.detectChanges();
     const headings = Array.from(fixture.nativeElement.querySelectorAll('[data-dashboard-tool]')) as HTMLElement[];
     expect(headings.map((heading) => heading.dataset['dashboardTool'])).toEqual(['1', '2']);
-    expect(headings[0].textContent).toContain('Analiza tu Video');
-    expect(headings[1].textContent).toContain('Control de Patrocinios Vencidos');
+    expect(headings[0].textContent).toContain('Revisa tus Videos');
+    expect(headings[1].textContent).toContain('Control de Patrocinios');
     expect(headings[0].querySelector('.badge-blue')).not.toBeNull();
     expect(headings[1].querySelector('.badge-amber')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('.price-coming-soon')?.textContent).toContain('PRÓXIMAMENTE');
@@ -1225,168 +1224,90 @@ describe('App', () => {
     fixture.destroy();
   });
 
-  it('should render the Vidoo dashboard and its video analysis', async () => {
+  it('queues mixed video platforms in Firestore for the current user', async () => {
     const fixture = TestBed.createComponent(App);
-    await fixture.whenStable();
-    const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.querySelector('h1')?.textContent).toContain('Vidoo');
-    expect(compiled.querySelector('.legal-text-accordion')).toBeTruthy();
-    expect(compiled.querySelector('.audit-button')?.textContent).toContain(
-      'Analizar mi video',
-    );
-    const videoUrlInput = compiled.querySelector('#auditVideoUrl') as HTMLInputElement | null;
-    const platformSelect = compiled.querySelector('#auditPlatform') as HTMLSelectElement | null;
-    expect(videoUrlInput?.getAttribute('placeholder')).toBe(
-      'Pega aquí el enlace del video de YouTube',
-    );
-    expect(platformSelect?.value).toBe('youtube');
-
-    if (!videoUrlInput || !platformSelect) {
-      throw new Error('Audit platform selector or video URL input was not rendered');
-    }
-
-    videoUrlInput.value = 'https://youtu.be/example';
-    videoUrlInput.dispatchEvent(new Event('input'));
-    await fixture.whenStable();
-    expect(fixture.componentInstance.urlVideo).toBe('https://youtu.be/example');
-
-    platformSelect.value = 'tiktok';
-    platformSelect.dispatchEvent(new Event('change'));
-    await fixture.whenStable();
     fixture.detectChanges();
-    expect(fixture.componentInstance.plataformaSeleccionada).toBe('tiktok');
-    expect(videoUrlInput.placeholder).toBe('Pega aquí el enlace del video de TikTok');
-
-    const expectedPlaceholders: Record<string, string> = {
-      instagram: 'Pega aquí el enlace de la publicación de Instagram',
-      facebook: 'Pega aquí el enlace de la publicación de Facebook',
-      snapchat: 'Pega aquí el enlace de la publicación de Snapchat',
-    };
-    for (const platform of ['instagram', 'facebook', 'snapchat']) {
-      platformSelect.value = platform;
-      platformSelect.dispatchEvent(new Event('change'));
-      await fixture.whenStable();
-      fixture.detectChanges();
-      expect(fixture.componentInstance.plataformaSeleccionada).toBe(platform);
-      expect(videoUrlInput.placeholder).toBe(expectedPlaceholders[platform]);
-    }
+    const app = fixture.componentInstance;
+    app.urlVideo = 'https://youtu.be/abcdefghijk\nhttps://www.tiktok.com/@creator/video/123\nhttps://www.instagram.com/reel/123';
+    await app.iniciarAuditoria();
+    expect(addDocMock).toHaveBeenCalledTimes(3);
+    expect(addDocMock.mock.calls.map((call) => call[1])).toEqual([
+      expect.objectContaining({ userId: 'user-1', url: 'https://youtu.be/abcdefghijk', plataforma: 'youtube', status: 'PENDIENTE', tipo: 'linkAuditor' }),
+      expect.objectContaining({ userId: 'user-1', url: 'https://www.tiktok.com/@creator/video/123', plataforma: 'tiktok', status: 'PENDIENTE', tipo: 'linkAuditor' }),
+      expect.objectContaining({ userId: 'user-1', url: 'https://www.instagram.com/reel/123', plataforma: 'instagram', status: 'PENDIENTE', tipo: 'linkAuditor' }),
+    ]);
+    expect(app.urlVideo).toBe('');
+    expect(app.videosMonitoreados).toBe(3);
+    expect(app.mensajeVideos).toContain('Se enviaron 3 videos a revisión');
+    fixture.destroy();
   });
 
-  it('should process an audit immediately through the authenticated API', async () => {
+  it('accepts ten videos and rejects larger or invalid batches before writing', async () => {
     const fixture = TestBed.createComponent(App);
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: vi.fn().mockResolvedValue({ id: 'request-1', status: 'PROCESADO' }),
-    });
-    vi.stubGlobal('fetch', fetchMock);
-    fixture.componentInstance.urlVideo = '  https://www.tiktok.com/@creator/video/123456789  ';
-    fixture.componentInstance.plataformaSeleccionada = 'tiktok';
-
     fixture.detectChanges();
-    await fixture.componentInstance.iniciarAuditoria('tiktok');
-    fixture.detectChanges();
-
-    expect(fetchMock).toHaveBeenCalledWith('/api/audit', {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer test-id-token',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        url: 'https://www.tiktok.com/@creator/video/123456789',
-        platform: 'tiktok',
-      }),
-    });
+    const app = fixture.componentInstance;
+    app.urlVideo = Array.from({ length: 10 }, (_, n) => 'https://youtu.be/abcdefghij' + n).join('\n');
+    await app.iniciarAuditoria();
+    expect(addDocMock).toHaveBeenCalledTimes(10);
+    expect(app.mensajeVideos).toContain('Se enviaron 10 videos');
+    vi.clearAllMocks();
+    app.videosMonitoreados = 0;
+    app.urlVideo = Array.from({ length: 11 }, (_, n) => 'https://youtu.be/abcdefghij' + n).join('\n');
+    await app.iniciarAuditoria();
+    expect(app.errorVideos).toContain('hasta 10');
     expect(addDocMock).not.toHaveBeenCalled();
-    expect(fixture.componentInstance.urlVideo).toBe('');
-    expect(fixture.componentInstance.plataformaSeleccionada).toBe('youtube');
-    expect(fixture.componentInstance.enlacesCorrectos).toBe(0);
-    expect(fixture.componentInstance.patrociniosVencen).toBe(0);
-    expect(fixture.componentInstance.riesgoMulta).toBe(0);
-
-    fixture.componentInstance.urlVideo = 'https://www.youtube.com/watch?v=abcdefghijk';
-    await fixture.componentInstance.iniciarAuditoria('youtube');
-
-    expect(fixture.componentInstance.enlacesCorrectos).toBe(0);
-    expect(fixture.componentInstance.patrociniosVencen).toBe(0);
-    expect(fixture.componentInstance.riesgoMulta).toBe(0);
-    expect(fixture.componentInstance.mostrarAlertaUpgrade).toBe(false);
-    expect(fixture.nativeElement.querySelector('.plan-alert')).toBeNull();
+    app.urlVideo = 'https://youtu.be/abcdefghijk\nhttps://example.com/video';
+    await app.iniciarAuditoria();
+    expect(app.errorVideos).toContain('https://example.com/video');
+    expect(addDocMock).not.toHaveBeenCalled();
+    fixture.destroy();
   });
 
-  it('should require a current Firebase session before creating an audit', async () => {
+  it('keeps unsent links after partial failures and plan limits', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const app = fixture.componentInstance;
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    addDocMock.mockResolvedValueOnce({ id: 'one' }).mockRejectedValueOnce(new Error('permission-denied'));
+    app.urlVideo = 'https://youtu.be/abcdefghijk\nhttps://youtu.be/abcdefghijl';
+    await app.iniciarAuditoria();
+    expect(app.videosMonitoreados).toBe(1);
+    expect(app.urlVideo).toBe('https://youtu.be/abcdefghijl');
+    expect(app.errorVideos).toContain('permission-denied');
+    expect(app.mensajeVideos).toContain('Se enviaron 1 video');
+    expect(errorSpy).toHaveBeenCalled();
+    app.videosMonitoreados = 9;
+    app.urlVideo = 'https://youtu.be/abcdefghijk\nhttps://youtu.be/abcdefghijl';
+    await app.iniciarAuditoria();
+    expect(app.urlVideo).toBe('https://youtu.be/abcdefghijl');
+    expect(app.mostrarAlertaUpgrade).toBe(true);
+    expect(app.errorVideos).toContain('límite de tu plan');
+    fixture.destroy();
+  });
+
+  it('does not send a second batch while the first is running', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    let resolveWrite: ((value: { id: string }) => void) | undefined;
+    addDocMock.mockImplementationOnce(() => new Promise(resolve => { resolveWrite = resolve; }));
+    fixture.componentInstance.urlVideo = 'https://youtu.be/abcdefghijk';
+    const first = fixture.componentInstance.iniciarAuditoria();
+    await fixture.componentInstance.iniciarAuditoria();
+    expect(addDocMock).toHaveBeenCalledTimes(1);
+    resolveWrite?.({ id: 'one' });
+    await first;
+    fixture.destroy();
+  });
+
+  it('requires an authenticated user to queue videos', async () => {
     authState.user = null;
-    authInstance.currentUser = null;
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
     fixture.componentInstance.urlVideo = 'https://youtu.be/abcdefghijk';
-
-    await fixture.componentInstance.iniciarAuditoria('youtube');
-
+    await fixture.componentInstance.iniciarAuditoria();
     expect(addDocMock).not.toHaveBeenCalled();
     expect(alertSpy).toHaveBeenCalledWith('Inicia sesión antes de comenzar una auditoría.');
-    fixture.destroy();
-  });
-
-  it('should log the detailed Firebase error when creating an audit fails', async () => {
-    const fixture = TestBed.createComponent(App);
-    fixture.detectChanges();
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
-    fixture.componentInstance.urlVideo = 'https://youtu.be/abcdefghijk';
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Network unavailable')));
-
-    await fixture.componentInstance.iniciarAuditoria('youtube');
-
-    expect(errorSpy).toHaveBeenCalledWith(
-      'Error al iniciar la auditoría (Network unavailable):',
-      expect.any(Error),
-    );
-    expect(alertSpy).toHaveBeenCalledWith(
-      'No se pudo iniciar la auditoría: Network unavailable',
-    );
-    fixture.destroy();
-  });
-
-  it('should keep the submitted platform stable until the Firestore write succeeds', async () => {
-    const fixture = TestBed.createComponent(App);
-    fixture.detectChanges();
-    fixture.componentInstance.urlVideo = 'https://www.youtube.com/watch?v=abcdefghijk';
-    fixture.componentInstance.plataformaSeleccionada = 'youtube';
-
-    let resolveFetch: ((value: Response) => void) | undefined;
-    const fetchMock = vi.fn().mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          resolveFetch = resolve;
-        }),
-    );
-    vi.stubGlobal('fetch', fetchMock);
-
-    const submission = fixture.componentInstance.iniciarAuditoria('youtube');
-    fixture.componentInstance.plataformaSeleccionada = 'tiktok';
-    await Promise.resolve();
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/audit',
-      expect.objectContaining({
-        body: JSON.stringify({
-          url: 'https://www.youtube.com/watch?v=abcdefghijk',
-          platform: 'youtube',
-        }),
-      }),
-    );
-    expect(fixture.componentInstance.plataformaSeleccionada).toBe('tiktok');
-
-    resolveFetch?.({
-      ok: true,
-      json: vi.fn().mockResolvedValue({ id: 'request-2', status: 'PROCESADO' }),
-    } as unknown as Response);
-    await submission;
-
-    expect(fixture.componentInstance.urlVideo).toBe('');
-    expect(fixture.componentInstance.plataformaSeleccionada).toBe('youtube');
     fixture.destroy();
   });
 
@@ -1767,9 +1688,7 @@ describe('App', () => {
     );
     expect(component.legalDisclosureResult?.legalRisk).toBe(true);
     expect(component.totalPeligro).toBe(1);
-    expect(fixture.nativeElement.textContent).toContain('Semáforo rojo: Peligro de multa');
-    expect(fixture.nativeElement.textContent).toContain('#publicidad');
-    expect(fixture.nativeElement.textContent).toContain('1');
+    expect(component.legalDisclosureResult?.sugerenciaLegal).toContain('#publicidad');
     fixture.destroy();
   });
 
@@ -1889,7 +1808,7 @@ describe('App', () => {
     fixture.componentInstance.videosMonitoreados = fixture.componentInstance.limiteVideos;
     fixture.componentInstance.urlVideo = 'https://www.youtube.com/watch?v=abcdefghijk';
 
-    await fixture.componentInstance.iniciarAuditoria('youtube');
+    await fixture.componentInstance.iniciarAuditoria();
     fixture.detectChanges();
 
     expect(warnSpy).toHaveBeenCalledWith(
