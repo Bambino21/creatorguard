@@ -160,7 +160,7 @@ export class App implements OnInit, OnDestroy {
   private readonly db = inject(Firestore);
   private readonly apiBaseUrl = environment.apiUrl.replace(/\/+$/, '');
 
-  urlVideo: string = '';
+  videosEntrada: { url: string }[] = [{ url: '' }];
   plataformaSeleccionada: Exclude<AuditPlatform, 'desconocido'> = 'youtube';
   usuarioPlan: string = 'gratis';
   videosMonitoreados: number = 0;
@@ -1597,6 +1597,51 @@ export class App implements OnInit, OnDestroy {
     }
   }
 
+  agregarVideo(): void {
+    if (!this.enviandoVideos && this.videosEntrada.length < 10) {
+      this.videosEntrada.push({ url: '' });
+    }
+  }
+
+  quitarVideo(index: number): void {
+    if (this.enviandoVideos) return;
+    this.videosEntrada.splice(index, 1);
+    if (!this.videosEntrada.length) this.videosEntrada.push({ url: '' });
+    this.errorVideos = '';
+  }
+
+  actualizarVideo(index: number, valor: string): void {
+    if (this.enviandoVideos) return;
+    const partes = valor.trim().split(/\s+/).filter(Boolean);
+    const cantidad = Math.max(1, partes.length);
+    if (this.videosEntrada.length - 1 + cantidad > 10) {
+      this.errorVideos = 'No se agregaron esos enlaces: el máximo es 10 casillas. Pega menos enlaces o elimina una casilla.';
+      return;
+    }
+    if (partes.length <= 1) {
+      this.videosEntrada[index].url = partes[0] ?? '';
+    } else {
+      this.videosEntrada.splice(index, 1, ...partes.map((url) => ({ url })));
+    }
+    this.errorVideos = '';
+  }
+
+  escribirVideo(index: number, input: HTMLInputElement): void {
+    this.actualizarVideo(index, input.value);
+    input.value = this.videosEntrada[index].url;
+  }
+
+  pegarVideos(event: ClipboardEvent, index: number): void {
+    const texto = event.clipboardData?.getData('text');
+    if (texto === undefined) return;
+    event.preventDefault();
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement)) return;
+    const inicio = input.selectionStart ?? input.value.length;
+    const fin = input.selectionEnd ?? inicio;
+    this.actualizarVideo(index, input.value.slice(0, inicio) + texto + input.value.slice(fin));
+  }
+
   async iniciarAuditoria(): Promise<void> {
     if (this.enviandoVideos) return;
     if (!this.usuarioActual) {
@@ -1605,7 +1650,7 @@ export class App implements OnInit, OnDestroy {
       return;
     }
 
-    const urls = this.urlVideo.split(/\r?\n/).map((url) => url.trim()).filter(Boolean);
+    const urls = this.videosEntrada.map((video) => video.url.trim()).filter(Boolean);
     this.errorVideos = '';
     this.mensajeVideos = '';
     if (!urls.length) {
@@ -1651,7 +1696,7 @@ export class App implements OnInit, OnDestroy {
         pendientes.shift();
         enviados += 1;
         this.videosMonitoreados += 1;
-        this.urlVideo = pendientes.join('\n');
+        this.videosEntrada = pendientes.length ? pendientes.map((url) => ({ url })) : [{ url: '' }];
         this.mensajeVideos = `Se enviaron ${enviados} ${enviados === 1 ? 'video' : 'videos'} a revisión. Los resultados aparecerán abajo cuando termine el análisis.`;
         this.changeDetector.markForCheck();
       }
@@ -1662,7 +1707,7 @@ export class App implements OnInit, OnDestroy {
     } catch (error: unknown) {
       const details = getErrorDetails(error);
       console.error(`Error al iniciar la auditoría (${details}):`, error);
-      this.errorVideos = `No se pudieron enviar todos los videos: ${details}. Los enlaces restantes siguen en el cuadro.`;
+      this.errorVideos = `No se pudieron enviar todos los videos: ${details}. Los enlaces restantes siguen en las casillas.`;
     } finally {
       this.enviandoVideos = false;
       this.changeDetector.markForCheck();

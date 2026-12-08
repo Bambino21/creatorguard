@@ -186,7 +186,7 @@ describe('App', () => {
       expect(element.querySelector('.summary-header .report-button')).not.toBeNull();
       expect(element.querySelector('.summary-header [data-dashboard-tool="1"]')).not.toBeNull();
       const inputs = element.querySelector('.audit-source-inputs');
-      expect(inputs?.querySelector('textarea#auditVideoUrl')).not.toBeNull();
+      expect(inputs?.querySelector('input#auditVideoUrl-0')).not.toBeNull();
       expect(inputs?.querySelector('.audit-button')).not.toBeNull();
     }
     fixture.destroy();
@@ -1228,7 +1228,7 @@ describe('App', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const app = fixture.componentInstance;
-    app.urlVideo = 'https://youtu.be/abcdefghijk\nhttps://www.tiktok.com/@creator/video/123\nhttps://www.instagram.com/reel/123';
+    app.videosEntrada = ['https://youtu.be/abcdefghijk', 'https://www.tiktok.com/@creator/video/123', 'https://www.instagram.com/reel/123'].map(url => ({ url }));
     await app.iniciarAuditoria();
     expect(addDocMock).toHaveBeenCalledTimes(3);
     expect(addDocMock.mock.calls.map((call) => call[1])).toEqual([
@@ -1236,9 +1236,45 @@ describe('App', () => {
       expect.objectContaining({ userId: 'user-1', url: 'https://www.tiktok.com/@creator/video/123', plataforma: 'tiktok', status: 'PENDIENTE', tipo: 'linkAuditor' }),
       expect.objectContaining({ userId: 'user-1', url: 'https://www.instagram.com/reel/123', plataforma: 'instagram', status: 'PENDIENTE', tipo: 'linkAuditor' }),
     ]);
-    expect(app.urlVideo).toBe('');
+    expect(app.videosEntrada).toEqual([{ url: '' }]);
     expect(app.videosMonitoreados).toBe(3);
     expect(app.mensajeVideos).toContain('Se enviaron 3 videos a revisión');
+    fixture.destroy();
+  });
+
+  it('adds and removes video fields and separates pasted links without discarding overflow', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    const add = root.querySelector('.add-video-button') as HTMLButtonElement;
+    add.click();
+    fixture.detectChanges();
+    expect(root.querySelectorAll('.video-input-row')).toHaveLength(2);
+    const first = root.querySelector('.audit-video-input') as HTMLInputElement;
+    const paste = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, 'clipboardData', { value: { getData: () => 'https://youtu.be/abcdefghijk https://youtu.be/abcdefghijl\nhttps://youtu.be/abcdefghijm' } });
+    first.dispatchEvent(paste);
+    fixture.detectChanges();
+    expect(fixture.componentInstance.videosEntrada.map(video => video.url)).toEqual([
+      'https://youtu.be/abcdefghijk', 'https://youtu.be/abcdefghijl', 'https://youtu.be/abcdefghijm', '',
+    ]);
+    expect(root.querySelectorAll('.video-input-row')).toHaveLength(4);
+    (root.querySelectorAll('.remove-video-button')[1] as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.videosEntrada.map(video => video.url)).toEqual([
+      'https://youtu.be/abcdefghijk', 'https://youtu.be/abcdefghijm', '',
+    ]);
+    const before = fixture.componentInstance.videosEntrada.map(video => video.url);
+    fixture.componentInstance.actualizarVideo(0, Array.from({ length: 10 }, (_, n) => `https://youtu.be/abcdefghij${n}`).join(' '));
+    expect(fixture.componentInstance.videosEntrada.map(video => video.url)).toEqual(before);
+    expect(fixture.componentInstance.errorVideos).toContain('máximo es 10');
+    while (fixture.componentInstance.videosEntrada.length < 10) {
+      add.click();
+      fixture.detectChanges();
+    }
+    expect((root.querySelector('.add-video-button') as HTMLButtonElement).disabled).toBe(true);
+    fixture.componentInstance.agregarVideo();
+    expect(fixture.componentInstance.videosEntrada).toHaveLength(10);
     fixture.destroy();
   });
 
@@ -1246,17 +1282,17 @@ describe('App', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const app = fixture.componentInstance;
-    app.urlVideo = Array.from({ length: 10 }, (_, n) => 'https://youtu.be/abcdefghij' + n).join('\n');
+    app.videosEntrada = Array.from({ length: 10 }, (_, n) => ({ url: 'https://youtu.be/abcdefghij' + n }));
     await app.iniciarAuditoria();
     expect(addDocMock).toHaveBeenCalledTimes(10);
     expect(app.mensajeVideos).toContain('Se enviaron 10 videos');
     vi.clearAllMocks();
     app.videosMonitoreados = 0;
-    app.urlVideo = Array.from({ length: 11 }, (_, n) => 'https://youtu.be/abcdefghij' + n).join('\n');
+    app.videosEntrada = Array.from({ length: 11 }, (_, n) => ({ url: 'https://youtu.be/abcdefghij' + n }));
     await app.iniciarAuditoria();
     expect(app.errorVideos).toContain('hasta 10');
     expect(addDocMock).not.toHaveBeenCalled();
-    app.urlVideo = 'https://youtu.be/abcdefghijk\nhttps://example.com/video';
+    app.videosEntrada = [{ url: 'https://youtu.be/abcdefghijk' }, { url: 'https://example.com/video' }];
     await app.iniciarAuditoria();
     expect(app.errorVideos).toContain('https://example.com/video');
     expect(addDocMock).not.toHaveBeenCalled();
@@ -1269,17 +1305,17 @@ describe('App', () => {
     const app = fixture.componentInstance;
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     addDocMock.mockResolvedValueOnce({ id: 'one' }).mockRejectedValueOnce(new Error('permission-denied'));
-    app.urlVideo = 'https://youtu.be/abcdefghijk\nhttps://youtu.be/abcdefghijl';
+    app.videosEntrada = [{ url: 'https://youtu.be/abcdefghijk' }, { url: 'https://youtu.be/abcdefghijl' }];
     await app.iniciarAuditoria();
     expect(app.videosMonitoreados).toBe(1);
-    expect(app.urlVideo).toBe('https://youtu.be/abcdefghijl');
+    expect(app.videosEntrada).toEqual([{ url: 'https://youtu.be/abcdefghijl' }]);
     expect(app.errorVideos).toContain('permission-denied');
     expect(app.mensajeVideos).toContain('Se enviaron 1 video');
     expect(errorSpy).toHaveBeenCalled();
     app.videosMonitoreados = 9;
-    app.urlVideo = 'https://youtu.be/abcdefghijk\nhttps://youtu.be/abcdefghijl';
+    app.videosEntrada = [{ url: 'https://youtu.be/abcdefghijk' }, { url: 'https://youtu.be/abcdefghijl' }];
     await app.iniciarAuditoria();
-    expect(app.urlVideo).toBe('https://youtu.be/abcdefghijl');
+    expect(app.videosEntrada).toEqual([{ url: 'https://youtu.be/abcdefghijl' }]);
     expect(app.mostrarAlertaUpgrade).toBe(true);
     expect(app.errorVideos).toContain('límite de tu plan');
     fixture.destroy();
@@ -1290,7 +1326,7 @@ describe('App', () => {
     fixture.detectChanges();
     let resolveWrite: ((value: { id: string }) => void) | undefined;
     addDocMock.mockImplementationOnce(() => new Promise(resolve => { resolveWrite = resolve; }));
-    fixture.componentInstance.urlVideo = 'https://youtu.be/abcdefghijk';
+    fixture.componentInstance.videosEntrada = [{ url: 'https://youtu.be/abcdefghijk' }];
     const first = fixture.componentInstance.iniciarAuditoria();
     await fixture.componentInstance.iniciarAuditoria();
     expect(addDocMock).toHaveBeenCalledTimes(1);
@@ -1304,7 +1340,7 @@ describe('App', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
-    fixture.componentInstance.urlVideo = 'https://youtu.be/abcdefghijk';
+    fixture.componentInstance.videosEntrada = [{ url: 'https://youtu.be/abcdefghijk' }];
     await fixture.componentInstance.iniciarAuditoria();
     expect(addDocMock).not.toHaveBeenCalled();
     expect(alertSpy).toHaveBeenCalledWith('Inicia sesión antes de comenzar una auditoría.');
@@ -1806,7 +1842,7 @@ describe('App', () => {
     fixture.detectChanges();
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     fixture.componentInstance.videosMonitoreados = fixture.componentInstance.limiteVideos;
-    fixture.componentInstance.urlVideo = 'https://www.youtube.com/watch?v=abcdefghijk';
+    fixture.componentInstance.videosEntrada = [{ url: 'https://www.youtube.com/watch?v=abcdefghijk' }];
 
     await fixture.componentInstance.iniciarAuditoria();
     fixture.detectChanges();

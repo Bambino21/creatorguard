@@ -870,95 +870,50 @@
     }
   }
 
-  :host, .auth-welcome {
-    background: #020617;
-    color: #f8fafc;
+  :host, .auth-welcome { background: #f1f5f9; color: #0f172a; }
+  .sales-hero { background: linear-gradient(125deg, #4f46e5, #7c3aed 55%, #c026d3); border-color: #a78bfa; }
+  .summary-row.tool-section-1, .contracts-panel.tool-section-3, .price-coming-soon {
+    color: #fff; border: 0; box-shadow: 0 20px 30px rgb(15 23 42 / 20%);
   }
-
-  .topbar { border-color: #334155; }
-  .brand-caption, .account-label, .demo-login-note, .guide-how-to ol, .guide-source-scope, .contract-card p, .contracts-empty, .bottom-note { color: #cbd5e1; }
-
-  .sales-hero {
-    background: linear-gradient(125deg, #4f46e5, #7c3aed 55%, #c026d3);
-    border-color: #a78bfa;
+  .summary-row.tool-section-1 { background: #1d4ed8; }
+  .contracts-panel.tool-section-3 { background: #ea580c; }
+  .price-coming-soon { background: #047857; }
+  .summary-row > .summary-header p, .contracts-panel > p, .price-coming-soon > p { color: #fff; }
+  .color-guide { background: #fff; border-color: #cbd5e1; color: #0f172a; }
+  .color-guide-grid .color-guide-safe { background: #ecfdf5; border-color: #6ee7b7; color: #022c22; }
+  .color-guide-grid .color-guide-danger { background: #fff1f2; border-color: #fda4af; color: #4c0519; }
+  .color-guide-grid .color-guide-done { background: #f0f9ff; border-color: #7dd3fc; color: #082f49; }
+  .summary-row .color-guide-grid .color-guide-safe, .contracts-panel .color-guide-grid .color-guide-safe { color: #022c22; }
+  .summary-row .color-guide-grid .color-guide-danger, .contracts-panel .color-guide-grid .color-guide-danger { color: #4c0519; }
+  .contracts-panel .color-guide-grid .color-guide-done { color: #082f49; }
+  .audit-error-card.audit-status-processed, .audit-error-card.audit-status-pending, .audit-error-card.audit-status-error,
+  .audit-error-card.audit-status-match, .audit-error-card.audit-status-changed, .audit-error-card, .contract-card {
+    background: #fff; border-color: #cbd5e1; color: #0f172a;
   }
-
-  .hero-card, .auth-welcome-card, .product-guide .guide-card,
-  .summary-row.tool-section-1, .contracts-panel.tool-section-3,
-  .price-coming-soon, .alerts-panel, .premium-upsell, .color-guide,
-  .dashboard-metric, .price-semaphore, .creator-alert {
-    background: #0f172a;
-    border: 2px solid #334155;
-    color: #f8fafc;
-  }
-
-  .summary-row.tool-section-1, .product-guide .guide-blue { border-top: 5px solid #3b82f6; }
-  .contracts-panel.tool-section-3, .product-guide .guide-amber { border-top: 5px solid #fbbf24; }
-  .price-coming-soon { border-top: 5px solid #34d399; }
-  .hero-card p, .guide-card p, .summary-row p, .contracts-panel p,
-  .premium-upsell p, .price-coming-soon p, .auth-welcome-card p { color: #e2e8f0; }
-
-  .color-guide-grid .color-guide-safe { background: #052e25; border-color: #34d399; color: #ecfdf5; }
-  .color-guide-grid .color-guide-danger { background: #450a1b; border-color: #fb7185; color: #fff1f2; }
-  .color-guide-grid .color-guide-done { background: #172554; border-color: #60a5fa; color: #eff6ff; }
-  .summary-row .color-guide-grid p, .contracts-panel .color-guide-grid p { color: #f8fafc; }
-  .audit-result-column, .contract-card, .dashboard-metric,
-  .guide-example, .tool-supported-note, .price-semaphore .semaphore-card {
-    background: #1e293b;
-    border-color: #475569;
-    color: #f8fafc;
-  }
-  .audit-result-column h5, .audit-result-column p,
-  .summary-row .audit-result-column p, .tool-supported-note,
-  .summary-row .tool-supported-note { color: #f8fafc; }
-  .audit-error-card.audit-status-processed, .audit-error-card.audit-status-pending,
-  .audit-error-card.audit-status-error, .audit-error-card.audit-status-match,
-  .audit-error-card.audit-status-changed, .audit-error-card {
-    background: #0f172a;
-    border-color: #475569;
-    color: #f8fafc;
-  }
-  .audit-result-safe { background: #064e3b; color: #ecfdf5; }
-  .audit-result-risk { background: #881337; color: #fff1f2; }
-  .summary-row .audit-result-safe, .summary-row .audit-result-risk { color: #fff; }
-  .contract-form label { color: #f1f5f9; }
-  .contract-form input, .audit-video-input {
-    background: #020617;
-    border: 1px solid #64748b;
-    color: #fff;
-  }
-  .audit-video-input { padding: 14px; resize: vertical; }
+  .audit-result-column, .dashboard-metric { background: #f8fafc; color: #0f172a; }
+  .summary-row .audit-error-card p, .summary-row .audit-result-column p, .contract-card p { color: #334155; }
+  .contract-form label { color: #fff; }
+  .contract-form input, .audit-video-input { background: #fff; color: #0f172a; border: 1px solid #94a3b8; }
+  .audit-video-input::placeholder { color: #475569; }
   .summary-row .audit-source-inputs { grid-template-columns: minmax(0, 1fr); align-items: start; }
-  .summary-row .audit-source-inputs .audit-video-input,
   .summary-row .audit-source-inputs .audit-button { grid-column: auto; }
-  @media (min-width: 768px) {
-    .summary-row .audit-source-inputs { grid-template-columns: minmax(0, 3fr) minmax(180px, 1fr); }
-  }
-  .audit-button, .google-login-button, .contract-form button {
-    background: #34d399;
-    color: #020617;
-    font-weight: 800;
-  }
-  .audit-button:hover:not(:disabled), .google-login-button:hover,
-  .contract-form button:hover { background: #6ee7b7; color: #020617; }
-  .audit-button:disabled { cursor: wait; opacity: .7; }
-  .report-button, .demo-login-button, .quick-guide-toggle,
-  .preview-mode-toggle, .logout-button {
-    background: #1e293b;
-    border-color: #64748b;
-    color: #f8fafc;
-  }
-  .coming-badge { background: #065f46; color: #ecfdf5; }
-  .batch-error, .summary-row .batch-error { color: #fda4af; overflow-wrap: anywhere; }
-  .plan-alert { background: #422006; border-color: #fbbf24; color: #fff7ed; }
-  .plan-alert-button { background: #fbbf24; color: #1c1917; }
-  .subscription-error, .report-download-error, .contract-form .contract-form-error { color: #fda4af; }
-  .alerts-clear { color: #e2e8f0; }
-  .creator-alert.unread { background: #1e293b; }
-  .price-semaphore h3, .semaphore-card h4, .semaphore-card p,
-  .semaphore-card p strong, .dashboard-metric strong { color: #f8fafc; }
-  .price-semaphore .semaphore-card .semaphore-recommendation { background: #334155; color: #fff; }
-  .demo-login-button:hover:not(:disabled), .logout-button:hover { background: #334155; color: #fff; }
+  .video-input-list { display: grid; gap: 10px; min-width: 0; }
+  .video-input-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .video-input-row label { font-weight: 800; }
+  .video-input-row .audit-video-input { width: 100%; min-width: 0; }
+  .add-video-button, .remove-video-button { border: 0; border-radius: 8px; padding: 10px 12px; background: #fff; color: #1e3a8a; font: inherit; font-weight: 700; cursor: pointer; }
+  .add-video-button { justify-self: start; }
+  .add-video-button:disabled, .remove-video-button:disabled, .audit-button:disabled { opacity: .7; cursor: not-allowed; }
+  .audit-button { background: #fbbf24; color: #020617; font-weight: 800; }
+  .audit-button:hover:not(:disabled) { background: #fcd34d; color: #020617; }
+  .contract-form button { background: #020617; color: #fff; font-weight: 700; }
+  .contract-form button:hover { background: #1e293b; }
+  .coming-badge { background: #fcd34d; color: #1c1917; }
+  .summary-row .batch-error { color: #fff; font-weight: 700; overflow-wrap: anywhere; }
+  .summary-row .tool-supported-note { color: #334155; }
+  .summary-row .audit-result-safe { color: #166534; }
+  .summary-row .audit-result-risk { color: #9f1239; }
+  @media (min-width: 768px) { .summary-row .audit-source-inputs { grid-template-columns: minmax(0, 3fr) minmax(180px, 1fr); } }
 </style>
 
 <main class="dashboard" *ngIf="usuarioActual; else autenticacion">
@@ -1246,7 +1201,7 @@
           <span class="tool-number-badge badge-blue bg-blue-600 text-white">#1</span>
           1. Revisa tus Videos (Enlaces de compra + Aviso legal)
         </h3>
-        <p>Pega de 1 a 10 links de tus videos, uno por línea. Revisamos tus enlaces de compra y si detectamos una mención comercial sin #publicidad.</p>
+        <p>Pega hasta 10 links, uno en cada casilla. Revisamos tus enlaces de compra y posibles avisos de #publicidad.</p>
       </div>
       <button
         *ngIf="showPremiumFeatures"
@@ -1293,16 +1248,20 @@
         </button>
       </div>
       <div class="audit-source-inputs">
-        <label class="visually-hidden" for="auditVideoUrl">Enlaces de videos, uno por línea</label>
-        <textarea
-          id="auditVideoUrl"
-          name="auditVideoUrl"
-          class="audit-video-input"
-          rows="4"
-          placeholder="Pega hasta 10 enlaces de videos, uno por línea"
-          [disabled]="enviandoVideos"
-          [(ngModel)]="urlVideo"
-        ></textarea>
+        <div class="video-input-list">
+          <div class="video-input-row" *ngFor="let video of videosEntrada; let i = index">
+            <label [for]="'auditVideoUrl-' + i">#{{ i + 1 }}</label>
+            <input #videoInput [id]="'auditVideoUrl-' + i" class="audit-video-input" type="text"
+              [value]="video.url" [disabled]="enviandoVideos"
+              [attr.aria-label]="'Enlace del video ' + (i + 1)"
+              placeholder="Pega el enlace de tu video"
+              (input)="escribirVideo(i, videoInput)" (paste)="pegarVideos($event, i)" />
+            <button type="button" class="remove-video-button" [disabled]="enviandoVideos"
+              [attr.aria-label]="'Quitar video ' + (i + 1)" (click)="quitarVideo(i)">×</button>
+          </div>
+          <button type="button" class="add-video-button" [disabled]="enviandoVideos || videosEntrada.length >= 10"
+            (click)="agregarVideo()">+ Agregar otro video (máx. 10)</button>
+        </div>
         <button class="audit-button" type="button" [disabled]="enviandoVideos" (click)="iniciarAuditoria()">
           {{ enviandoVideos ? 'Enviando videos…' : 'Analizar mis videos' }}
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
