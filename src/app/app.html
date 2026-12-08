@@ -133,6 +133,91 @@
     justify-items: center;
   }
 
+  .sales-hero {
+    width: 100%;
+    margin: 24px 0;
+    padding: clamp(24px, 4vw, 48px);
+    border: 1px solid #6366f1;
+    border-radius: 24px;
+    background: linear-gradient(125deg, #312e81, #4338ca 50%, #7e22ce);
+    box-shadow: 0 20px 45px rgb(67 56 202 / 25%);
+    color: #fff;
+  }
+
+  .sales-hero h2 {
+    max-width: 780px;
+    margin: 0;
+    font-size: clamp(26px, 4vw, 42px);
+    line-height: 1.12;
+    letter-spacing: -0.035em;
+  }
+
+  .sales-hero > p {
+    max-width: 800px;
+    margin: 16px 0 0;
+    color: #eef2ff;
+    font-size: clamp(15px, 1.5vw, 18px);
+    line-height: 1.55;
+  }
+
+  .hero-cards,
+  .color-guide-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .hero-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-top: 24px;
+  }
+
+  .hero-card {
+    padding: 18px;
+    border: 2px solid #c7d2fe;
+    border-radius: 16px;
+    background: #fff;
+    color: #1e1b4b;
+  }
+
+  .hero-card h3,
+  .color-guide h4 {
+    margin: 0 0 8px;
+  }
+
+  .hero-card p {
+    margin: 0;
+    line-height: 1.5;
+  }
+
+  .color-guide {
+    padding: 16px;
+    border: 1px solid #c7d2fe;
+    border-radius: 14px;
+    background: #fff;
+  }
+
+  .summary-row .color-guide p,
+  .color-guide p {
+    margin: 0;
+    color: #1e293b;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .color-guide-grid p {
+    padding: 12px;
+    border-left: 4px solid;
+    border-radius: 8px;
+  }
+
+  .color-guide-grid .color-guide-safe { border-color: #16a34a; background: #f0fdf4; }
+  .color-guide-grid .color-guide-danger { border-color: #e11d48; background: #fff1f2; }
+  .color-guide-grid .color-guide-done { border-color: #2563eb; background: #eff6ff; }
+  .summary-row .color-guide > p { margin-top: 10px; }
+  .contracts-panel .color-guide { margin: 16px 0; }
+  .contract-status.contract-status-completed { background: #dbeafe; color: #1e40af; }
+
   .guide-heading {
     margin: 0 auto 20px;
     text-align: center;
@@ -938,6 +1023,10 @@
   }
 
   @media (max-width: 760px) {
+    .color-guide-grid {
+      grid-template-columns: 1fr;
+    }
+
     .dashboard {
       width: min(100% - 32px, 560px);
       padding-top: 18px;
@@ -994,8 +1083,11 @@
   }
 
   @media (max-width: 440px) {
-    .account-label,
-    .brand-caption {
+    .hero-cards {
+      grid-template-columns: 1fr;
+    }
+
+    .account-label {
       display: none;
     }
 
@@ -1036,7 +1128,7 @@
 
 <main class="dashboard" *ngIf="usuarioActual; else autenticacion">
   <header class="topbar">
-    <div class="brand" aria-label="CreatorGuard Suite">
+    <div class="brand" aria-label="Vidoo">
       <span class="brand-mark" aria-hidden="true">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
           <path
@@ -1055,8 +1147,8 @@
         </svg>
       </span>
       <div>
-        <h1 class="brand-name">CreatorGuard Suite</h1>
-        <p class="brand-caption">Tu espacio de cumplimiento para creadores</p>
+        <h1 class="brand-name">Vidoo</h1>
+        <p class="brand-caption">Tus videos ganando dinero y sin multas</p>
       </div>
     </div>
     <button
@@ -1100,18 +1192,12 @@
     </div>
   </header>
 
-  <section class="welcome" aria-labelledby="welcome-title">
-    <p class="eyebrow">Resumen de canales</p>
-    <h2 id="welcome-title">Todo en orden, creador.</h2>
-    <p class="welcome-copy">
-      Revisa el estado legal de tus contenidos y mantén tus colaboraciones al día.
-    </p>
-  </section>
+  <ng-container *ngTemplateOutlet="salesHero"></ng-container>
 
   <section
     id="dashboard-quick-guide"
     class="dashboard-guide"
-    aria-label="Guía rápida de CreatorGuard"
+    aria-label="Guía rápida de Vidoo"
     [hidden]="!isQuickGuideOpen"
   >
     <ng-container *ngTemplateOutlet="productGuide"></ng-container>
@@ -1179,10 +1265,18 @@
       <span class="tool-number-badge badge-amber bg-amber-600 text-white">#2</span>
       2. Control de Patrocinios Vencidos (No regales publicidad gratis)
     </h3>
-    <p>Registra la fecha en que termina tu contrato con una marca. Cuando venza, te avisamos si olvidaste quitar su enlace de tu video.</p>
+    <p>Registra cuándo termina tu contrato. Al vencer, revisamos el video y te avisamos del resultado.</p>
+    <div class="color-guide" aria-label="Guía de colores de patrocinios">
+      <h4>¿Qué significan los colores?</h4>
+      <div class="color-guide-grid">
+        <p class="color-guide-safe"><strong>🟢 Verde · Contrato vigente:</strong> El acuerdo sigue activo. Mantén el enlace según lo acordado.</p>
+        <p class="color-guide-danger"><strong>🔴 Rojo · Contrato vencido:</strong> Revisa tu video; si el enlace sigue publicado, bórralo y presiona «Ya borré el enlace del video».</p>
+        <p class="color-guide-done"><strong>🔵 Azul · Enlace ya retirado:</strong> Confirmaste que quitaste el enlace de tu video.</p>
+      </div>
+    </div>
     <div class="contract-form">
       <label>
-        Marca *
+        Nombre de la marca que te pagó (Ej. Sony, Nike, Shein) *
         <input
           name="brandName"
           [(ngModel)]="brandName"
@@ -1192,7 +1286,7 @@
         />
       </label>
       <label>
-        Monto *
+        ¿Cuánto te pagaron por este contrato? ($ MXN) *
         <input
           name="brandDealAmount"
           [(ngModel)]="brandDealAmount"
@@ -1203,15 +1297,15 @@
         />
       </label>
       <label>
-        Fecha de inicio *
+        Fecha en que inició el contrato *
         <input name="brandDealStartDate" [(ngModel)]="brandDealStartDate" type="date" required />
       </label>
       <label>
-        Vencimiento / entrega *
+        Fecha en que termina el contrato *
         <input name="brandDealEndDate" [(ngModel)]="brandDealEndDate" type="date" required />
       </label>
       <label class="contract-wide">
-        URL del video patrocinado *
+        Enlace de tu video donde sale la marca *
         <input
           name="brandDealVideoUrl"
           [(ngModel)]="brandDealVideoUrl"
@@ -1221,15 +1315,7 @@
           required
         />
       </label>
-      <label class="contract-wide">
-        Enlace o nota
-        <input
-          name="brandDealLinkOrNote"
-          [(ngModel)]="brandDealLinkOrNote"
-          maxlength="1000"
-          placeholder="URL de la campaña o detalle del acuerdo"
-        />
-      </label>
+      <p class="contract-wide">Escribe la marca como aparece en la descripción o el enlace. Algunos enlaces cortos no muestran la marca: revisa el video manualmente si tienes dudas.</p>
       <p *ngIf="brandDealError" class="contract-form-error contract-wide" role="alert">
         {{ brandDealError }}
       </p>
@@ -1248,13 +1334,14 @@
           <p *ngIf="contrato.linkOrNote">{{ contrato.linkOrNote }}</p>
           <span class="contract-status"
             [class.contract-status-active]="estadoContrato(contrato) === 'vigente'"
-            [class.contract-status-expired]="estadoContrato(contrato) === 'vencido'">
+            [class.contract-status-expired]="estadoContrato(contrato) === 'vencido'"
+            [class.contract-status-completed]="estadoContrato(contrato) === 'cumplido'">
             <ng-container *ngIf="estadoContrato(contrato) === 'vigente'">🟢 Contrato vigente (aún dentro de fecha)</ng-container>
             <ng-container *ngIf="estadoContrato(contrato) === 'vencido'">
               <ng-container *ngIf="contrato.enlaceSigueActivo; else contractNeedsReview">🔴 Contrato vencido: quita el enlace de tu video para no regalar publicidad gratis</ng-container>
               <ng-template #contractNeedsReview>🔴 Contrato vencido: revisa si el enlace sigue publicado</ng-template>
             </ng-container>
-            <ng-container *ngIf="estadoContrato(contrato) === 'cumplido'">✓ Enlace ya retirado por el creador</ng-container>
+            <ng-container *ngIf="estadoContrato(contrato) === 'cumplido'">✓ Ya borraste el enlace de tu video</ng-container>
           </span>
           <strong
             *ngIf="contrato.status === 'expired' && contrato.enlaceSigueActivo"
@@ -1263,7 +1350,7 @@
             Contrato vencido — Enlace activo detectado (regalando publicidad)
           </strong>
           <a *ngIf="contrato.videoUrl" [href]="contrato.videoUrl" target="_blank" rel="noopener">
-            Ver video afectado: {{ contrato.videoUrl }}
+            Abrir video patrocinado
           </a>
           <p *ngIf="!contrato.videoUrl">Contrato anterior sin URL de video registrada.</p>
         </div>
@@ -1273,7 +1360,7 @@
             type="button"
             (click)="marcarContratoCumplido(contrato.id)"
           >
-            Ya quité el enlace
+            Ya borré el enlace del video
           </button>
           <button
             type="button"
@@ -1350,8 +1437,8 @@
 
   <section *ngIf="!showPremiumFeatures" class="premium-upsell" aria-labelledby="premium-title">
     <div>
-      <p class="eyebrow">CreatorGuard Premium</p>
-      <h3 id="premium-title">CreatorGuard Premium</h3>
+      <p class="eyebrow">Vidoo Premium</p>
+      <h3 id="premium-title">Vidoo Premium</h3>
       <p>Desbloquea la descarga del Reporte Ejecutivo PDF y el desglose de auditorías. Confirma el precio y las condiciones en la página de pago.</p>
       <p>La revisión periódica de videos y las alertas de contratos también están disponibles sin Premium; dependen de que el servicio de monitoreo esté activo.</p>
       <p *ngIf="subscriptionError" class="subscription-error" role="alert">
@@ -1394,6 +1481,15 @@
       </button>
     </div>
     <div class="audit-actions">
+      <div class="color-guide" aria-label="Guía de colores de resultados de video">
+        <h4>¿Qué significan los colores del resultado?</h4>
+        <div class="color-guide-grid">
+          <p class="color-guide-safe"><strong>🟢 Verde · Todo en orden:</strong> No detectamos problemas en esta revisión. No necesitas cambiar nada por ahora.</p>
+          <p class="color-guide-danger"><strong>🔴 Rojo en enlaces · Puedes perder dinero:</strong> Un enlace murió o el producto se agotó. <strong>Acción:</strong> Cambia el enlace en la descripción de tu video.</p>
+          <p class="color-guide-danger"><strong>🔴 Rojo en aviso legal · Posible multa:</strong> Detectamos una mención comercial sin aviso. <strong>Acción:</strong> Dale clic a «Copiar #publicidad» y pégalo al inicio de la descripción.</p>
+        </div>
+        <p>Los resultados automáticos pueden fallar y no sustituyen una revisión legal. Un resultado pendiente no significa que todo esté bien.</p>
+      </div>
       <p
         *ngIf="previewPremiumOverride === true && !isSubscribed"
         class="tool-supported-note"
@@ -1741,16 +1837,18 @@
   </section>
 
 
-  <p class="bottom-note">CreatorGuard Suite · Protegiendo tu contenido y tus colaboraciones</p>
+  <p class="bottom-note">Vidoo · Tus videos ganando dinero y sin multas</p>
 </main>
 
 <ng-template #autenticacion>
   <main class="auth-welcome" *ngIf="autenticacionLista; else authLoading">
     <div class="welcome-page-content">
+    <ng-container *ngTemplateOutlet="salesHero"></ng-container>
     <section class="auth-welcome-card" aria-labelledby="auth-welcome-title">
-      <span class="auth-welcome-mark" aria-hidden="true">CG</span>
+      <span class="auth-welcome-mark" aria-hidden="true">V</span>
       <p class="eyebrow">Protege tus colaboraciones</p>
-      <h1 id="auth-welcome-title">CreatorGuard</h1>
+      <h1 id="auth-welcome-title">Vidoo</h1>
+      <p>Tus videos ganando dinero y sin multas</p>
       <p class="welcome-copy">
         Inicia sesión para revisar enlaces, monitorear precios y gestionar tus auditorías.
       </p>
@@ -1796,21 +1894,38 @@
 <ng-template #authLoading>
   <main class="auth-welcome" role="status" aria-live="polite">
     <section class="auth-welcome-card">
-      <span class="auth-welcome-mark" aria-hidden="true">CG</span>
-      <h1>CreatorGuard</h1>
+      <span class="auth-welcome-mark" aria-hidden="true">V</span>
+      <h1>Vidoo</h1>
       <p class="welcome-copy">Verificando tu sesión…</p>
     </section>
   </main>
+</ng-template>
+
+<ng-template #salesHero>
+  <section class="sales-hero" aria-label="Cómo Vidoo ayuda a tus videos">
+    <h2>Deja de perder dinero en tus videos y evita multas por publicidad</h2>
+    <p>Si subes videos a YouTube, TikTok o Instagram, revisamos tus enlaces y tus contratos para ayudarte a cuidar tus comisiones y tus colaboraciones.</p>
+    <div class="hero-cards">
+      <article class="hero-card">
+        <h3>1. Revisor de Videos (Enlaces + Ley)</h3>
+        <p>Pegas el link de tu video. Te avisamos si tus enlaces de compra murieron o si detectamos una mención comercial sin #publicidad.</p>
+      </article>
+      <article class="hero-card">
+        <h3>2. Alerta de Patrocinios Vencidos</h3>
+        <p>Anotas cuándo vence tu contrato con una marca. Al terminar el plazo, revisamos el video y te avisamos para que decidas si debes quitar su link.</p>
+      </article>
+    </div>
+  </section>
 </ng-template>
 
 <ng-template #productGuide>
   <section class="product-guide" aria-labelledby="product-guide-title">
     <div class="guide-heading">
       <h2 id="product-guide-title">
-        ¿Qué es CreatorGuard? Tu asistente para no perder dinero ni recibir multas en tus videos
+        ¿Qué es Vidoo? Tu asistente para cuidar tus videos y colaboraciones
       </h2>
       <p>
-        Si subes videos recomendando productos o trabajando con marcas, CreatorGuard revisa tus
+        Si subes videos recomendando productos o trabajando con marcas, Vidoo revisa tus
         descripciones por ti y te avisa cuando algo falla.
       </p>
     </div>

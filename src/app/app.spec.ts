@@ -193,6 +193,32 @@ describe('App', () => {
     fixture.destroy();
   });
 
+  it('shows Vidoo, actionable color guides and the simplified sponsorship form', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelector('.brand-name')?.textContent).toContain('Vidoo');
+    expect(root.querySelector('.brand-caption')?.textContent).toContain('Tus videos ganando dinero y sin multas');
+    expect(root.querySelector('.sales-hero h2')?.textContent).toContain('Deja de perder dinero en tus videos');
+    expect(root.querySelectorAll('.hero-card')).toHaveLength(2);
+    const videoGuide = root.querySelector('[aria-label="Guía de colores de resultados de video"]');
+    expect(videoGuide?.textContent).toContain('¿Qué significan los colores del resultado?');
+    expect(videoGuide?.textContent).toContain('Cambia el enlace');
+    expect(videoGuide?.textContent).toContain('Copiar #publicidad');
+    const contractGuide = root.querySelector('[aria-label="Guía de colores de patrocinios"]');
+    expect(contractGuide?.textContent).toContain('Contrato vigente');
+    expect(contractGuide?.textContent).toContain('Contrato vencido');
+    expect(contractGuide?.textContent).toContain('Enlace ya retirado');
+    expect(contractGuide?.textContent).toContain('Ya borré el enlace del video');
+    const form = root.querySelector('.contract-form')!;
+    expect(form.querySelectorAll('input')).toHaveLength(5);
+    for (const name of ['brandName', 'brandDealAmount', 'brandDealStartDate', 'brandDealEndDate', 'brandDealVideoUrl']) {
+      expect(form.querySelector(`input[name="${name}"]`)).not.toBeNull();
+    }
+    expect(form.querySelector('[name="brandDealLinkOrNote"]')).toBeNull();
+    fixture.destroy();
+  });
+
   it('does not present missing audit results or zero links as a successful check', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
@@ -227,7 +253,6 @@ describe('App', () => {
     app.brandDealAmount = 1250;
     app.brandDealStartDate = '2026-01-01';
     app.brandDealEndDate = '2026-12-01';
-    app.brandDealLinkOrNote = 'https://example.com/campaign';
     app.brandDealVideoUrl = 'https://youtube.com/watch?v=abcdefghijk';
     await app.crearContrato();
 
@@ -241,7 +266,7 @@ describe('App', () => {
       amount: 1250,
       startDate: Timestamp.fromDate(new Date('2026-01-01T00:00:00')),
       endDate: Timestamp.fromDate(new Date('2026-12-01T23:59:59.999')),
-      linkOrNote: 'https://example.com/campaign',
+      linkOrNote: '',
       videoUrl: 'https://youtube.com/watch?v=abcdefghijk',
       status: 'active',
       exclusiveKeywords: [],
@@ -295,7 +320,7 @@ describe('App', () => {
       'Contrato vencido — Enlace activo detectado (regalando publicidad)',
     );
     expect(fixture.nativeElement.querySelector('.contracts-panel')?.textContent).toContain(
-      'Ver video afectado',
+      'Abrir video patrocinado',
     );
 
     vi.spyOn(window, 'confirm').mockReturnValue(true);
@@ -551,14 +576,23 @@ describe('App', () => {
         endDate: Timestamp.fromDate(new Date('2021-01-01')),
         linkOrNote: '', status: 'expired', videoUrl: 'https://youtu.be/abcdefghijk',
       }) },
+      { id: 'completed', data: () => ({
+        userId: 'user-1', brandName: 'Retirada', campaignName: 'Campaña', amount: 100,
+        startDate: Timestamp.fromDate(new Date('2020-01-01')),
+        endDate: Timestamp.fromDate(new Date('2022-01-01')),
+        linkOrNote: '', status: 'completed', videoUrl: 'https://youtu.be/abcdefghijk',
+      }) },
     ] });
     fixture.detectChanges();
     const cards: NodeListOf<HTMLElement> = fixture.nativeElement.querySelectorAll('.contract-card');
-    expect(cards).toHaveLength(2);
+    expect(cards).toHaveLength(3);
     expect(cards[0].querySelector('.contract-status-expired')?.textContent).toContain('Contrato vencido');
-    expect(cards[1].querySelector('.contract-status-active')?.textContent).toContain('Contrato vigente');
+    expect(cards[1].querySelector('.contract-status-completed')?.textContent).toContain('Ya borraste el enlace de tu video');
+    expect(cards[1].querySelector('.contract-actions button:not(.contract-delete)')).toBeNull();
+    expect(cards[2].querySelector('.contract-status-active')?.textContent).toContain('Contrato vigente');
     for (const card of cards) {
       expect(card.querySelector('a')?.getAttribute('href')).toBe('https://youtu.be/abcdefghijk');
+      expect(card.querySelector('a')?.textContent).toContain('Abrir video patrocinado');
       expect(card.querySelector('.contract-delete')).not.toBeNull();
     }
     fixture.destroy();
@@ -1022,7 +1056,13 @@ describe('App', () => {
     fixture.detectChanges();
 
     expect(fixture.nativeElement.querySelector('.auth-welcome h1')?.textContent).toContain(
-      'CreatorGuard',
+      'Vidoo',
+    );
+    expect(fixture.nativeElement.querySelector('.auth-welcome')?.textContent).toContain(
+      'Tus videos ganando dinero y sin multas',
+    );
+    expect(fixture.nativeElement.querySelector('.auth-welcome .sales-hero h2')?.textContent).toContain(
+      'Deja de perder dinero en tus videos',
     );
     expect(fixture.nativeElement.querySelector('.google-login-button')?.textContent).toContain(
       'Continuar con Google',
@@ -1185,11 +1225,11 @@ describe('App', () => {
     fixture.destroy();
   });
 
-  it('should render the CreatorGuard dashboard and its risk indicators', async () => {
+  it('should render the Vidoo dashboard and its video analysis', async () => {
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.querySelector('h1')?.textContent).toContain('CreatorGuard Suite');
+    expect(compiled.querySelector('h1')?.textContent).toContain('Vidoo');
     expect(compiled.querySelector('.legal-text-accordion')).toBeTruthy();
     expect(compiled.querySelector('.audit-button')?.textContent).toContain(
       'Analizar mi video',

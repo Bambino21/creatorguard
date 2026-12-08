@@ -180,7 +180,7 @@ export class App implements OnInit, OnDestroy {
         'Revisa los enlaces afectados y, si se detecta riesgo legal, añade un aviso como #publicidad.',
       ],
       example:
-        'Tu video de TikTok recomienda una cafetera. Si la página del producto deja de funcionar o se agota, CreatorGuard te avisa para cambiar el enlace.',
+        'Tu video de TikTok recomienda una cafetera. Si la página del producto deja de funcionar o se agota, Vidoo te avisa para cambiar el enlace.',
     },
     {
       number: '2',
@@ -199,7 +199,7 @@ export class App implements OnInit, OnDestroy {
         'Cuando llegue esa fecha, la app revisa si el enlace sigue puesto y te alerta para que lo quites o cobres una renovación.',
       ],
       example:
-        'Tu acuerdo con una marca vence el 30 de junio. Si el enlace sigue en tu video, CreatorGuard te avisa para que lo retires o negocies una renovación.',
+        'Tu acuerdo con una marca vence el 30 de junio. Si se detecta la marca en tu video, Vidoo te avisa para que la retires o negocies una renovación.',
     },
   ];
   readonly supportedVideoPlatforms =
@@ -254,7 +254,6 @@ export class App implements OnInit, OnDestroy {
   brandDealAmount: number | null = null;
   brandDealStartDate = new Date().toISOString().slice(0, 10);
   brandDealEndDate = '';
-  brandDealLinkOrNote = '';
   brandDealVideoUrl = '';
   brandDealError = '';
   deletingCardIds = new Set<string>();
@@ -765,7 +764,6 @@ export class App implements OnInit, OnDestroy {
     }
 
     const brandName = this.brandName.trim();
-    const linkOrNote = this.brandDealLinkOrNote.trim();
     const videoUrl = this.brandDealVideoUrl.trim();
     const startDate = new Date(`${this.brandDealStartDate}T00:00:00`);
     const endDate = new Date(`${this.brandDealEndDate}T23:59:59.999`);
@@ -818,7 +816,7 @@ export class App implements OnInit, OnDestroy {
         amount: this.brandDealAmount,
         startDate: Timestamp.fromDate(startDate),
         endDate: Timestamp.fromDate(endDate),
-        linkOrNote,
+        linkOrNote: '',
         videoUrl,
         status: 'active',
         exclusiveKeywords: [],
@@ -827,7 +825,6 @@ export class App implements OnInit, OnDestroy {
       this.brandName = '';
       this.brandDealAmount = null;
       this.brandDealEndDate = '';
-      this.brandDealLinkOrNote = '';
       this.brandDealVideoUrl = '';
       this.changeDetector.markForCheck();
     } catch (error: unknown) {
