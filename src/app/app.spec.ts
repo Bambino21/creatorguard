@@ -183,6 +183,12 @@ describe('App', () => {
       expect(element.textContent).toContain('Próximamente: Vigilante Automático de Precios');
       expect(element.querySelector('.legal-text-accordion .legal-analysis-form')).not.toBeNull();
       expect(element.querySelector('[name="productUrl"]')).toBeNull();
+      expect(element.querySelector('.summary-header .report-button')).not.toBeNull();
+      expect(element.querySelector('.summary-header [data-dashboard-tool="1"]')).not.toBeNull();
+      const inputs = element.querySelector('.audit-source-inputs');
+      expect(inputs?.querySelector('#auditPlatform')).not.toBeNull();
+      expect(inputs?.querySelector('#auditVideoUrl')).not.toBeNull();
+      expect(inputs?.querySelector('.audit-button')).not.toBeNull();
     }
     fixture.destroy();
   });

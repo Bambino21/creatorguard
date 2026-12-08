@@ -638,9 +638,8 @@
 
   .summary-row {
     display: grid;
-    grid-template-columns: 1fr auto;
-    align-items: center;
-    gap: 24px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
     margin-top: 23px;
     padding: 24px 26px;
     border: 1px solid #e8eaf6;
@@ -703,8 +702,82 @@
 
   .audit-actions {
     display: grid;
-    width: min(100%, 360px);
+    width: 100%;
+    min-width: 0;
     gap: 10px;
+  }
+
+  .summary-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 20px;
+    min-width: 0;
+  }
+
+  .summary-header-content {
+    min-width: 0;
+  }
+
+  .summary-row .audit-source-inputs {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    width: 100%;
+  }
+
+  .summary-row .audit-platform-select,
+  .summary-row .audit-video-input,
+  .summary-row .audit-source-inputs .audit-button {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .summary-row .audit-error-card,
+  .summary-row .dashboard-metrics,
+  .summary-row .audit-result-columns {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .summary-row .audit-result-columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .summary-row .audit-result-column {
+    min-width: 0;
+    overflow-wrap: break-word;
+  }
+
+  .summary-row .dashboard-metrics {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  @media (min-width: 640px) {
+    .summary-row .dashboard-metrics {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 768px) {
+    .summary-row .audit-source-inputs {
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+    }
+
+    .summary-row .audit-platform-select,
+    .summary-row .audit-button {
+      grid-column: span 3;
+    }
+
+    .summary-row .audit-video-input {
+      grid-column: span 6;
+    }
+
+    .summary-row .audit-result-columns {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 
   .audit-button:hover {
@@ -884,6 +957,10 @@
 
     .summary-row {
       grid-template-columns: 1fr;
+    }
+
+    .summary-header {
+      flex-direction: column;
     }
 
     .audit-button {
@@ -1295,26 +1372,14 @@
     class="summary-row tool-section-1 border-blue-500 bg-blue-50/70"
     aria-label="Herramienta 1: Revisar enlaces"
   >
-    <h3 class="dashboard-tool-heading" data-dashboard-tool="1">
-      <span class="tool-number-badge badge-blue bg-blue-600 text-white">#1</span>
-      1. Analiza tu Video (Enlaces + Semáforo Legal en un clic)
-    </h3>
-    <div class="summary-text">
-      <span class="summary-icon" aria-hidden="true">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-          <path
-            d="M4 19.5h16M6.5 16V9m5.5 7V4.5m5.5 11.5v-5"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-          />
-        </svg>
-      </span>
-      <div>
+    <div class="summary-header">
+      <div class="summary-header-content">
+        <h3 class="dashboard-tool-heading" data-dashboard-tool="1">
+          <span class="tool-number-badge badge-blue bg-blue-600 text-white">#1</span>
+          1. Analiza tu Video (Enlaces + Semáforo Legal en un clic)
+        </h3>
         <p>Pega el enlace de tu video de YouTube, TikTok o Instagram. Revisamos si tus links de compra funcionan y si tu descripción incluye avisos de #publicidad.</p>
       </div>
-    </div>
-    <div class="audit-actions">
       <button
         *ngIf="showPremiumFeatures"
         class="report-button"
@@ -1327,6 +1392,8 @@
       <button *ngIf="!showPremiumFeatures" class="report-button" type="button" disabled>
         Reporte PDF · Premium
       </button>
+    </div>
+    <div class="audit-actions">
       <p
         *ngIf="previewPremiumOverride === true && !isSubscribed"
         class="tool-supported-note"
@@ -1383,24 +1450,24 @@
           "
           [(ngModel)]="urlVideo"
         />
+        <button class="audit-button" type="button" (click)="iniciarAuditoria(plataformaRef.value)">
+          Analizar mi video
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M5 12h14m-6-6 6 6-6 6"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </button>
       </div>
       <p class="tool-supported-note">
         <strong>Videos que podemos revisar:</strong> YouTube, TikTok, Instagram, Facebook y
         Snapchat. X/Twitter, blogs y otras páginas no se pueden analizar como video, pero los
         enlaces web dentro de las descripciones compatibles sí se revisan.
       </p>
-      <button class="audit-button" type="button" (click)="iniciarAuditoria(plataformaRef.value)">
-        Analizar mi video
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path
-            d="M5 12h14m-6-6 6 6-6 6"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
-      </button>
       <article
         *ngFor="let tarjeta of auditErrors"
         class="audit-error-card semaphore-card"
