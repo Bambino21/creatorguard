@@ -20,9 +20,11 @@ import {
 } from '@angular/fire/firestore';
 import {
   GoogleAuthProvider,
+  getRedirectResult,
   onAuthStateChanged,
   signInAnonymously,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   type Unsubscribe as AuthUnsubscribe,
   type User,
@@ -358,6 +360,7 @@ export class App implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
+    void this.completarInicioConRedireccion();
     this.unsubscribeAuthListener = onAuthStateChanged(
       this.auth,
       (usuario) => {
@@ -382,6 +385,17 @@ export class App implements OnInit, OnDestroy {
         this.changeDetector.markForCheck();
       },
     );
+  }
+
+  private async completarInicioConRedireccion(): Promise<void> {
+    try {
+      await getRedirectResult(this.auth);
+    } catch (error: unknown) {
+      console.error('No se pudo completar el inicio de sesión con Google por redirección:', error);
+      this.authError =
+        'No se pudo completar el inicio de sesión con Google. Verifica la configuración de autenticación e inténtalo de nuevo.';
+      this.changeDetector.markForCheck();
+    }
   }
 
   ngOnDestroy(): void {
@@ -411,8 +425,23 @@ export class App implements OnInit, OnDestroy {
         error !== null && typeof error === 'object' && 'code' in error
           ? error.code
           : undefined;
-      if (code === 'auth/popup-closed-by-user') {
-        this.authError = 'Cerraste la ventana de Google antes de terminar el inicio de sesión.';
+      const message =
+        error !== null && typeof error === 'object' && 'message' in error &&
+        typeof error.message === 'string' ? error.message : '';
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/popup-closed-by-user' ||
+        code === 'auth/invalid-action-code' ||
+        /the requested action is invalid/i.test(message)
+      ) {
+        console.warn('La ventana de Google falló; se intentará iniciar sesión por redirección:', error);
+        try {
+          await signInWithRedirect(this.auth, provider);
+        } catch (redirectError: unknown) {
+          console.error('No se pudo iniciar sesión con Google por redirección:', redirectError);
+          this.authError =
+            'No se pudo iniciar sesión con Google por redirección. Verifica la configuración de autenticación e inténtalo de nuevo.';
+        }
       } else {
         console.error('No se pudo iniciar sesión con Google mediante ventana emergente:', error);
         this.authError =

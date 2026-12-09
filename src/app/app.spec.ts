@@ -3,6 +3,8 @@ import { Auth } from '@angular/fire/auth';
 import { Firestore, Timestamp } from '@angular/fire/firestore';
 import { afterEach } from 'vitest';
 import { App } from './app';
+import { environment } from '../environments/environment';
+import { environment as productionEnvironment } from '../environments/environment.prod';
 
 const {
   addDocMock,
@@ -12,6 +14,7 @@ const {
   authInstance,
   authState,
   firestoreInstance,
+  getRedirectResultMock,
   limitMock,
   onSnapshotMock,
   onAuthStateChangedMock,
@@ -20,6 +23,7 @@ const {
   subscriptionState,
   signInAnonymouslyMock,
   signInWithPopupMock,
+  signInWithRedirectMock,
   signOutMock,
   updateDocMock,
   whereMock,
@@ -43,6 +47,7 @@ const {
     } as Record<string, unknown> | null,
   },
   firestoreInstance: { name: 'mock-db' },
+  getRedirectResultMock: vi.fn(),
   limitMock: vi.fn(),
   onSnapshotMock: vi.fn((reference: { name?: string }, onNext: (snapshot: unknown) => void, _onError?: (error: Error) => void) => {
     if (reference.name === 'mock-document') {
@@ -64,6 +69,7 @@ const {
   queryMock: vi.fn(),
   signInAnonymouslyMock: vi.fn(),
   signInWithPopupMock: vi.fn(),
+  signInWithRedirectMock: vi.fn(),
   signOutMock: vi.fn(),
   updateDocMock: vi.fn(),
   subscriptionState: { status: 'inactive', isPremium: false },
@@ -79,9 +85,11 @@ vi.mock('firebase/auth', () => ({
     providerId = 'google.com';
     setCustomParameters = vi.fn();
   },
+  getRedirectResult: getRedirectResultMock,
   onAuthStateChanged: onAuthStateChangedMock,
   signInAnonymously: signInAnonymouslyMock,
   signInWithPopup: signInWithPopupMock,
+  signInWithRedirect: signInWithRedirectMock,
   signOut: signOutMock,
 }));
 
@@ -158,6 +166,8 @@ describe('App', () => {
     deleteDocMock.mockResolvedValue(undefined);
     updateDocMock.mockResolvedValue(undefined);
     signInWithPopupMock.mockResolvedValue(undefined);
+    signInWithRedirectMock.mockResolvedValue(undefined);
+    getRedirectResultMock.mockResolvedValue(null);
     signInAnonymouslyMock.mockResolvedValue({ user: { uid: 'demo-user-1' } });
     signOutMock.mockResolvedValue(undefined);
     await TestBed.configureTestingModule({
@@ -186,6 +196,11 @@ describe('App', () => {
     for (const result of onSnapshotMock.mock.results) {
       expect(result.value).toHaveBeenCalledOnce();
     }
+  });
+
+  it('uses the Hosting domain for Firebase authentication in both environments', () => {
+    expect(environment.firebaseConfig.authDomain).toBe('creatorguard-2f508.web.app');
+    expect(productionEnvironment.firebaseConfig.authDomain).toBe('creatorguard-2f508.web.app');
   });
 
   it('unifies video analysis and keeps the price form unavailable in both plan views', () => {
@@ -1381,17 +1396,75 @@ describe('App', () => {
       expect.objectContaining({ name: 'mock-auth' }),
       expect.objectContaining({ providerId: 'google.com' }),
     );
+    expect(signInWithRedirectMock).not.toHaveBeenCalled();
     expect(fixture.componentInstance.authError).toBe('');
     fixture.destroy();
   });
 
-  it('should explain when the user closes Google sign-in popup', async () => {
-    signInWithPopupMock.mockRejectedValueOnce({ code: 'auth/popup-closed-by-user' });
+  it.each([
+    { code: 'auth/popup-blocked' },
+    { code: 'auth/popup-closed-by-user' },
+    { code: 'auth/invalid-action-code' },
+    { code: 'auth/internal-error', message: 'The requested action is invalid' },
+  ])('falls back to redirect for popup error $code', async (error) => {
+    signInWithPopupMock.mockRejectedValueOnce(error);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const fixture = TestBed.createComponent(App);
 
     await fixture.componentInstance.loginConGoogle();
 
-    expect(fixture.componentInstance.authError).toContain('Cerraste la ventana de Google');
+    expect(signInWithRedirectMock).toHaveBeenCalledWith(
+      authInstance,
+      signInWithPopupMock.mock.calls[0]?.[1],
+    );
+    expect(fixture.componentInstance.authError).toBe('');
+    warn.mockRestore();
+    fixture.destroy();
+  });
+
+  it('reports an error if redirect sign-in cannot be started', async () => {
+    signInWithPopupMock.mockRejectedValueOnce({ code: 'auth/popup-blocked' });
+    signInWithRedirectMock.mockRejectedValueOnce(new Error('Redirect failed'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fixture = TestBed.createComponent(App);
+
+    await fixture.componentInstance.loginConGoogle();
+
+    expect(fixture.componentInstance.authError).toContain('por redirección');
+    expect(errorSpy).toHaveBeenCalledOnce();
+    warn.mockRestore();
+    errorSpy.mockRestore();
+    fixture.destroy();
+  });
+
+  it('processes the redirect result on startup and observes the authenticated user', async () => {
+    getRedirectResultMock.mockResolvedValueOnce({ user: authState.user });
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(getRedirectResultMock).toHaveBeenCalledWith(authInstance);
+    expect(fixture.componentInstance.usuarioActual?.uid).toBe('user-1');
+    expect(fixture.componentInstance.authError).toBe('');
+    fixture.destroy();
+  });
+
+  it('shows an error when the redirect result fails', async () => {
+    getRedirectResultMock.mockRejectedValueOnce(new Error('Redirect result failed'));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    authState.user = null;
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.authError).toContain('No se pudo completar');
+    expect(fixture.nativeElement.querySelector('[role="alert"]')?.textContent).toContain(
+      'No se pudo completar',
+    );
+    expect(errorSpy).toHaveBeenCalledOnce();
+    errorSpy.mockRestore();
     fixture.destroy();
   });
 
