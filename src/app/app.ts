@@ -425,15 +425,7 @@ export class App implements OnInit, OnDestroy {
         error !== null && typeof error === 'object' && 'code' in error
           ? error.code
           : undefined;
-      const message =
-        error !== null && typeof error === 'object' && 'message' in error &&
-        typeof error.message === 'string' ? error.message : '';
-      if (
-        code === 'auth/popup-blocked' ||
-        code === 'auth/popup-closed-by-user' ||
-        code === 'auth/invalid-action-code' ||
-        /the requested action is invalid/i.test(message)
-      ) {
+      if (code === 'auth/popup-blocked') {
         console.warn('La ventana de Google falló; se intentará iniciar sesión por redirección:', error);
         try {
           await signInWithRedirect(this.auth, provider);
@@ -442,6 +434,8 @@ export class App implements OnInit, OnDestroy {
           this.authError =
             'No se pudo iniciar sesión con Google por redirección. Verifica la configuración de autenticación e inténtalo de nuevo.';
         }
+      } else if (code === 'auth/popup-closed-by-user') {
+        this.authError = 'Cerraste la ventana de Google antes de terminar el inicio de sesión.';
       } else {
         console.error('No se pudo iniciar sesión con Google mediante ventana emergente:', error);
         this.authError =

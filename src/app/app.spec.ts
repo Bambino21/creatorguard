@@ -198,9 +198,9 @@ describe('App', () => {
     }
   });
 
-  it('uses the Hosting domain for Firebase authentication in both environments', () => {
-    expect(environment.firebaseConfig.authDomain).toBe('creatorguard-2f508.web.app');
-    expect(productionEnvironment.firebaseConfig.authDomain).toBe('creatorguard-2f508.web.app');
+  it('uses the Firebase authentication domain in both environments', () => {
+    expect(environment.firebaseConfig.authDomain).toBe('creatorguard-2f508.firebaseapp.com');
+    expect(productionEnvironment.firebaseConfig.authDomain).toBe('creatorguard-2f508.firebaseapp.com');
   });
 
   it('unifies video analysis and keeps the price form unavailable in both plan views', () => {
@@ -1396,13 +1396,8 @@ describe('App', () => {
     fixture.destroy();
   });
 
-  it.each([
-    { code: 'auth/popup-blocked' },
-    { code: 'auth/popup-closed-by-user' },
-    { code: 'auth/invalid-action-code' },
-    { code: 'auth/internal-error', message: 'The requested action is invalid' },
-  ])('falls back to redirect for popup error $code', async (error) => {
-    signInWithPopupMock.mockRejectedValueOnce(error);
+  it('falls back to redirect only when the popup is blocked', async () => {
+    signInWithPopupMock.mockRejectedValueOnce({ code: 'auth/popup-blocked' });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const fixture = TestBed.createComponent(App);
 
@@ -1414,6 +1409,24 @@ describe('App', () => {
     );
     expect(fixture.componentInstance.authError).toBe('');
     warn.mockRestore();
+    fixture.destroy();
+  });
+
+  it.each([
+    { code: 'auth/popup-closed-by-user', message: '', expected: 'Cerraste la ventana de Google' },
+    { code: 'auth/invalid-action-code', message: '', expected: 'No se pudo iniciar sesión con Google' },
+    { code: 'auth/internal-error', message: 'The requested action is invalid', expected: 'No se pudo iniciar sesión con Google' },
+  ])('does not redirect for popup error $code', async ({ code, message, expected }) => {
+    signInWithPopupMock.mockRejectedValueOnce({ code, message });
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fixture = TestBed.createComponent(App);
+
+    await fixture.componentInstance.loginConGoogle();
+
+    expect(signInWithRedirectMock).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.authError).toContain(expected);
+    if (code !== 'auth/popup-closed-by-user') expect(errorSpy).toHaveBeenCalledOnce();
+    errorSpy.mockRestore();
     fixture.destroy();
   });
 
