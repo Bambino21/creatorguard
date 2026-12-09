@@ -87,8 +87,13 @@ npm run start:bot
 ```
 
 El worker revisa los videos procesados cada siete días por defecto. Configura
-`LINK_AUDITOR_RECHECK_INTERVAL_MS` para cambiar ese intervalo; los contratos
-nuevos requieren la URL del video patrocinado y se verifican al vencer.
+`LINK_AUDITOR_RECHECK_INTERVAL_MS` para cambiar ese intervalo. Los contratos con
+video se programan al iniciar el seguimiento, cada siete días y al vencer; el
+worker comprueba los contratos como mínimo cada hora mientras esté activo.
+El botón de revisión inmediata requiere la API y encola una auditoría nueva.
+La extracción y la identificación de marcas o enlaces pueden fallar, en especial
+con enlaces cortos. Al no detectar la marca en una revisión vencida el contrato
+se finaliza automáticamente; esto no garantiza que no quede un enlace no identificable.
 Al entrar al panel y enviar videos o contratos, el cliente consulta `/health` en
 la API configurada para intentar despertarla sin bloquear la interfaz. Esta llamada
 no inicia el worker independiente: debe estar desplegado y activo por separado

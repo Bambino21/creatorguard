@@ -178,6 +178,12 @@
   color: #0f172a;
 }
 
+.contracts-panel .alerts-panel {
+  background: #fef3c7;
+  border: 2px solid #f59e0b;
+  color: #020617;
+}
+
 .alerts-panel .creator-alert.alert-price { border-left-color: #10b981; }
 .alerts-panel .creator-alert.alert-contract { border-left-color: #f59e0b; }
 .alerts-panel .creator-alert.alert-link { border-left-color: #3b82f6; }
@@ -208,3 +214,14 @@
   background: #ffe4e6;
   color: #9f1239;
 }
+
+.contracts-panel .contract-review-message,
+.contracts-panel .contract-review-error {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fff;
+  color: #065f46;
+  font-weight: 700;
+}
+
+.contracts-panel .contract-review-error { color: #9f1239; }

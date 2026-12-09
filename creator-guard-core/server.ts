@@ -13,7 +13,9 @@ import { createDisclosureRouter } from './disclosure-routes';
 import { createImmediateProcessingRouter } from './immediate-processing-routes';
 import { createPdfReportRouter } from './pdf-report-routes';
 import { createStripeRouter, createStripeWebhookRouter } from './stripe-routes';
-import { processAuditImmediately, processPriceImmediately } from './auditor';
+import { processAuditImmediately, processPriceImmediately, processQueuedContractReview } from './auditor';
+import { queueContractReview } from './brand-deal-tracker';
+import { createContractReviewRouter } from './contract-review-routes';
 
 const adminApp =
   getApps().find((app) => app.name === 'creatorGuardApi') ??
@@ -45,6 +47,11 @@ app.use(
     return { uid: decodedToken.uid };
   }),
 );
+app.use('/api/contracts', createContractReviewRouter(
+  async (token) => ({ uid: (await adminAuth.verifyIdToken(token)).uid }),
+  (contractId, userId) => queueContractReview(firestore, contractId, userId, true),
+  processQueuedContractReview,
+));
 app.use(
   '/api',
   createImmediateProcessingRouter(

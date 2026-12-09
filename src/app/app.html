@@ -900,14 +900,13 @@
   .summary-row .tool-supported-note { color: #334155; }
   .summary-row .audit-result-safe { color: #166534; }
   .summary-row .audit-result-risk { color: #9f1239; }
-  .audit-results-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .audit-results-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; width: 100%; }
   .summary-row .audit-error-card { padding: 14px; gap: 5px; min-width: 0; }
   .audit-error-card .audit-result-columns { gap: 8px; margin-top: 4px; }
   .audit-error-card .audit-result-column { padding: 10px; gap: 5px; }
   .audit-error-card .audit-result-risk ul { margin: 4px 0; padding-left: 20px; overflow-wrap: anywhere; }
   .audit-error-card .semaphore-card-heading { flex-wrap: wrap; min-width: 0; }
   .summary-row .batch-note { color: #fff; }
-  @media (min-width: 1024px) { .audit-results-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (min-width: 768px) { .summary-row .audit-source-inputs { grid-template-columns: minmax(0, 3fr) minmax(180px, 1fr); } }
 </style>
 
@@ -982,6 +981,7 @@
     <ng-container *ngTemplateOutlet="productGuide"></ng-container>
   </section>
 
+  <ng-template #alertsPanel>
   <section class="alerts-panel" aria-labelledby="alerts-title">
     <div class="alerts-heading">
       <h3 id="alerts-title">Tus alertas ({{ alertas.length }})</h3>
@@ -1020,23 +1020,16 @@
           <time>{{ alerta.createdAt.toDate() | date: 'short' }}</time>
         </div>
         <div class="alert-actions">
-          <button
-            *ngIf="!alerta.leida"
-            type="button"
-            (click)="marcarAlertaLeida(alerta.id)"
-            [attr.aria-label]="'Marcar alerta como leída: ' + alerta.mensaje"
-          >
-            Marcar leída
-          </button>
           <button type="button" (click)="eliminarAlerta(alerta.id)"
             [disabled]="limpiandoAlertas || alertasEnEliminacion.has(alerta.id)"
             [attr.aria-label]="'Eliminar alerta: ' + alerta.mensaje">
-            ×
+            Entendido (borrar aviso)
           </button>
         </div>
       </article>
     </div>
   </section>
+  </ng-template>
 
   <ng-template #brandDealTool>
   <section
@@ -1051,17 +1044,17 @@
     <section class="contract-follow-up" aria-labelledby="contract-follow-up-title">
       <h4 id="contract-follow-up-title">¿Cómo funciona el seguimiento de tus contratos?</h4>
       <ol>
-        <li><strong>Mientras tu contrato esté vigente:</strong> Se guarda en tu cuenta en verde para que tengas control de cuánto cobraste y cuándo termina el plazo pagado.</li>
-        <li><strong>Al cumplirse la fecha de vencimiento:</strong> La tarjeta cambia a rojo. Si el monitor está activo, programa una revisión automática de la descripción; por defecto comprueba los contratos cada siete días. Entrar a la app no inicia la revisión por sí solo.</li>
-        <li><strong>Si la promoción sigue activa, recibes un aviso en «Tus alertas»:</strong> Así evitas regalar publicidad gratis. Una vez que borres el enlace, presiona «Ya borré el enlace del video» para marcarlo en azul (finalizado). Los avisos ya recibidos permanecen hasta que los elimines.</li>
+        <li><strong>Mientras tu acuerdo esté vigente (verde):</strong> Vidoo revisa la descripción del video cada 7 días para buscar la marca o su enlace y detectar enlaces identificables que fallen.</li>
+        <li><strong>Al cumplirse la fecha de vencimiento (rojo):</strong> Vidoo programa una revisión al vencer y cada 7 días, o puedes pedirla con «Revisar si sigue el link ahora». El monitor debe estar activo y la extracción puede fallar.</li>
+        <li><strong>Cuando borres el enlace (azul):</strong> Presiona «Ya quité el link de mi video» para finalizar el seguimiento. Si te equivocaste, usa «Borrar registro». Si no se detecta la marca tras el vencimiento, el contrato también se finaliza automáticamente; revisa que los enlaces cortos no oculten la marca.</li>
       </ol>
     </section>
     <div class="color-guide" aria-label="Guía de colores de patrocinios">
       <h4>¿Qué significan los colores?</h4>
       <div class="color-guide-grid">
         <p class="color-guide-safe"><strong>🟢 Verde · Contrato vigente:</strong> El acuerdo sigue activo. Mantén el enlace según lo acordado.</p>
-        <p class="color-guide-danger"><strong>🔴 Rojo · Contrato vencido:</strong> Revisa tu video; si el enlace sigue publicado, bórralo y presiona «Ya borré el enlace del video».</p>
-        <p class="color-guide-done"><strong>🔵 Azul · Enlace ya retirado:</strong> Confirmaste que quitaste el enlace de tu video.</p>
+        <p class="color-guide-danger"><strong>🔴 Rojo · Contrato vencido:</strong> Revisa tu video; si el enlace sigue publicado, bórralo y presiona «Ya quité el link de mi video».</p>
+        <p class="color-guide-done"><strong>🔵 Azul · Seguimiento finalizado:</strong> Confirmaste que quitaste el enlace o la revisión no detectó la marca.</p>
       </div>
     </div>
     <div class="contract-form">
@@ -1112,6 +1105,9 @@
       <button type="button" (click)="crearContrato()">Registrar contrato</button>
     </div>
 
+    <ng-container *ngTemplateOutlet="alertsPanel"></ng-container>
+    <p *ngIf="mensajeRevisionContrato" class="contract-review-message" role="status">{{ mensajeRevisionContrato }}</p>
+    <p *ngIf="errorRevisionContrato" class="contract-review-error" role="alert">{{ errorRevisionContrato }}</p>
     <div *ngIf="brandDeals.length; else noBrandDeals" class="contracts-list">
       <article *ngFor="let contrato of brandDeals" class="contract-card"
         [class.contract-card-active]="estadoContrato(contrato) === 'vigente'"
@@ -1134,7 +1130,7 @@
               <ng-container *ngIf="contrato.enlaceSigueActivo; else contractNeedsReview">🔴 Contrato vencido: quita el enlace de tu video para no regalar publicidad gratis</ng-container>
               <ng-template #contractNeedsReview>🔴 Contrato vencido: revisa si el enlace sigue publicado</ng-template>
             </ng-container>
-            <ng-container *ngIf="estadoContrato(contrato) === 'cumplido'">✓ Ya borraste el enlace de tu video</ng-container>
+            <ng-container *ngIf="estadoContrato(contrato) === 'cumplido'">✓ Seguimiento finalizado</ng-container>
           </span>
           <strong
             *ngIf="contrato.status === 'expired' && contrato.enlaceSigueActivo"
@@ -1148,12 +1144,15 @@
           <p *ngIf="!contrato.videoUrl">Contrato anterior sin URL de video registrada.</p>
         </div>
         <div class="contract-actions">
+          <button *ngIf="contrato.status !== 'completed'" type="button"
+            [disabled]="!contrato.videoUrl || contratosEnRevision.has(contrato.id)"
+            (click)="revisarContratoAhora(contrato.id)">🔍 Revisar si sigue el link ahora</button>
           <button
             *ngIf="contrato.status !== 'completed'"
             type="button"
             (click)="marcarContratoCumplido(contrato.id)"
           >
-            Ya borré el enlace del video
+            ✓ Ya quité el link de mi video
           </button>
           <button
             type="button"
@@ -1161,7 +1160,7 @@
             (click)="eliminarContrato(contrato.id)"
             [attr.aria-label]="'Eliminar contrato con ' + contrato.brandName"
           >
-            Eliminar
+            🗑️ Borrar registro
           </button>
         </div>
       </article>

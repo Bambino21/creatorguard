@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   checkExpiredContracts,
   completeExpiredContractReview,
+  checkDueContracts,
+  completeContractReview,
+  queueContractReview,
 } from '../brand-deal-tracker';
 import { NotificationService } from '../services/notification-service';
 
@@ -58,6 +61,148 @@ const mocks = vi.hoisted(() => {
     batchCommitMock,
     dbMock,
   };
+});
+
+describe('periodic contract reviews', () => {
+  function setup(data: Record<string, unknown>, monitor?: Record<string, unknown>) {
+    const contractRef = { id: 'contract-1', kind: 'contract' };
+    const monitorRef = { id: 'new-monitor', kind: 'monitor' };
+    const alertRef = { id: 'new-alert', kind: 'alert' };
+    const creates = vi.fn();
+    const updates = vi.fn();
+    const transaction = {
+      get: vi.fn(async (ref: { kind: string }) => ref.kind === 'contract'
+        ? { exists: true, data: () => data }
+        : { exists: !!monitor, data: () => monitor }),
+      create: creates,
+      update: updates,
+    };
+    const db = {
+      collection: vi.fn((name: string) => {
+        if (name === 'contracts') return {
+          doc: () => contractRef,
+          where: () => ({ get: async () => ({ docs: [makeDocument('contract-1', data, contractRef)] }) }),
+        };
+        if (name === 'monitores') return {
+          doc: (id?: string) => id ? { id, kind: 'monitor' } : monitorRef,
+        };
+        return { doc: () => alertRef };
+      }),
+      runTransaction: vi.fn((callback) => callback(transaction)),
+    };
+    return { db, creates, updates, contractRef, monitorRef };
+  }
+  const videoUrl = 'https://youtu.be/abcdefghijk';
+  const initial = () => ({
+    userId: 'creator-1', brandName: 'Acme', status: 'active', videoUrl,
+    endDate: new Date(Date.now() + 10 * 86400_000),
+  });
+
+  it('queues a fresh review for an active contract and skips it until seven days later', async () => {
+    const contract = initial();
+    const first = setup(contract);
+    expect(await checkDueContracts(first.db as never)).toBe(1);
+    expect(first.creates).toHaveBeenCalledWith(first.monitorRef, expect.objectContaining({
+      status: 'PENDIENTE', url: videoUrl, contratosPendientesRevision: ['contract-1'],
+    }));
+    const recent = setup({ ...contract, ultimaRevisionContrato: new Date(Date.now() - 6 * 86400_000) });
+    expect(await checkDueContracts(recent.db as never)).toBe(0);
+    const due = setup({ ...contract, ultimaRevisionContrato: new Date(Date.now() - 8 * 86400_000) });
+    expect(await checkDueContracts(due.db as never)).toBe(1);
+  });
+
+  it('queues at expiry and repeats after seven days while expired, without duplicating pending work', async () => {
+    const contract = { ...initial(), status: 'expired', endDate: new Date(Date.now() - 86400_000),
+      ultimaRevisionContrato: new Date(Date.now() - 2 * 86400_000) };
+    const expired = setup(contract);
+    expect(await checkDueContracts(expired.db as never)).toBe(1);
+    const recent = setup({ ...contract, ultimaRevisionContrato: new Date() });
+    expect(await checkDueContracts(recent.db as never)).toBe(0);
+    const weekly = setup({ ...contract, ultimaRevisionContrato: new Date(Date.now() - 8 * 86400_000) });
+    expect(await checkDueContracts(weekly.db as never)).toBe(1);
+    const pending = setup({ ...contract, revisionMonitorId: 'old-monitor' }, {
+      userId: 'creator-1', status: 'PROCESANDO', fechaActualizacion: new Date(),
+    });
+    expect(await queueContractReview(pending.db as never, 'contract-1', 'creator-1', true))
+      .toEqual({ monitorId: 'old-monitor', queued: false });
+    expect(pending.creates).not.toHaveBeenCalled();
+    const stalled = setup({ ...contract, revisionMonitorId: 'old-monitor' }, {
+      userId: 'creator-1', status: 'PROCESANDO',
+      fechaActualizacion: new Date(Date.now() - 16 * 60_000),
+    });
+    expect(await queueContractReview(stalled.db as never, 'contract-1', 'creator-1', true))
+      .toEqual({ monitorId: 'new-monitor', queued: true });
+  });
+
+  it('rejects other users and completed contracts, including while a scan is finishing', async () => {
+    const other = setup(initial());
+    expect(await queueContractReview(other.db as never, 'contract-1', 'other', true)).toBeNull();
+    const completed = setup({ ...initial(), status: 'completed', revisionMonitorId: 'new-monitor' });
+    await completeContractReview(completed.db as never, {
+      contractId: 'contract-1', monitorId: 'new-monitor', userId: 'creator-1',
+      description: 'Acme', videoUrl, auditedLinks: [],
+    });
+
+    expect(completed.updates).not.toHaveBeenCalled();
+    expect(completed.creates).not.toHaveBeenCalled();
+  });
+
+  it('alerts for an expired legacy contract without a video instead of silently finalizing it', async () => {
+    const state = setup({ ...initial(), videoUrl: '', endDate: new Date(Date.now() - 1000) });
+    expect(await checkDueContracts(state.db as never)).toBe(0);
+    expect(state.updates).toHaveBeenCalledWith(expect.anything(), { status: 'expired', alertSent: true });
+    expect(state.creates).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      tipo: 'contract_expiration', mensaje: expect.stringContaining('no tiene video'),
+    }));
+  });
+
+  it('alerts on missing or broken branded links while active', async () => {
+    const contract = { ...initial(), revisionMonitorId: 'new-monitor' };
+    for (const [description, auditedLinks] of [
+      ['No hay patrocinador', []],
+      ['Acme', [{ url: 'https://acme.example/product', status: 'roto', isOutOfStock: false }]],
+    ] as const) {
+      const state = setup(contract);
+      await completeContractReview(state.db as never, {
+        contractId: 'contract-1', monitorId: 'new-monitor', userId: 'creator-1',
+        description, videoUrl, auditedLinks: [...auditedLinks],
+      });
+      expect(state.updates).toHaveBeenCalledWith(state.contractRef, expect.objectContaining({ status: 'active' }));
+      expect(state.creates).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        tipo: 'contract_active_risk',
+      }));
+    }
+  });
+
+  it('keeps expired contracts red if present and finishes them only after a successful absent result', async () => {
+    const contract = { ...initial(), status: 'expired', revisionMonitorId: 'new-monitor',
+      endDate: new Date(Date.now() - 1000) };
+    const found = setup(contract);
+    await completeContractReview(found.db as never, {
+      contractId: 'contract-1', monitorId: 'new-monitor', userId: 'creator-1',
+      description: 'Gracias Acme', videoUrl, auditedLinks: [],
+    });
+    expect(found.updates).toHaveBeenCalledWith(found.contractRef, expect.objectContaining({
+      status: 'expired', enlaceSigueActivo: true,
+    }));
+    expect(found.creates).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      tipo: 'contract_expiration_critical',
+    }));
+    const missing = setup(contract);
+    await completeContractReview(missing.db as never, {
+      contractId: 'contract-1', monitorId: 'new-monitor', userId: 'creator-1',
+      description: 'Otra descripción', videoUrl, auditedLinks: [],
+    });
+    expect(missing.updates).toHaveBeenCalledWith(missing.contractRef, expect.objectContaining({
+      status: 'completed', enlaceSigueActivo: false,
+    }));
+    const failed = setup(contract);
+    await expect(completeContractReview(failed.db as never, {
+      contractId: 'contract-1', monitorId: 'new-monitor', userId: 'creator-1',
+      description: '', videoUrl, auditedLinks: [],
+    })).rejects.toThrow('descripción');
+    expect(failed.updates).not.toHaveBeenCalled();
+  });
 });
 
 function makeDocument(id: string, values: Record<string, unknown>, ref = { id }) {

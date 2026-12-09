@@ -18,8 +18,8 @@ import path from 'node:path';
 import { getFirebaseAdminConfiguration } from './firebase-admin-config';
 import { assessLegalDisclosure } from './disclosures';
 import {
-  checkExpiredContracts,
-  completeExpiredContractReview,
+  checkDueContracts,
+  completeContractReview,
 } from './brand-deal-tracker';
 import { auditLink } from './link-checker';
 import { validatePublicHttpUrl } from './url-validation';
@@ -75,7 +75,7 @@ if (
   throw new Error('PRICE_WATCHDOG_INTERVAL_MINUTES debe ser un entero positivo.');
 }
 const BRAND_DEAL_SCAN_INTERVAL_MS = Number(
-  process.env.BRAND_DEAL_SCAN_INTERVAL_MS ?? 7 * 24 * 60 * 60 * 1000,
+  process.env.BRAND_DEAL_SCAN_INTERVAL_MS ?? 60 * 60 * 1000,
 );
 if (!Number.isSafeInteger(BRAND_DEAL_SCAN_INTERVAL_MS) || BRAND_DEAL_SCAN_INTERVAL_MS < 1) {
   throw new Error('BRAND_DEAL_SCAN_INTERVAL_MS debe ser un entero positivo.');
@@ -924,12 +924,12 @@ async function main(
         : [];
       for (const contractId of contractReviewIds) {
         try {
-          await completeExpiredContractReview(db, {
+          await completeContractReview(db, {
             contractId,
             monitorId: solicitud.id,
             userId,
             description: descriptionText,
-            links,
+            auditedLinks,
             videoUrl: urlVideo,
           });
         } catch (error: unknown) {
@@ -937,6 +937,7 @@ async function main(
             `No se pudo completar la revisión fresca del contrato ${contractId}:`,
             error,
           );
+          throw error;
         }
       }
     } catch (error: unknown) {
@@ -1213,12 +1214,13 @@ const context = await browser.newContext({
       }
 
       if (Date.now() >= nextBrandDealScanAt) {
-        nextBrandDealScanAt = Date.now() + BRAND_DEAL_SCAN_INTERVAL_MS;
         try {
-          const expiredContracts = await checkExpiredContracts(db);
-          console.log(`Brand Deal Tracker: ${expiredContracts} contrato(s) vencido(s) procesado(s).`);
+          const queuedContracts = await checkDueContracts(db);
+          console.log(`Brand Deal Tracker: ${queuedContracts} contrato(s) programado(s).`);
+          nextBrandDealScanAt = Date.now() + Math.min(BRAND_DEAL_SCAN_INTERVAL_MS, 60 * 60 * 1000);
         } catch (error: unknown) {
           console.error('Error durante la revisión de contratos vencidos:', error);
+          nextBrandDealScanAt = Date.now() + 60_000;
         }
       }
 
@@ -1340,6 +1342,12 @@ export async function processAuditImmediately(input: {
       ? { mensajeError: data['mensajeError'] }
       : {}),
   };
+}
+
+export async function processQueuedContractReview(monitorId: string, userId: string): Promise<void> {
+  await withImmediateBrowserContext(async (getContext) => {
+    await main(await getContext(), { monitorId, userId });
+  });
 }
 
 export async function processPriceImmediately(input: {

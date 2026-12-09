@@ -283,6 +283,9 @@ export class App implements OnInit, OnDestroy {
   brandDealEndDate = '';
   brandDealVideoUrl = '';
   brandDealError = '';
+  contratosEnRevision = new Set<string>();
+  mensajeRevisionContrato = '';
+  errorRevisionContrato = '';
   deletingCardIds = new Set<string>();
 
   get hasPremiumAccess(): boolean {
@@ -913,6 +916,31 @@ export class App implements OnInit, OnDestroy {
     } catch (error: unknown) {
       console.error(`No se pudo marcar como cumplido el contrato ${id}:`, error);
       window.alert('No se pudo actualizar el contrato. Inténtalo de nuevo.');
+    }
+  }
+
+  async revisarContratoAhora(id: string): Promise<void> {
+    const user = this.usuarioActual;
+    if (!user || this.contratosEnRevision.has(id)) return;
+    this.wakeBackendServer();
+    this.contratosEnRevision.add(id);
+    this.mensajeRevisionContrato = '';
+    this.errorRevisionContrato = '';
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(`${this.apiBaseUrl}/api/contracts/${encodeURIComponent(id)}/review`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(90_000),
+      });
+      if (!response.ok) throw new Error(await getApiResponseError(response));
+      this.mensajeRevisionContrato = 'Revisión solicitada. El resultado aparecerá cuando termine el análisis.';
+    } catch (error: unknown) {
+      console.error(`No se pudo solicitar la revisión del contrato ${id}:`, error);
+      this.errorRevisionContrato = `No se pudo solicitar la revisión: ${getErrorDetails(error)}`;
+    } finally {
+      this.contratosEnRevision.delete(id);
+      this.changeDetector.markForCheck();
     }
   }
 

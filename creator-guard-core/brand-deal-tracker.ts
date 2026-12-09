@@ -5,6 +5,7 @@ import {
   type QueryDocumentSnapshot,
 } from 'firebase-admin/firestore';
 import { NotificationService } from './services/notification-service';
+import type { AuditedLink } from './link-checker';
 
 export interface BrandContract {
   id?: string;
@@ -37,6 +38,145 @@ interface ExpiredContract {
 }
 
 const MAX_CONTRACTS_PER_BATCH = 250;
+export const CONTRACT_REVIEW_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
+const CONTRACT_REVIEW_LEASE_MS = 15 * 60_000;
+
+export async function queueContractReview(
+  db: Firestore,
+  contractId: string,
+  userId: string,
+  force = false,
+): Promise<{ monitorId: string; queued: boolean } | null> {
+  const contractRef = db.collection('contracts').doc(contractId);
+  const newMonitorRef = db.collection('monitores').doc();
+  return db.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(contractRef);
+    const data = snapshot.data();
+    if (!snapshot.exists || !data || data['userId'] !== userId ||
+        !['active', 'pending', 'expired'].includes(data['status'])) return null;
+    const videoUrl = typeof data['videoUrl'] === 'string' ? data['videoUrl'].trim() : '';
+    const endDate = getDate(data['expirationDate']) ?? getDate(data['endDate']);
+    if (!videoUrl || !endDate) return null;
+    const now = Date.now();
+    const lastReview = getDate(data['ultimaRevisionContrato']);
+    const expiredSinceReview = endDate.getTime() <= now &&
+      (!lastReview || lastReview.getTime() < endDate.getTime());
+    const oldMonitorId = data['revisionMonitorId'];
+    let stalled = false;
+    if (typeof oldMonitorId === 'string') {
+      const old = await transaction.get(db.collection('monitores').doc(oldMonitorId));
+      const oldData = old.data();
+      if (old.exists && oldData?.['userId'] === userId && oldData['status'] === 'PENDIENTE') {
+        return { monitorId: oldMonitorId, queued: force };
+      }
+      if (old.exists && oldData?.['userId'] === userId && oldData['status'] === 'PROCESANDO') {
+        const updatedAt = getDate(oldData['fechaActualizacion']) ?? lastReview;
+        if (updatedAt && now - updatedAt.getTime() < CONTRACT_REVIEW_LEASE_MS) {
+          return { monitorId: oldMonitorId, queued: false };
+        }
+        stalled = true;
+      }
+    }
+    if (!force && !stalled && lastReview && !expiredSinceReview &&
+        now - lastReview.getTime() < CONTRACT_REVIEW_INTERVAL_MS) return null;
+    transaction.create(newMonitorRef, {
+      userId, url: videoUrl, tipo: 'linkAuditor', status: 'PENDIENTE',
+      recheckEnabled: false, contratosPendientesRevision: [contractId],
+      fechaActualizacion: Timestamp.now(),
+    });
+    transaction.update(contractRef, {
+      revisionMonitorId: newMonitorRef.id,
+      ultimaRevisionContrato: Timestamp.now(),
+    });
+    return { monitorId: newMonitorRef.id, queued: true };
+  });
+}
+
+export async function checkDueContracts(db: Firestore): Promise<number> {
+  const snapshot = await db.collection('contracts')
+    .where('status', 'in', ['active', 'pending', 'expired']).get();
+  let queued = 0;
+  for (const contract of snapshot.docs) {
+    const userId = contract.get('userId');
+    if (typeof userId !== 'string' || !userId.trim()) {
+      console.error(`El contrato ${contract.id} no tiene usuario válido.`);
+      continue;
+    }
+    try {
+      if (!contract.get('videoUrl')) {
+        const alertRef = db.collection('alertas').doc();
+        await db.runTransaction(async (transaction) => {
+          const current = await transaction.get(contract.ref);
+          const data = current.data();
+          const endDate = data && (getDate(data['expirationDate']) ?? getDate(data['endDate']));
+          if (!current.exists || !data || data['userId'] !== userId ||
+              !['active', 'pending'].includes(data['status']) ||
+              data['videoUrl'] || data['alertSent'] || !endDate || endDate.getTime() > Date.now()) return;
+          transaction.update(contract.ref, { status: 'expired', alertSent: true });
+          transaction.create(alertRef, {
+            userId, tipo: 'contract_expiration',
+            mensaje: `El contrato con ${data['brandName'] || 'la marca'} venció, pero no tiene video registrado para revisarlo automáticamente.`,
+            url: '', leida: false, createdAt: Timestamp.now(),
+          });
+        });
+        continue;
+      }
+      const result = await queueContractReview(db, contract.id, userId);
+      if (result?.queued) queued++;
+    } catch (error: unknown) {
+      console.error(`No se pudo programar la revisión del contrato ${contract.id}:`, error);
+    }
+  }
+  return queued;
+}
+
+export async function completeContractReview(
+  db: Firestore,
+  input: {
+    contractId: string; monitorId: string; userId: string; videoUrl: string;
+    description: string; auditedLinks: AuditedLink[];
+  },
+): Promise<void> {
+  if (!input.description.trim()) throw new Error('La descripción del video no está disponible.');
+  const contractRef = db.collection('contracts').doc(input.contractId);
+  const alertRef = db.collection('alertas').doc();
+  await db.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(contractRef);
+    const contract = snapshot.data();
+    if (!snapshot.exists || !contract || contract['userId'] !== input.userId ||
+        !['active', 'pending', 'expired'].includes(contract['status']) ||
+        contract['revisionMonitorId'] !== input.monitorId ||
+        (contract['videoUrl'] && contract['videoUrl'] !== input.videoUrl)) return;
+    const endDate = getDate(contract['expirationDate']) ?? getDate(contract['endDate']);
+    if (!endDate) throw new Error(`El contrato ${input.contractId} no tiene fecha válida.`);
+    const links = input.auditedLinks.map((link) => link.url);
+    const found = doesFreshContentMatch(contract, input.description, links);
+    const values = getContractMatchValues(contract).map((value) => value.trim().toLowerCase());
+    const routes = [contract['linkRoute'], contract['linkOrNote']]
+      .filter((value): value is string => typeof value === 'string' && /^https?:\/\//i.test(value))
+      .map((value) => value.toLowerCase());
+    const broken = input.auditedLinks.some((link) =>
+      link.status !== 'ok' && [...values, ...routes].some((value) => link.url.toLowerCase().includes(value)));
+    const expired = endDate.getTime() <= Date.now();
+    const brand = typeof contract['brandName'] === 'string' ? contract['brandName'] : 'la marca';
+    const message = expired
+      ? found ? `Contrato vencido con ${brand}: la marca o su enlace sigue en tu video.` : ''
+      : !found ? `Contrato vigente con ${brand}: no se detectó la marca ni su enlace en el video.`
+        : broken ? `Contrato vigente con ${brand}: se detectó un enlace de la marca roto o agotado.` : '';
+    transaction.update(contractRef, {
+      status: expired ? (found ? 'expired' : 'completed') : 'active',
+      enlaceSigueActivo: found,
+      videoUrl: input.videoUrl,
+      ultimaRevisionContrato: Timestamp.now(),
+      alertSent: Boolean(message),
+      ...(expired && !found ? { completedAt: Timestamp.now() } : {}),
+    });
+    if (message) transaction.create(alertRef, {
+      userId: input.userId, tipo: expired ? 'contract_expiration_critical' : 'contract_active_risk',
+      mensaje: message, url: input.videoUrl, leida: false, createdAt: Timestamp.now(),
+    });
+  });
+}
 
 function getDate(value: unknown): Date | null {
   if (value instanceof Date) {

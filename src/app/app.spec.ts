@@ -228,8 +228,8 @@ describe('App', () => {
     const contractGuide = root.querySelector('[aria-label="Guía de colores de patrocinios"]');
     expect(contractGuide?.textContent).toContain('Contrato vigente');
     expect(contractGuide?.textContent).toContain('Contrato vencido');
-    expect(contractGuide?.textContent).toContain('Enlace ya retirado');
-    expect(contractGuide?.textContent).toContain('Ya borré el enlace del video');
+    expect(contractGuide?.textContent).toContain('Seguimiento finalizado');
+    expect(contractGuide?.textContent).toContain('Ya quité el link de mi video');
     const form = root.querySelector('.contract-form')!;
     expect(form.querySelectorAll('input')).toHaveLength(5);
     for (const name of ['brandName', 'brandDealAmount', 'brandDealStartDate', 'brandDealEndDate', 'brandDealVideoUrl']) {
@@ -531,6 +531,9 @@ describe('App', () => {
     })) });
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.alerts-heading').textContent).toContain('Tus alertas (6)');
+    expect(fixture.nativeElement.querySelector('.contracts-panel .alerts-panel')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.alert-actions')?.textContent).toContain('Entendido (borrar aviso)');
+    expect(fixture.nativeElement.querySelector('.alert-actions')?.querySelectorAll('button')).toHaveLength(1);
     expect(fixture.nativeElement.querySelectorAll('.creator-alert')).toHaveLength(6);
     expect(fixture.nativeElement.querySelector('.alerts-list').classList.contains('alerts-scroll')).toBe(true);
     await fixture.componentInstance.eliminarAlerta('alert-1');
@@ -700,9 +703,9 @@ describe('App', () => {
     const explanation = fixture.nativeElement.querySelector('.contract-follow-up') as HTMLElement;
     expect(explanation.textContent).toContain('¿Cómo funciona el seguimiento de tus contratos?');
     expect(explanation.querySelectorAll('li')).toHaveLength(3);
-    expect(explanation.textContent).toContain('cada siete días');
-    expect(explanation.textContent).toContain('Entrar a la app no inicia la revisión');
-    expect(explanation.textContent).toContain('Ya borré el enlace del video');
+    expect(explanation.textContent).toContain('cada 7 días');
+    expect(explanation.textContent).toContain('Revisar si sigue el link ahora');
+    expect(explanation.textContent).toContain('Ya quité el link de mi video');
     expect(explanation.textContent).not.toContain('Usa Google');
     expect(explanation.textContent).not.toContain('manualmente');
     expect(fixture.nativeElement.querySelector('.contract-form')?.textContent).toContain(
@@ -710,16 +713,39 @@ describe('App', () => {
     );
     expect(cards[0].querySelector('.contract-status-expired')?.textContent).toContain('Contrato vencido');
     expect(cards[0].classList.contains('contract-card-expired')).toBe(true);
-    expect(cards[1].querySelector('.contract-status-completed')?.textContent).toContain('Ya borraste el enlace de tu video');
+    expect(cards[1].querySelector('.contract-status-completed')?.textContent).toContain('Seguimiento finalizado');
     expect(cards[1].classList.contains('contract-card-completed')).toBe(true);
     expect(cards[1].querySelector('.contract-actions button:not(.contract-delete)')).toBeNull();
     expect(cards[2].querySelector('.contract-status-active')?.textContent).toContain('Contrato vigente');
     expect(cards[2].classList.contains('contract-card-active')).toBe(true);
+    expect(cards[0].querySelector('.contract-actions')?.textContent).toContain('Revisar si sigue el link ahora');
     for (const card of cards) {
       expect(card.querySelector('a')?.getAttribute('href')).toBe('https://youtu.be/abcdefghijk');
       expect(card.querySelector('a')?.textContent).toContain('Abrir video patrocinado');
       expect(card.querySelector('.contract-delete')).not.toBeNull();
     }
+    fixture.destroy();
+  });
+
+  it('requests a contract review using the current user token and reports errors', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const app = fixture.componentInstance;
+    const wake = vi.spyOn(app, 'wakeBackendServer').mockImplementation(() => {});
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 202 });
+    vi.stubGlobal('fetch', fetchMock);
+    await app.revisarContratoAhora('contract-1');
+    expect(wake).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledWith('/api/contracts/contract-1/review', expect.objectContaining({
+      method: 'POST', headers: { Authorization: 'Bearer test-id-token' },
+    }));
+    expect(app.mensajeRevisionContrato).toContain('Revisión solicitada');
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 404, headers: new Headers() });
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await app.revisarContratoAhora('contract-1');
+    expect(app.errorRevisionContrato).toContain('HTTP 404');
+    expect(app.mensajeRevisionContrato).toBe('');
+    errorSpy.mockRestore();
     fixture.destroy();
   });
 
