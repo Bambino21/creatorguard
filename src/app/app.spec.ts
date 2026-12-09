@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { Auth } from '@angular/fire/auth';
+import { Auth, GoogleAuthProvider } from '@angular/fire/auth';
 import { Firestore, Timestamp } from '@angular/fire/firestore';
 import { afterEach } from 'vitest';
 import { App } from './app';
@@ -80,18 +80,18 @@ const {
   serverTimestampMock: vi.fn(),
 }));
 
-vi.mock('firebase/auth', () => ({
-  GoogleAuthProvider: class {
-    providerId = 'google.com';
-    setCustomParameters = vi.fn();
-  },
-  getRedirectResult: getRedirectResultMock,
-  onAuthStateChanged: onAuthStateChangedMock,
-  signInAnonymously: signInAnonymouslyMock,
-  signInWithPopup: signInWithPopupMock,
-  signInWithRedirect: signInWithRedirectMock,
-  signOut: signOutMock,
-}));
+vi.mock('@angular/fire/auth', async (importOriginal) => {
+  const auth = await importOriginal<typeof import('@angular/fire/auth')>();
+  return {
+    ...auth,
+    getRedirectResult: getRedirectResultMock,
+    onAuthStateChanged: onAuthStateChangedMock,
+    signInAnonymously: signInAnonymouslyMock,
+    signInWithPopup: signInWithPopupMock,
+    signInWithRedirect: signInWithRedirectMock,
+    signOut: signOutMock,
+  };
+});
 
 vi.mock('@angular/fire/firestore', async (importOriginal) => {
   const firestore = await importOriginal<typeof import('@angular/fire/firestore')>();
@@ -1374,14 +1374,9 @@ describe('App', () => {
     expect(signInWithPopupMock.mock.calls[0]?.[1]).toEqual(
       expect.objectContaining({ providerId: 'google.com' }),
     );
-    expect(
-      (
-        signInWithPopupMock.mock.calls[0]?.[1] as {
-          setCustomParameters: ReturnType<typeof vi.fn>;
-        }
-      )
-        .setCustomParameters,
-    ).toHaveBeenCalledWith({ prompt: 'select_account' });
+    const provider = signInWithPopupMock.mock.calls[0]?.[1] as GoogleAuthProvider;
+    expect(provider).toBeInstanceOf(GoogleAuthProvider);
+    expect(provider.getCustomParameters()).toEqual({ prompt: 'select_account' });
     expect(signOutMock).toHaveBeenCalledWith(expect.objectContaining({ name: 'mock-auth' }));
     fixture.destroy();
   });

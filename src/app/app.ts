@@ -1,7 +1,18 @@
 import { DatePipe, DecimalPipe, NgClass, NgFor, NgIf, NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectorRef, Component, inject, OnDestroy, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Auth } from '@angular/fire/auth';
+import {
+  Auth,
+  GoogleAuthProvider,
+  getRedirectResult,
+  onAuthStateChanged,
+  signInAnonymously,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type Unsubscribe as AuthUnsubscribe,
+  type User,
+} from '@angular/fire/auth';
 import {
   Firestore,
   Timestamp,
@@ -18,17 +29,6 @@ import {
   writeBatch,
   type Unsubscribe,
 } from '@angular/fire/firestore';
-import {
-  GoogleAuthProvider,
-  getRedirectResult,
-  onAuthStateChanged,
-  signInAnonymously,
-  signInWithPopup,
-  signInWithRedirect,
-  signOut,
-  type Unsubscribe as AuthUnsubscribe,
-  type User,
-} from 'firebase/auth';
 import { environment } from '../environments/environment';
 const PRICE_CARD_EXIT_TRANSITION_MS = 180;
 const LEGAL_ANALYSIS_TIMEOUT_MS = 15_000;
