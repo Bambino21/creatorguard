@@ -31,6 +31,7 @@ import { environment } from '../environments/environment';
 const PRICE_CARD_EXIT_TRANSITION_MS = 180;
 const LEGAL_ANALYSIS_TIMEOUT_MS = 15_000;
 const MAX_VIDEOS_POR_LOTE = 25;
+const ADMIN_EMAILS = ['abrahamtorresv14@gmail.com'];
 
 function getErrorDetails(error: unknown): string {
   if (error !== null && typeof error === 'object') {
@@ -288,15 +289,21 @@ export class App implements OnInit, OnDestroy {
   errorRevisionContrato = '';
   deletingCardIds = new Set<string>();
 
+  get isAdminUser(): boolean {
+    return !!this.usuarioActual?.email &&
+      ADMIN_EMAILS.includes(this.usuarioActual.email.toLowerCase());
+  }
+
   get hasPremiumAccess(): boolean {
-    return this.isSubscribed;
+    return this.isAdminUser || this.isSubscribed;
   }
 
   get showPremiumFeatures(): boolean {
-    return this.previewPremiumOverride ?? this.isSubscribed;
+    return (this.isAdminUser ? this.previewPremiumOverride : null) ?? this.hasPremiumAccess;
   }
 
   togglePremiumPreview(): void {
+    if (!this.isAdminUser) return;
     this.previewPremiumOverride = !this.showPremiumFeatures;
     this.priceWatchSimulationMessage = '';
     if (!this.showPremiumFeatures) {
@@ -545,6 +552,7 @@ export class App implements OnInit, OnDestroy {
     if (!this.unsubscribeSubscriptionListener) {
       this.unsubscribeSubscriptionListener = this.escucharEstadoSuscripcion();
     }
+    this.sincronizarAccesoWatchdog();
     if (!this.unsubscribeAuditListener) {
       this.unsubscribeAuditListener = this.escucharErroresDeAuditoria();
     }
@@ -573,6 +581,7 @@ export class App implements OnInit, OnDestroy {
     this.unsubscribeSubscriptionListener?.();
     this.unsubscribeSubscriptionListener = undefined;
     this.isSubscribed = false;
+    this.previewPremiumOverride = null;
     this.isSubscribing = false;
     this.subscriptionError = '';
     this.priceWatchdogResults = [];
@@ -1319,7 +1328,7 @@ export class App implements OnInit, OnDestroy {
       this.changeDetector.detectChanges();
       return;
     }
-    if (this.isSubscribing || this.isSubscribed) {
+    if (this.isSubscribing || this.hasPremiumAccess) {
       return;
     }
 
@@ -1467,7 +1476,7 @@ export class App implements OnInit, OnDestroy {
         return;
       }
 
-      if (!this.isSubscribed) {
+      if (!this.hasPremiumAccess) {
         if (this.previewPremiumOverride === true) {
           const samplePrice = Number(this.watchdogExpectedPrice);
           const previewCard: PriceWatchdogCard = {

@@ -192,7 +192,7 @@ describe('App', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     for (const premium of [false, true]) {
-      fixture.componentInstance.previewPremiumOverride = premium;
+      fixture.componentInstance.isSubscribed = premium;
       fixture.detectChanges();
       const element: HTMLElement = fixture.nativeElement;
       expect(element.textContent).toContain('1. Revisa tus Videos');
@@ -1895,16 +1895,24 @@ describe('App', () => {
     fixture.destroy();
   });
 
-  it('should simulate premium UI without changing the real subscription or triggering paid actions', async () => {
+  it('grants the admin premium UI independently of the subscription and allows plan simulation', () => {
+    authState.user = {
+      ...authState.user,
+      email: 'ABRAHAMTORRESV14@GMAIL.COM',
+    };
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
 
     expect(fixture.componentInstance.isSubscribed).toBe(false);
+    expect(fixture.componentInstance.isAdminUser).toBe(true);
+    expect(fixture.componentInstance.hasPremiumAccess).toBe(true);
     expect(fixture.componentInstance.previewPremiumOverride).toBeNull();
-    expect(fixture.nativeElement.querySelector('.premium-upsell')).not.toBeNull();
-    expect(fixture.nativeElement.querySelector('.price-coming-soon')).not.toBeNull();
-    expect(fixture.nativeElement.querySelector('.price-watchdog-box')).toBeNull();
-    expect(collectionMock).not.toHaveBeenCalledWith(
+    expect(fixture.nativeElement.querySelector('.premium-upsell')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.dashboard-metrics')).not.toBeNull();
+    expect(
+      (fixture.nativeElement.querySelector('.report-button') as HTMLButtonElement).disabled,
+    ).toBe(false);
+    expect(collectionMock).toHaveBeenCalledWith(
       { name: 'mock-db' },
       'solicitudes_precios',
     );
@@ -1915,48 +1923,70 @@ describe('App', () => {
     previewToggle.click();
     fixture.detectChanges();
 
-    expect(fixture.componentInstance.previewPremiumOverride).toBe(true);
+    expect(fixture.componentInstance.previewPremiumOverride).toBe(false);
     expect(fixture.componentInstance.isSubscribed).toBe(false);
-    expect(fixture.componentInstance.hasPremiumAccess).toBe(false);
-    expect(fixture.nativeElement.querySelector('.premium-upsell')).toBeNull();
-    expect(fixture.nativeElement.querySelector('.price-coming-soon')).not.toBeNull();
-    expect(fixture.nativeElement.querySelector('.price-watchdog-box')).toBeNull();
-    expect(
-      (fixture.nativeElement.querySelector('.report-button') as HTMLButtonElement).disabled,
-    ).toBe(true);
-    expect(fixture.nativeElement.textContent).not.toContain(
-      'debes tener Premium para activar el monitoreo',
-    );
-
-    fixture.componentInstance.watchdogUrl = 'https://example.com/product';
-    fixture.componentInstance.watchdogExpectedPrice = '19.99';
-    await fixture.componentInstance.enviarPrecioAlBot();
-    fixture.detectChanges();
-    expect(fixture.componentInstance.priceWatchSimulationMessage).toContain(
-      'No se creó un monitoreo real',
-    );
-    expect(fixture.componentInstance.priceWatchdogResults).toEqual([
-      expect.objectContaining({
-        id: 'preview-price-watchdog',
-        isPreviewSimulation: true,
-        resultadoSemaforo: 'match',
-        precioReal: 19.99,
-      }),
-    ]);
-    expect(fixture.nativeElement.textContent).toContain('Tarjeta temporal de demostración');
-    expect(addDocMock).not.toHaveBeenCalled();
-    expect(collectionMock).not.toHaveBeenCalledWith(
-      { name: 'mock-db' },
-      'solicitudes_precios',
-    );
+    expect(fixture.componentInstance.hasPremiumAccess).toBe(true);
+    expect(fixture.nativeElement.querySelector('.premium-upsell')).not.toBeNull();
 
     previewToggle.click();
     fixture.detectChanges();
-    expect(fixture.componentInstance.previewPremiumOverride).toBe(false);
-    expect(fixture.componentInstance.priceWatchdogResults).toEqual([]);
-    expect(fixture.nativeElement.querySelector('.premium-upsell')).not.toBeNull();
-    expect(fixture.nativeElement.querySelector('.price-coming-soon')).not.toBeNull();
-    expect(fixture.nativeElement.querySelector('.price-watchdog-box')).toBeNull();
+    expect(fixture.componentInstance.previewPremiumOverride).toBe(true);
+    expect(fixture.nativeElement.querySelector('.premium-upsell')).toBeNull();
+    expect((fixture.nativeElement.querySelector('.report-button') as HTMLButtonElement).disabled).toBe(false);
+    fixture.destroy();
+  });
+
+  it('keeps admin UI access before and after a subscription listener error', () => {
+    authState.user = { ...authState.user, email: 'abrahamtorresv14@gmail.com' };
+    onSnapshotMock.mockImplementationOnce(() => vi.fn());
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.hasPremiumAccess).toBe(true);
+    expect(fixture.nativeElement.querySelector('.premium-upsell')).toBeNull();
+    const subscriptionError = onSnapshotMock.mock.calls.find(
+      ([reference]) => reference.name === 'mock-document',
+    )?.[2];
+    expect(subscriptionError).toBeDefined();
+    subscriptionError?.(new Error('Firestore unavailable'));
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.isSubscribed).toBe(false);
+    expect(fixture.componentInstance.hasPremiumAccess).toBe(true);
+    expect(fixture.nativeElement.querySelector('.premium-upsell')).toBeNull();
+    expect(consoleError).toHaveBeenCalled();
+    fixture.destroy();
+    consoleError.mockRestore();
+  });
+
+  it('hides and prevents plan simulation for ordinary users, even after an admin session', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const app = fixture.componentInstance;
+    expect(app.isAdminUser).toBe(false);
+    expect(app.hasPremiumAccess).toBe(false);
+    expect(fixture.nativeElement.querySelector('.preview-mode-toggle')).toBeNull();
+    app.togglePremiumPreview();
+    expect(app.previewPremiumOverride).toBeNull();
+    app.previewPremiumOverride = true;
+    expect(app.showPremiumFeatures).toBe(false);
+    fixture.destroy();
+  });
+
+  it('resets the admin preview when the authenticated account changes', () => {
+    authState.user = { ...authState.user, email: 'abrahamtorresv14@gmail.com' };
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const app = fixture.componentInstance;
+    app.togglePremiumPreview();
+    const authListener = onAuthStateChangedMock.mock.calls[0]?.[1];
+    authListener?.({ uid: 'user-2', email: 'other@example.com' });
+    fixture.detectChanges();
+    expect(app.isAdminUser).toBe(false);
+    expect(app.previewPremiumOverride).toBeNull();
+    expect(app.hasPremiumAccess).toBe(false);
+    expect(fixture.nativeElement.querySelector('.preview-mode-toggle')).toBeNull();
     fixture.destroy();
   });
 

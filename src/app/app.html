@@ -939,6 +939,7 @@
         📘 Guía rápida / Cómo funciona
     </button>
     <button
+        *ngIf="isAdminUser"
         class="preview-mode-toggle"
         type="button"
         [attr.aria-pressed]="showPremiumFeatures"
@@ -1209,7 +1210,7 @@
         *ngIf="showPremiumFeatures"
         class="report-button"
         type="button"
-        [disabled]="isDownloadingReport || (previewPremiumOverride === true && !isSubscribed)"
+        [disabled]="isDownloadingReport || (previewPremiumOverride === true && !hasPremiumAccess)"
         (click)="descargarReportePDF()"
       >
         {{ isDownloadingReport ? 'Preparando reporte…' : 'Descargar Reporte PDF' }}
@@ -1229,7 +1230,7 @@
         <p>Los resultados automáticos pueden fallar y no sustituyen una revisión legal. Un resultado pendiente no significa que todo esté bien.</p>
       </div>
       <p
-        *ngIf="previewPremiumOverride === true && !isSubscribed"
+        *ngIf="previewPremiumOverride === true && !hasPremiumAccess"
         class="tool-supported-note"
         role="status"
       >
