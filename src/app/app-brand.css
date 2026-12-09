@@ -111,3 +111,65 @@
   font-size: 13px;
   font-weight: 700;
 }
+
+.contracts-panel .contract-follow-up {
+  margin: 16px 0;
+  padding: 16px;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  background: #fff;
+  color: #0f172a;
+}
+
+.contract-follow-up h4 { margin: 0; }
+.contract-follow-up ol { margin: 10px 0 0; padding-left: 22px; }
+.contract-follow-up li { margin-top: 8px; line-height: 1.5; }
+
+.summary-row .audit-error-card.audit-status-processed {
+  background: #f1f5f9;
+  border: 2px solid #cbd5e1;
+  color: #0f172a;
+  box-shadow: 0 4px 6px rgb(15 23 42 / 12%);
+}
+
+.summary-row .audit-error-card .audit-result-column {
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  color: #1e293b;
+}
+
+.summary-row .audit-error-card .result-column-safe,
+.contracts-panel .contract-card.contract-card-active {
+  background: #d1fae5;
+  border: 2px solid #34d399;
+  color: #022c22;
+}
+
+.summary-row .audit-error-card .result-column-risk,
+.contracts-panel .contract-card.contract-card-expired {
+  background: #ffe4e6;
+  border: 2px solid #fb7185;
+  color: #4c0519;
+}
+
+.contracts-panel .contract-card.contract-card-completed {
+  background: #e0f2fe;
+  border: 2px solid #38bdf8;
+  color: #082f49;
+}
+
+.summary-row .audit-error-card .result-column-safe h5,
+.summary-row .audit-error-card .result-column-safe p,
+.contracts-panel .contract-card.contract-card-active p {
+  color: #022c22;
+}
+
+.summary-row .audit-error-card .result-column-risk h5,
+.summary-row .audit-error-card .result-column-risk p,
+.contracts-panel .contract-card.contract-card-expired p {
+  color: #4c0519;
+}
+
+.contracts-panel .contract-card.contract-card-completed p {
+  color: #082f49;
+}

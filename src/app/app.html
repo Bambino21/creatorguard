@@ -1045,6 +1045,14 @@
       2. Control de Patrocinios (No regales publicidad gratis)
     </h3>
     <p>Anota qué marca te pagó, cuánto te pagó y cuándo termina el contrato. Cuando venza, revisamos tu video y te avisamos del resultado.</p>
+    <section class="contract-follow-up" aria-labelledby="contract-follow-up-title">
+      <h4 id="contract-follow-up-title">¿Cómo funciona el seguimiento de tus contratos?</h4>
+      <ol>
+        <li>Mientras el acuerdo esté vigente, tu contrato permanece guardado en tu cuenta y se muestra en verde. Usa Google para conservar el acceso a tu historial.</li>
+        <li>Al terminar la fecha del contrato, se muestra en rojo. El monitor, si está activo, programa una nueva revisión de tu video; por defecto comprueba los contratos cada siete días. Entrar a la app no inicia esa revisión por sí solo.</li>
+        <li>Si la revisión detecta la marca en la descripción o el enlace, te avisamos arriba. Entra a tu video y retíralo para no regalar publicidad gratis; después presiona «Ya borré el enlace del video» para marcarlo en azul. Si la revisión falla o no encuentra la marca, revisa el video manualmente.</li>
+      </ol>
+    </section>
     <div class="color-guide" aria-label="Guía de colores de patrocinios">
       <h4>¿Qué significan los colores?</h4>
       <div class="color-guide-grid">
@@ -1102,7 +1110,10 @@
     </div>
 
     <div *ngIf="brandDeals.length; else noBrandDeals" class="contracts-list">
-      <article *ngFor="let contrato of brandDeals" class="contract-card">
+      <article *ngFor="let contrato of brandDeals" class="contract-card"
+        [class.contract-card-active]="estadoContrato(contrato) === 'vigente'"
+        [class.contract-card-expired]="estadoContrato(contrato) === 'vencido'"
+        [class.contract-card-completed]="estadoContrato(contrato) === 'cumplido'">
         <div>
           <h4>{{ contrato.brandName }} · {{ contrato.campaignName }}</h4>
           <p>Monto: {{ contrato.amount | number: '1.2-2' }}</p>
@@ -1358,7 +1369,9 @@
           ⏳ Auditoría en proceso…
         </p>
         <div class="audit-result-columns">
-        <section class="audit-result-column" aria-label="Dinero y enlaces">
+        <section class="audit-result-column" aria-label="Dinero y enlaces"
+          [class.result-column-risk]="(tarjeta.enlacesRotos ?? 0) > 0 || (tarjeta.enlacesAgotados ?? 0) > 0"
+          [class.result-column-safe]="tarjeta.status === 'PROCESADO' && (tarjeta.enlacesTotales ?? 0) > 0 && tarjeta.enlacesRotos === 0 && tarjeta.enlacesAgotados === 0">
         <h5>Dinero y enlaces</h5>
         <p *ngIf="tarjeta.enlacesTotales !== undefined">
           Enlaces encontrados en la descripción: {{ tarjeta.enlacesTotales }}
@@ -1385,7 +1398,9 @@
         <p *ngIf="tarjeta.enlacesTotales === undefined">La revisión de enlaces aún no está disponible.</p>
         <p *ngIf="tarjeta.status === 'PROCESADO' && (tarjeta.enlacesTotales ?? 0) > 0 && (tarjeta.enlacesRotos === undefined || tarjeta.enlacesAgotados === undefined)">El resultado completo de los enlaces no está disponible.</p>
         </section>
-        <section class="audit-result-column" aria-label="Aviso legal">
+        <section class="audit-result-column" aria-label="Aviso legal"
+          [class.result-column-risk]="tarjeta.resultadoLegal === 'RIESGO'"
+          [class.result-column-safe]="tarjeta.status === 'PROCESADO' && tarjeta.resultadoLegal === 'SEGURO'">
         <h5>Aviso legal</h5>
         <span
           *ngIf="tarjeta.resultadoLegal === 'RIESGO'"

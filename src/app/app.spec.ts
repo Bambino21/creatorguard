@@ -461,6 +461,14 @@ describe('App', () => {
         url: 'https://youtube.com/watch?v=abcdefghijl',
         enlacesTotales: 1, enlacesRotos: 0, enlacesAgotados: 0, resultadoLegal: 'SEGURO',
       }) },
+      { id: 'm3', data: () => ({
+        userId: 'user-1', tipo: 'linkAuditor', status: 'PENDIENTE',
+        url: 'https://youtube.com/watch?v=abcdefghijm',
+      }) },
+      { id: 'm4', data: () => ({
+        userId: 'user-1', tipo: 'linkAuditor', status: 'PROCESADO',
+        url: 'https://youtube.com/watch?v=abcdefghijn', enlacesTotales: 0,
+      }) },
     ] });
     scanListener({ docs: [{ id: 'r1', data: () => ({
       userId: 'user-1', links: [{ url: 'https://shop.example/roto', status: 'roto' }],
@@ -476,9 +484,13 @@ describe('App', () => {
     const clipboard = { writeText: vi.fn().mockResolvedValue(undefined) };
     vi.stubGlobal('navigator', { clipboard });
     const cards: NodeListOf<HTMLElement> = fixture.nativeElement.querySelectorAll('.audit-error-card');
-    expect(cards).toHaveLength(2);
+    expect(cards).toHaveLength(4);
     expect(cards[0].querySelectorAll('.audit-result-column')).toHaveLength(2);
     expect(cards[1].querySelectorAll('.audit-result-column')).toHaveLength(2);
+    expect(cards[0].querySelectorAll('.result-column-risk')).toHaveLength(2);
+    expect(cards[1].querySelectorAll('.result-column-safe')).toHaveLength(2);
+    expect(cards[2].querySelectorAll('.result-column-safe, .result-column-risk')).toHaveLength(0);
+    expect(cards[3].querySelectorAll('.result-column-safe, .result-column-risk')).toHaveLength(0);
     const button: HTMLButtonElement = cards[0].querySelector('.copy-disclosure-button')!;
     button.click();
     await fixture.whenStable();
@@ -589,10 +601,19 @@ describe('App', () => {
     fixture.detectChanges();
     const cards: NodeListOf<HTMLElement> = fixture.nativeElement.querySelectorAll('.contract-card');
     expect(cards).toHaveLength(3);
+    const explanation = fixture.nativeElement.querySelector('.contract-follow-up') as HTMLElement;
+    expect(explanation.textContent).toContain('¿Cómo funciona el seguimiento de tus contratos?');
+    expect(explanation.querySelectorAll('li')).toHaveLength(3);
+    expect(explanation.textContent).toContain('cada siete días');
+    expect(explanation.textContent).toContain('Entrar a la app no inicia esa revisión');
+    expect(explanation.textContent).toContain('Ya borré el enlace del video');
     expect(cards[0].querySelector('.contract-status-expired')?.textContent).toContain('Contrato vencido');
+    expect(cards[0].classList.contains('contract-card-expired')).toBe(true);
     expect(cards[1].querySelector('.contract-status-completed')?.textContent).toContain('Ya borraste el enlace de tu video');
+    expect(cards[1].classList.contains('contract-card-completed')).toBe(true);
     expect(cards[1].querySelector('.contract-actions button:not(.contract-delete)')).toBeNull();
     expect(cards[2].querySelector('.contract-status-active')?.textContent).toContain('Contrato vigente');
+    expect(cards[2].classList.contains('contract-card-active')).toBe(true);
     for (const card of cards) {
       expect(card.querySelector('a')?.getAttribute('href')).toBe('https://youtu.be/abcdefghijk');
       expect(card.querySelector('a')?.textContent).toContain('Abrir video patrocinado');
