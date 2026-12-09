@@ -58,4 +58,15 @@ describe('Firestore client state protection rules', () => {
       /match \/contracts\/\{contractId\}[\s\S]*?allow update: if ownsUserDocument\(\) &&\s*ownsNewUserDocument\(\) &&\s*changesNoServerManagedFields\(\)[\s\S]*?resource\.data\.status in \['active', 'pending', 'expired'\][\s\S]*?request\.resource\.data\.status == 'completed'/,
     );
   });
+
+  it('only allows a matching owner alert alongside a new expired contract', () => {
+    expect(rules).toMatch(/match \/alertas\/\{alertId\}[\s\S]*?allow create: if ownsNewUserDocument\(\)/);
+    expect(rules).toContain('request.resource.data.contractId == alertId');
+    expect(rules).toContain('request.resource.data.tipo == \'contract_expiration\'');
+    expect(rules).toContain('request.resource.data.createdAt == request.time');
+    expect(rules).toContain('!exists(/databases/$(database)/documents/contracts/$(alertId))');
+    expect(rules).toContain('existsAfter(/databases/$(database)/documents/contracts/$(alertId))');
+    expect(rules).toContain('getAfter(/databases/$(database)/documents/contracts/$(alertId)).data.userId == request.auth.uid');
+    expect(rules).toContain('getAfter(/databases/$(database)/documents/contracts/$(alertId)).data.endDate < request.time');
+  });
 });

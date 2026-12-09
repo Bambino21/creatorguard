@@ -982,15 +982,18 @@
     <ng-container *ngTemplateOutlet="productGuide"></ng-container>
   </section>
 
-  <section *ngIf="alertas.length" class="alerts-panel" aria-labelledby="alerts-title">
+  <section class="alerts-panel" aria-labelledby="alerts-title">
     <div class="alerts-heading">
       <h3 id="alerts-title">Tus alertas ({{ alertas.length }})</h3>
-      <button type="button" class="alerts-clear" (click)="limpiarAlertas()"
+      <button *ngIf="alertas.length" type="button" class="alerts-clear" (click)="limpiarAlertas()"
         [disabled]="limpiandoAlertas || alertasEnEliminacion.size > 0">
         Limpiar todas las alertas
       </button>
     </div>
-    <div class="alerts-list" [class.alerts-scroll]="alertas.length > 4" tabindex="0">
+    <p *ngIf="alertasError" class="alerts-load-error" role="alert">{{ alertasError }}</p>
+    <p *ngIf="!alertasCargadas && !alertasError" class="alerts-loading" role="status">Cargando tus alertas…</p>
+    <p *ngIf="alertasCargadas && !alertas.length" class="alerts-empty">✓ Sin alertas pendientes — Aquí te avisaremos en cuanto venza un contrato o detectemos un enlace roto.</p>
+    <div *ngIf="alertas.length" class="alerts-list alerts-scroll" tabindex="0">
       <article
         *ngFor="let alerta of alertas"
         class="creator-alert"
@@ -1028,7 +1031,7 @@
           <button type="button" (click)="eliminarAlerta(alerta.id)"
             [disabled]="limpiandoAlertas || alertasEnEliminacion.has(alerta.id)"
             [attr.aria-label]="'Eliminar alerta: ' + alerta.mensaje">
-            Eliminar
+            ×
           </button>
         </div>
       </article>
@@ -1048,9 +1051,9 @@
     <section class="contract-follow-up" aria-labelledby="contract-follow-up-title">
       <h4 id="contract-follow-up-title">¿Cómo funciona el seguimiento de tus contratos?</h4>
       <ol>
-        <li>Mientras el acuerdo esté vigente, tu contrato permanece guardado en tu cuenta y se muestra en verde. Usa Google para conservar el acceso a tu historial.</li>
-        <li>Al terminar la fecha del contrato, se muestra en rojo. El monitor, si está activo, programa una nueva revisión de tu video; por defecto comprueba los contratos cada siete días. Entrar a la app no inicia esa revisión por sí solo.</li>
-        <li>Si la revisión detecta la marca en la descripción o el enlace, te avisamos arriba. Entra a tu video y retíralo para no regalar publicidad gratis; después presiona «Ya borré el enlace del video» para marcarlo en azul. Si la revisión falla o no encuentra la marca, revisa el video manualmente.</li>
+        <li><strong>Mientras tu contrato esté vigente:</strong> Se guarda en tu cuenta en verde para que tengas control de cuánto cobraste y cuándo termina el plazo pagado.</li>
+        <li><strong>Al cumplirse la fecha de vencimiento:</strong> La tarjeta cambia a rojo. Si el monitor está activo, programa una revisión automática de la descripción; por defecto comprueba los contratos cada siete días. Entrar a la app no inicia la revisión por sí solo.</li>
+        <li><strong>Si la promoción sigue activa, recibes un aviso en «Tus alertas»:</strong> Así evitas regalar publicidad gratis. Una vez que borres el enlace, presiona «Ya borré el enlace del video» para marcarlo en azul (finalizado). Los avisos ya recibidos permanecen hasta que los elimines.</li>
       </ol>
     </section>
     <div class="color-guide" aria-label="Guía de colores de patrocinios">
@@ -1102,7 +1105,7 @@
           required
         />
       </label>
-      <p class="contract-wide">Escribe la marca como aparece en la descripción o el enlace. Algunos enlaces cortos no muestran la marca: revisa el video manualmente si tienes dudas.</p>
+      <p class="contract-wide">Escribe el nombre de la marca tal como aparece en tu video o acuerdo (Ej. Sony, Nike, Samsung).</p>
       <p *ngIf="brandDealError" class="contract-form-error contract-wide" role="alert">
         {{ brandDealError }}
       </p>

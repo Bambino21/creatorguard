@@ -23,6 +23,10 @@ const {
   signOutMock,
   updateDocMock,
   whereMock,
+  writeBatchMock,
+  batchSetMock,
+  batchCommitMock,
+  serverTimestampMock,
 } = vi.hoisted(() => ({
   addDocMock: vi.fn(),
   collectionMock: vi.fn(),
@@ -40,7 +44,7 @@ const {
   },
   firestoreInstance: { name: 'mock-db' },
   limitMock: vi.fn(),
-  onSnapshotMock: vi.fn((reference: { name?: string }, onNext: (snapshot: unknown) => void) => {
+  onSnapshotMock: vi.fn((reference: { name?: string }, onNext: (snapshot: unknown) => void, _onError?: (error: Error) => void) => {
     if (reference.name === 'mock-document') {
       onNext({
         exists: () => true,
@@ -64,6 +68,10 @@ const {
   updateDocMock: vi.fn(),
   subscriptionState: { status: 'inactive', isPremium: false },
   whereMock: vi.fn(),
+  writeBatchMock: vi.fn(),
+  batchSetMock: vi.fn(),
+  batchCommitMock: vi.fn(),
+  serverTimestampMock: vi.fn(),
 }));
 
 vi.mock('firebase/auth', () => ({
@@ -89,8 +97,10 @@ vi.mock('@angular/fire/firestore', async (importOriginal) => {
     onSnapshot: onSnapshotMock,
     orderBy: orderByMock,
     query: queryMock,
+    serverTimestamp: serverTimestampMock,
     updateDoc: updateDocMock,
     where: whereMock,
+    writeBatch: writeBatchMock,
   };
 });
 
@@ -127,7 +137,14 @@ describe('App', () => {
     collectionMock.mockImplementation(
       (_db: unknown, collectionName: string) => ({ name: 'mock-collection', collectionName }),
     );
-    docMock.mockReturnValue({ name: 'mock-document' });
+    docMock.mockImplementation((reference: { name?: string; collectionName?: string }, id?: string) =>
+      reference.name === 'mock-collection'
+        ? { name: reference.collectionName, id: id ?? 'new-contract' }
+        : { name: 'mock-document' },
+    );
+    writeBatchMock.mockReturnValue({ set: batchSetMock, commit: batchCommitMock });
+    batchCommitMock.mockResolvedValue(undefined);
+    serverTimestampMock.mockReturnValue({ serverTimestamp: true });
     limitMock.mockReturnValue({ limit: 1 });
     orderByMock.mockReturnValue({ orderBy: ['timestamp', 'desc'] });
     whereMock.mockReturnValue({ where: ['userId', '==', 'user-1'] });
@@ -255,7 +272,7 @@ describe('App', () => {
     app.brandName = 'Acme';
     app.brandDealAmount = 1250;
     app.brandDealStartDate = '2026-01-01';
-    app.brandDealEndDate = '2026-12-01';
+    app.brandDealEndDate = '2099-12-01';
     app.brandDealVideoUrl = 'https://youtube.com/watch?v=abcdefghijk';
     await app.crearContrato();
 
@@ -268,7 +285,7 @@ describe('App', () => {
       campaignName: 'Acme',
       amount: 1250,
       startDate: Timestamp.fromDate(new Date('2026-01-01T00:00:00')),
-      endDate: Timestamp.fromDate(new Date('2026-12-01T23:59:59.999')),
+      endDate: Timestamp.fromDate(new Date('2099-12-01T23:59:59.999')),
       linkOrNote: '',
       videoUrl: 'https://youtube.com/watch?v=abcdefghijk',
       status: 'active',
@@ -526,6 +543,85 @@ describe('App', () => {
     fixture.destroy();
   });
 
+  it('keeps alerts visible while loading, when empty, and after a listener error', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelector('.alerts-panel')?.textContent).toContain('Cargando tus alertas');
+    const listener = getSnapshotListener<{ docs: never[] }>('alertas');
+    if (!listener) throw new Error('Alerts listener missing');
+    listener({ docs: [] });
+    fixture.detectChanges();
+    expect(root.querySelector('.alerts-empty')?.textContent).toContain('Sin alertas pendientes');
+    expect(root.querySelector('.alerts-clear')).toBeNull();
+    const alertQuery = queryMock.mock.results.find(({ value }) => value?.collectionName === 'alertas')?.value;
+    const call = onSnapshotMock.mock.calls.find(([reference]) => reference === alertQuery);
+    const onError = call?.[2] as ((error: Error) => void) | undefined;
+    if (!onError) throw new Error('Alerts error listener missing');
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    onError(new Error('permission denied'));
+    fixture.detectChanges();
+    expect(root.querySelector('.alerts-load-error')?.textContent).toContain('No se pudieron cargar');
+    expect(root.querySelector('.alerts-empty')).toBeNull();
+    errorSpy.mockRestore();
+    fixture.destroy();
+  });
+
+  it('atomically saves an expired contract and its immediate alert, and reports write failures', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const app = fixture.componentInstance;
+    app.brandName = 'Samsung';
+    app.brandDealAmount = 100;
+    app.brandDealStartDate = '2000-01-01';
+    app.brandDealEndDate = '2000-01-02';
+    app.brandDealVideoUrl = 'https://youtu.be/abcdefghijk';
+    await app.crearContrato();
+    expect(batchSetMock).toHaveBeenCalledTimes(2);
+    expect(batchSetMock).toHaveBeenCalledWith(
+      { name: 'contracts', id: 'new-contract' },
+      expect.objectContaining({ userId: 'user-1', brandName: 'Samsung', status: 'active' }),
+    );
+    expect(batchSetMock).toHaveBeenCalledWith(
+      { name: 'alertas', id: 'new-contract' },
+      expect.objectContaining({
+        userId: 'user-1', contractId: 'new-contract', tipo: 'contract_expiration',
+        mensaje: 'Contrato vencido con Samsung: revisa si el enlace sigue publicado en tu video para no regalar publicidad gratis.',
+        url: '', leida: false, createdAt: { serverTimestamp: true }, fechaCreacion: { serverTimestamp: true },
+      }),
+    );
+    expect(batchCommitMock).toHaveBeenCalledOnce();
+    expect(addDocMock).not.toHaveBeenCalled();
+    app.brandName = 'Samsung';
+    app.brandDealAmount = 100;
+    app.brandDealEndDate = '2000-01-02';
+    app.brandDealVideoUrl = 'https://youtu.be/abcdefghijk';
+    batchCommitMock.mockRejectedValueOnce(new Error('permission-denied'));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await app.crearContrato();
+    expect(app.brandDealError).toContain('permission-denied');
+    expect(app.brandName).toBe('Samsung');
+    errorSpy.mockRestore();
+    fixture.destroy();
+  });
+
+  it('keeps a contract ending today active until the end of the local day', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const app = fixture.componentInstance;
+    const today = new Date();
+    const date = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    app.brandName = 'Marca';
+    app.brandDealAmount = 1;
+    app.brandDealStartDate = date;
+    app.brandDealEndDate = date;
+    app.brandDealVideoUrl = 'https://youtu.be/abcdefghijk';
+    await app.crearContrato();
+    expect(addDocMock).toHaveBeenCalledOnce();
+    expect(batchCommitMock).not.toHaveBeenCalled();
+    fixture.destroy();
+  });
+
   it('confirms clearing alerts and reports partial deletion failures', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
@@ -605,8 +701,13 @@ describe('App', () => {
     expect(explanation.textContent).toContain('¿Cómo funciona el seguimiento de tus contratos?');
     expect(explanation.querySelectorAll('li')).toHaveLength(3);
     expect(explanation.textContent).toContain('cada siete días');
-    expect(explanation.textContent).toContain('Entrar a la app no inicia esa revisión');
+    expect(explanation.textContent).toContain('Entrar a la app no inicia la revisión');
     expect(explanation.textContent).toContain('Ya borré el enlace del video');
+    expect(explanation.textContent).not.toContain('Usa Google');
+    expect(explanation.textContent).not.toContain('manualmente');
+    expect(fixture.nativeElement.querySelector('.contract-form')?.textContent).toContain(
+      'Escribe el nombre de la marca tal como aparece en tu video o acuerdo',
+    );
     expect(cards[0].querySelector('.contract-status-expired')?.textContent).toContain('Contrato vencido');
     expect(cards[0].classList.contains('contract-card-expired')).toBe(true);
     expect(cards[1].querySelector('.contract-status-completed')?.textContent).toContain('Ya borraste el enlace de tu video');
@@ -851,7 +952,7 @@ describe('App', () => {
     fixture.componentInstance.brandName = 'Acme';
     fixture.componentInstance.brandDealAmount = 100;
     fixture.componentInstance.brandDealStartDate = '2026-01-01';
-    fixture.componentInstance.brandDealEndDate = '2026-12-01';
+    fixture.componentInstance.brandDealEndDate = '2099-12-01';
     fixture.componentInstance.brandDealVideoUrl = 'https://youtube.com/watch?v=abcdefghijk';
     addDocMock.mockRejectedValueOnce(firebaseError);
 
@@ -1181,7 +1282,7 @@ describe('App', () => {
     app.brandName = 'Acme';
     app.brandDealAmount = 100;
     app.brandDealStartDate = '2026-01-01';
-    app.brandDealEndDate = '2026-12-01';
+    app.brandDealEndDate = '2099-12-01';
     app.brandDealVideoUrl = 'https://youtu.be/abcdefghijk';
     await app.crearContrato();
     expect(fetchMock).toHaveBeenCalledTimes(3);

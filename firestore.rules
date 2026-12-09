@@ -98,6 +98,24 @@ service cloud.firestore {
       allow read, delete: if ownsUserDocument();
       allow update: if ownsUserDocument() &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['leida']);
+      allow create: if ownsNewUserDocument() &&
+        request.resource.data.keys().hasOnly([
+          'userId', 'tipo', 'mensaje', 'url', 'leida', 'createdAt', 'fechaCreacion', 'contractId'
+        ]) &&
+        request.resource.data.contractId == alertId &&
+        request.resource.data.tipo == 'contract_expiration' &&
+        request.resource.data.url == '' &&
+        request.resource.data.leida == false &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.fechaCreacion == request.time &&
+        !exists(/databases/$(database)/documents/contracts/$(alertId)) &&
+        existsAfter(/databases/$(database)/documents/contracts/$(alertId)) &&
+        getAfter(/databases/$(database)/documents/contracts/$(alertId)).data.userId == request.auth.uid &&
+        getAfter(/databases/$(database)/documents/contracts/$(alertId)).data.status == 'active' &&
+        getAfter(/databases/$(database)/documents/contracts/$(alertId)).data.endDate < request.time &&
+        request.resource.data.mensaje == 'Contrato vencido con ' +
+          getAfter(/databases/$(database)/documents/contracts/$(alertId)).data.brandName +
+          ': revisa si el enlace sigue publicado en tu video para no regalar publicidad gratis.';
     }
 
     match /scans_history/{scanId} {

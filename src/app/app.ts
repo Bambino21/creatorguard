@@ -12,8 +12,10 @@ import {
   onSnapshot,
   orderBy,
   query,
+  serverTimestamp,
   updateDoc,
   where,
+  writeBatch,
   type Unsubscribe,
 } from '@angular/fire/firestore';
 import {
@@ -266,6 +268,8 @@ export class App implements OnInit, OnDestroy {
   isAnalyzingLegal = false;
   priceWatchdogResults: PriceWatchdogCard[] = [];
   alertas: CreatorAlert[] = [];
+  alertasCargadas = false;
+  alertasError = '';
   limpiandoAlertas = false;
   alertasEnEliminacion = new Set<string>();
   brandDeals: BrandDeal[] = [];
@@ -593,6 +597,8 @@ export class App implements OnInit, OnDestroy {
       return () => {};
     }
 
+    this.alertasCargadas = false;
+    this.alertasError = '';
     const alertasQuery = query(
       collection(this.db, 'alertas'),
       where('userId', '==', currentUserId),
@@ -602,9 +608,11 @@ export class App implements OnInit, OnDestroy {
       alertasQuery,
       (snapshot) => {
         if (this.usuarioActual?.uid !== currentUserId) return;
+        this.alertasCargadas = true;
+        this.alertasError = '';
         this.alertas = snapshot.docs
           .flatMap((documento) => {
-            const data = documento.data();
+            const data = documento.data({ serverTimestamps: 'estimate' });
             if (
               data['userId'] !== currentUserId ||
               typeof data['tipo'] !== 'string' ||
@@ -631,6 +639,10 @@ export class App implements OnInit, OnDestroy {
       },
       (error) => {
         console.error('No se pudieron consultar las alertas del usuario:', error);
+        if (this.usuarioActual?.uid !== currentUserId) return;
+        this.alertasCargadas = false;
+        this.alertasError = 'No se pudieron cargar tus alertas. Recarga la página para intentarlo de nuevo.';
+        this.changeDetector.markForCheck();
       },
     );
   }
@@ -845,7 +857,7 @@ export class App implements OnInit, OnDestroy {
 
     this.brandDealError = '';
     try {
-      await addDoc(collection(this.db, 'contracts'), {
+      const contract = {
         userId: currentUserId,
         brandName,
         campaignName: brandName,
@@ -857,7 +869,27 @@ export class App implements OnInit, OnDestroy {
         status: 'active',
         exclusiveKeywords: [],
         alertSent: false,
-      });
+      };
+      if (endDate.getTime() < Date.now()) {
+        const contractRef = doc(collection(this.db, 'contracts'));
+        const alertRef = doc(collection(this.db, 'alertas'), contractRef.id);
+        const batch = writeBatch(this.db);
+        const createdAt = serverTimestamp();
+        batch.set(contractRef, contract);
+        batch.set(alertRef, {
+          userId: currentUserId,
+          tipo: 'contract_expiration',
+          mensaje: `Contrato vencido con ${brandName}: revisa si el enlace sigue publicado en tu video para no regalar publicidad gratis.`,
+          url: '',
+          leida: false,
+          createdAt,
+          fechaCreacion: createdAt,
+          contractId: contractRef.id,
+        });
+        await batch.commit();
+      } else {
+        await addDoc(collection(this.db, 'contracts'), contract);
+      }
       this.brandName = '';
       this.brandDealAmount = null;
       this.brandDealEndDate = '';

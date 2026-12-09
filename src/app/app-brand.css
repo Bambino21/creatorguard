@@ -173,3 +173,38 @@
 .contracts-panel .contract-card.contract-card-completed p {
   color: #082f49;
 }
+
+.alerts-panel {
+  color: #0f172a;
+}
+
+.alerts-panel .creator-alert.alert-price { border-left-color: #10b981; }
+.alerts-panel .creator-alert.alert-contract { border-left-color: #f59e0b; }
+.alerts-panel .creator-alert.alert-link { border-left-color: #3b82f6; }
+.alerts-panel .creator-alert.alert-legal { border-left-color: #f43f5e; }
+
+.alerts-panel .alerts-empty,
+.alerts-panel .alerts-loading,
+.alerts-panel .alerts-load-error {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  line-height: 1.5;
+}
+
+.alerts-panel .alerts-empty {
+  background: #d1fae5;
+  border: 1px solid #6ee7b7;
+  color: #064e3b;
+  font-weight: 700;
+}
+
+.alerts-panel .alerts-loading {
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.alerts-panel .alerts-load-error {
+  background: #ffe4e6;
+  color: #9f1239;
+}

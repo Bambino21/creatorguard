@@ -93,6 +93,11 @@ Al entrar al panel y enviar videos o contratos, el cliente consulta `/health` en
 la API configurada para intentar despertarla sin bloquear la interfaz. Esta llamada
 no inicia el worker independiente: debe estar desplegado y activo por separado
 para procesar las solicitudes pendientes.
+Si se registra un contrato ya vencido, el cliente guarda el contrato y una alerta
+inicial en una sola operación; las reglas de Firestore permiten esa alerta únicamente
+junto con el nuevo contrato vencido del mismo usuario. El contrato sigue vigente
+hasta el final de su fecha de término. El worker puede emitir otra alerta al completar
+la revisión; marcar el contrato como finalizado no elimina las alertas ya recibidas.
 
 Price Watchdog acepta enlaces de afiliados y URL con parámetros de seguimiento:
 resuelve redirecciones públicas y normaliza los enlaces de Amazon y Mercado Libre.
