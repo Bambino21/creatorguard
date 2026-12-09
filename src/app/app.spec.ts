@@ -702,12 +702,11 @@ describe('App', () => {
     expect(cards).toHaveLength(3);
     const explanation = fixture.nativeElement.querySelector('.contract-follow-up') as HTMLElement;
     expect(explanation.textContent).toContain('¿Cómo funciona el seguimiento de tus contratos?');
-    expect(explanation.querySelectorAll('li')).toHaveLength(3);
-    expect(explanation.textContent).toContain('cada 7 días');
-    expect(explanation.textContent).toContain('Revisar si sigue el link ahora');
-    expect(explanation.textContent).toContain('Ya quité el link de mi video');
-    expect(explanation.textContent).not.toContain('Usa Google');
-    expect(explanation.textContent).not.toContain('manualmente');
+    expect(Array.from(explanation.querySelectorAll('li'), (item) => item.textContent?.trim())).toEqual([
+      '1. Mientras tu acuerdo este vigente (Verde): Tu contrato sigue dentro de las fechas acordadas con la marca. Tu enlace debe permanecer en el video, la tarjeta se mantendra en Verde y te muestra cuando termina el plazo.',
+      '2. Cuando llega la fecha de vencimiento (Rojo): La tarjeta cambia a Rojo y Vidoo revisa tu video cada 7 dias (o al instante si presionas «Revisar si sigue el link ahora») para ver si olvidaste borrar el enlace de la marca. Si sigue puesto, te enviamos un aviso amarillo aqui mismo para que no regales publicidad gratis.',
+      '3. Cuando borres el enlace (Azul): Una vez que entres a tu video y elimines el enlace de la marca, regresa aqui y presiona «Ya quite el link de mi video». La tarjeta cambiara a Azul para indicar que ya terminaste con ese patrocinio y dejaras de recibir avisos.',
+    ]);
     expect(fixture.nativeElement.querySelector('.contract-form')?.textContent).toContain(
       'Escribe el nombre de la marca tal como aparece en tu video o acuerdo',
     );
