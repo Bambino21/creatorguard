@@ -28,6 +28,7 @@ import {
 import { environment } from '../environments/environment';
 const PRICE_CARD_EXIT_TRANSITION_MS = 180;
 const LEGAL_ANALYSIS_TIMEOUT_MS = 15_000;
+const MAX_VIDEOS_POR_LOTE = 25;
 
 function getErrorDetails(error: unknown): string {
   if (error !== null && typeof error === 'object') {
@@ -162,10 +163,7 @@ export class App implements OnInit, OnDestroy {
 
   videosEntrada: { url: string }[] = [{ url: '' }];
   plataformaSeleccionada: Exclude<AuditPlatform, 'desconocido'> = 'youtube';
-  usuarioPlan: string = 'gratis';
-  videosMonitoreados: number = 0;
-  limiteVideos: number = 10;
-  mostrarAlertaUpgrade = false;
+  readonly maxVideosPorLote = MAX_VIDEOS_POR_LOTE;
   enviandoVideos = false;
   mensajeVideos = '';
   errorVideos = '';
@@ -200,7 +198,7 @@ export class App implements OnInit, OnDestroy {
         'Videos de YouTube, TikTok, Instagram, Facebook o Snapchat; revisa enlaces de Amazon, Mercado Libre, Walmart, AliExpress y cualquier tienda online.',
       steps: [
         'Copia el enlace de tu video o publicación en YouTube, TikTok, Instagram, Facebook o Snapchat.',
-        'Pega hasta 10 enlaces, uno por línea, y presiona “Analizar mis videos”.',
+        'Agrega los enlaces de tus videos y presiona “Analizar mis videos”.',
         'Revisa los enlaces afectados y, si se detecta riesgo legal, añade un aviso como #publicidad.',
       ],
       example:
@@ -1598,7 +1596,7 @@ export class App implements OnInit, OnDestroy {
   }
 
   agregarVideo(): void {
-    if (!this.enviandoVideos && this.videosEntrada.length < 10) {
+    if (!this.enviandoVideos && this.videosEntrada.length < this.maxVideosPorLote) {
       this.videosEntrada.push({ url: '' });
     }
   }
@@ -1614,8 +1612,8 @@ export class App implements OnInit, OnDestroy {
     if (this.enviandoVideos) return;
     const partes = valor.trim().split(/\s+/).filter(Boolean);
     const cantidad = Math.max(1, partes.length);
-    if (this.videosEntrada.length - 1 + cantidad > 10) {
-      this.errorVideos = 'No se agregaron esos enlaces: el máximo es 10 casillas. Pega menos enlaces o elimina una casilla.';
+    if (this.videosEntrada.length - 1 + cantidad > this.maxVideosPorLote) {
+      this.errorVideos = `No se agregaron esos enlaces: puedes usar hasta ${this.maxVideosPorLote} casillas por lote. Pega menos enlaces o envía otro lote.`;
       return;
     }
     if (partes.length <= 1) {
@@ -1657,8 +1655,8 @@ export class App implements OnInit, OnDestroy {
       window.alert('Ingresa la URL del canal o video que deseas auditar.');
       return;
     }
-    if (urls.length > 10) {
-      this.errorVideos = 'Puedes enviar hasta 10 enlaces por vez.';
+    if (urls.length > this.maxVideosPorLote) {
+      this.errorVideos = `Puedes enviar hasta ${this.maxVideosPorLote} enlaces por lote.`;
       return;
     }
     const invalidas = urls.filter((url) => !plataformaVideo(url));
@@ -1667,23 +1665,14 @@ export class App implements OnInit, OnDestroy {
       return;
     }
 
-    if (this.videosMonitoreados >= this.limiteVideos) {
-      this.mostrarAlertaUpgrade = true;
-      console.warn('Límite de plan alcanzado. Haz un Upgrade a Pro para auditar más videos');
-      this.changeDetector.markForCheck();
-      return;
-    }
-
-    this.mostrarAlertaUpgrade = false;
     const userId = this.usuarioActual.uid;
-    const disponibles = Math.max(0, this.limiteVideos - this.videosMonitoreados);
     const pendientes = [...urls];
     let enviados = 0;
     this.enviandoVideos = true;
     this.changeDetector.markForCheck();
 
     try {
-      while (pendientes.length && enviados < disponibles) {
+      while (pendientes.length) {
         if (this.usuarioActual?.uid !== userId) throw new Error('La sesión cambió durante el envío.');
         const url = pendientes[0];
         const plataforma = plataformaVideo(url);
@@ -1695,14 +1684,9 @@ export class App implements OnInit, OnDestroy {
         });
         pendientes.shift();
         enviados += 1;
-        this.videosMonitoreados += 1;
         this.videosEntrada = pendientes.length ? pendientes.map((url) => ({ url })) : [{ url: '' }];
         this.mensajeVideos = `Se enviaron ${enviados} ${enviados === 1 ? 'video' : 'videos'} a revisión. Los resultados aparecerán abajo cuando termine el análisis.`;
         this.changeDetector.markForCheck();
-      }
-      if (pendientes.length) {
-        this.mostrarAlertaUpgrade = true;
-        this.errorVideos = `Quedaron ${pendientes.length} enlaces sin enviar por el límite de tu plan.`;
       }
     } catch (error: unknown) {
       const details = getErrorDetails(error);

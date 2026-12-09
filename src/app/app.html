@@ -659,7 +659,6 @@
     width: 100%;
   }
 
-  .summary-row .audit-platform-select,
   .summary-row .audit-video-input,
   .summary-row .audit-source-inputs .audit-button {
     width: 100%;
@@ -695,19 +694,6 @@
   }
 
   @media (min-width: 768px) {
-    .summary-row .audit-source-inputs {
-      grid-template-columns: repeat(12, minmax(0, 1fr));
-    }
-
-    .summary-row .audit-platform-select,
-    .summary-row .audit-button {
-      grid-column: span 3;
-    }
-
-    .summary-row .audit-video-input {
-      grid-column: span 6;
-    }
-
     .summary-row .audit-result-columns {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
@@ -870,15 +856,18 @@
     }
   }
 
-  :host, .auth-welcome { background: #f1f5f9; color: #0f172a; }
+  :host, .auth-welcome { background: #020617; color: #fff; }
+  .brand-caption, .account-label, .bottom-note { color: #cbd5e1; }
   .sales-hero { background: linear-gradient(125deg, #4f46e5, #7c3aed 55%, #c026d3); border-color: #a78bfa; }
   .summary-row.tool-section-1, .contracts-panel.tool-section-3, .price-coming-soon {
-    color: #fff; border: 0; box-shadow: 0 20px 30px rgb(15 23 42 / 20%);
+    color: #fff; box-shadow: 0 24px 48px rgb(0 0 0 / 35%);
   }
-  .summary-row.tool-section-1 { background: #1d4ed8; }
-  .contracts-panel.tool-section-3 { background: #ea580c; }
-  .price-coming-soon { background: #047857; }
-  .summary-row > .summary-header p, .contracts-panel > p, .price-coming-soon > p { color: #fff; }
+  .summary-row.tool-section-1 { background: linear-gradient(135deg, #2563eb, #4f46e5, #06b6d4); border: 1px solid rgb(103 232 249 / 40%); }
+  .contracts-panel.tool-section-3 { background: linear-gradient(135deg, #fbbf24, #eab308, #f97316); border: 1px solid rgb(254 240 138 / 60%); color: #020617; }
+  .price-coming-soon { background: linear-gradient(135deg, #10b981, #14b8a6, #0891b2); border: 1px solid rgb(110 231 183 / 40%); }
+  .summary-row > .summary-header p, .price-coming-soon > p { color: #fff; }
+  .contracts-panel > p, .contracts-panel h3, .contracts-panel .contract-form label,
+  .contracts-panel .contract-form > p:not(.contract-form-error) { color: #020617; font-weight: 600; }
   .color-guide { background: #fff; border-color: #cbd5e1; color: #0f172a; }
   .color-guide-grid .color-guide-safe { background: #ecfdf5; border-color: #6ee7b7; color: #022c22; }
   .color-guide-grid .color-guide-danger { background: #fff1f2; border-color: #fda4af; color: #4c0519; }
@@ -892,11 +881,9 @@
   }
   .audit-result-column, .dashboard-metric { background: #f8fafc; color: #0f172a; }
   .summary-row .audit-error-card p, .summary-row .audit-result-column p, .contract-card p { color: #334155; }
-  .contract-form label { color: #fff; }
   .contract-form input, .audit-video-input { background: #fff; color: #0f172a; border: 1px solid #94a3b8; }
   .audit-video-input::placeholder { color: #475569; }
   .summary-row .audit-source-inputs { grid-template-columns: minmax(0, 1fr); align-items: start; }
-  .summary-row .audit-source-inputs .audit-button { grid-column: auto; }
   .video-input-list { display: grid; gap: 10px; min-width: 0; }
   .video-input-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .video-input-row label { font-weight: 800; }
@@ -913,6 +900,14 @@
   .summary-row .tool-supported-note { color: #334155; }
   .summary-row .audit-result-safe { color: #166534; }
   .summary-row .audit-result-risk { color: #9f1239; }
+  .audit-results-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .summary-row .audit-error-card { padding: 14px; gap: 5px; min-width: 0; }
+  .audit-error-card .audit-result-columns { gap: 8px; margin-top: 4px; }
+  .audit-error-card .audit-result-column { padding: 10px; gap: 5px; }
+  .audit-error-card .audit-result-risk ul { margin: 4px 0; padding-left: 20px; overflow-wrap: anywhere; }
+  .audit-error-card .semaphore-card-heading { flex-wrap: wrap; min-width: 0; }
+  .summary-row .batch-note { color: #fff; }
+  @media (min-width: 1024px) { .audit-results-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (min-width: 768px) { .summary-row .audit-source-inputs { grid-template-columns: minmax(0, 3fr) minmax(180px, 1fr); } }
 </style>
 
@@ -1201,7 +1196,7 @@
           <span class="tool-number-badge badge-blue bg-blue-600 text-white">#1</span>
           1. Revisa tus Videos (Enlaces de compra + Aviso legal)
         </h3>
-        <p>Pega hasta 10 links, uno en cada casilla. Revisamos tus enlaces de compra y posibles avisos de #publicidad.</p>
+        <p>Pega los enlaces de tus videos, uno en cada casilla. Revisamos tus enlaces de compra y posibles avisos de #publicidad.</p>
       </div>
       <button
         *ngIf="showPremiumFeatures"
@@ -1236,17 +1231,6 @@
       <p *ngIf="reportDownloadError" class="report-download-error" role="alert">
         {{ reportDownloadError }}
       </p>
-      <div *ngIf="mostrarAlertaUpgrade" class="plan-alert" role="alert">
-        <p>Mejora tu plan a Pro o Agencia para desbloquear más videos y seguir auditando.</p>
-        <button
-          class="plan-alert-button"
-          type="button"
-          [disabled]="isSubscribing"
-          (click)="initiateSubscription()"
-        >
-          {{ isSubscribing ? 'Conectando con Stripe…' : 'Ver Planes de Suscripción' }}
-        </button>
-      </div>
       <div class="audit-source-inputs">
         <div class="video-input-list">
           <div class="video-input-row" *ngFor="let video of videosEntrada; let i = index">
@@ -1259,8 +1243,9 @@
             <button type="button" class="remove-video-button" [disabled]="enviandoVideos"
               [attr.aria-label]="'Quitar video ' + (i + 1)" (click)="quitarVideo(i)">×</button>
           </div>
-          <button type="button" class="add-video-button" [disabled]="enviandoVideos || videosEntrada.length >= 10"
-            (click)="agregarVideo()">+ Agregar otro video (máx. 10)</button>
+          <button type="button" class="add-video-button" [disabled]="enviandoVideos || videosEntrada.length >= maxVideosPorLote"
+            (click)="agregarVideo()">+ Agregar otro enlace</button>
+          <p class="batch-note">Puedes revisar tus videos en lotes de hasta {{ maxVideosPorLote }}; al enviar cada lote, las casillas quedan listas para agregar más.</p>
         </div>
         <button class="audit-button" type="button" [disabled]="enviandoVideos" (click)="iniciarAuditoria()">
           {{ enviandoVideos ? 'Enviando videos…' : 'Analizar mis videos' }}
@@ -1282,6 +1267,7 @@
         Snapchat. X/Twitter, blogs y otras páginas no se pueden analizar como video, pero los
         enlaces web dentro de las descripciones compatibles sí se revisan.
       </p>
+      <div class="audit-results-grid">
       <article
         *ngFor="let tarjeta of auditErrors"
         class="audit-error-card semaphore-card"
@@ -1422,6 +1408,7 @@
         </section>
         </div>
       </article>
+      </div>
       <div *ngIf="showPremiumFeatures" class="dashboard-metrics" aria-label="Desglose de auditorías">
         <article class="dashboard-metric">
           <span aria-hidden="true">🔗</span>

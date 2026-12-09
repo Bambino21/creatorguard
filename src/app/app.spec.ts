@@ -188,6 +188,10 @@ describe('App', () => {
       const inputs = element.querySelector('.audit-source-inputs');
       expect(inputs?.querySelector('input#auditVideoUrl-0')).not.toBeNull();
       expect(inputs?.querySelector('.audit-button')).not.toBeNull();
+      expect(inputs?.querySelector('.add-video-button')?.textContent).toContain('+ Agregar otro enlace');
+      expect(inputs?.querySelector('.batch-note')?.textContent).toContain('lotes de hasta 25');
+      expect(element.querySelector('.audit-results-grid')).not.toBeNull();
+      expect(element.textContent).not.toContain('máx. 10');
     }
     fixture.destroy();
   });
@@ -1237,7 +1241,6 @@ describe('App', () => {
       expect.objectContaining({ userId: 'user-1', url: 'https://www.instagram.com/reel/123', plataforma: 'instagram', status: 'PENDIENTE', tipo: 'linkAuditor' }),
     ]);
     expect(app.videosEntrada).toEqual([{ url: '' }]);
-    expect(app.videosMonitoreados).toBe(3);
     expect(app.mensajeVideos).toContain('Se enviaron 3 videos a revisión');
     fixture.destroy();
   });
@@ -1265,32 +1268,35 @@ describe('App', () => {
       'https://youtu.be/abcdefghijk', 'https://youtu.be/abcdefghijm', '',
     ]);
     const before = fixture.componentInstance.videosEntrada.map(video => video.url);
-    fixture.componentInstance.actualizarVideo(0, Array.from({ length: 10 }, (_, n) => `https://youtu.be/abcdefghij${n}`).join(' '));
+    fixture.componentInstance.actualizarVideo(0, Array.from({ length: 25 }, (_, n) => `https://example.com/${n}`).join(' '));
     expect(fixture.componentInstance.videosEntrada.map(video => video.url)).toEqual(before);
-    expect(fixture.componentInstance.errorVideos).toContain('máximo es 10');
-    while (fixture.componentInstance.videosEntrada.length < 10) {
+    expect(fixture.componentInstance.errorVideos).toContain('25 casillas por lote');
+    while (fixture.componentInstance.videosEntrada.length < 25) {
       add.click();
       fixture.detectChanges();
     }
     expect((root.querySelector('.add-video-button') as HTMLButtonElement).disabled).toBe(true);
     fixture.componentInstance.agregarVideo();
-    expect(fixture.componentInstance.videosEntrada).toHaveLength(10);
+    expect(fixture.componentInstance.videosEntrada).toHaveLength(25);
     fixture.destroy();
   });
 
-  it('accepts ten videos and rejects larger or invalid batches before writing', async () => {
+  it('accepts 25 videos per batch, allows subsequent batches, and rejects invalid input', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const app = fixture.componentInstance;
-    app.videosEntrada = Array.from({ length: 10 }, (_, n) => ({ url: 'https://youtu.be/abcdefghij' + n }));
+    app.videosEntrada = Array.from({ length: 25 }, (_, n) => ({ url: 'https://youtu.be/' + String(n).padStart(11, '0') }));
     await app.iniciarAuditoria();
-    expect(addDocMock).toHaveBeenCalledTimes(10);
-    expect(app.mensajeVideos).toContain('Se enviaron 10 videos');
+    expect(addDocMock).toHaveBeenCalledTimes(25);
+    expect(app.mensajeVideos).toContain('Se enviaron 25 videos');
+    app.videosEntrada = [{ url: 'https://youtu.be/abcdefghijk' }];
+    await app.iniciarAuditoria();
+    expect(addDocMock).toHaveBeenCalledTimes(26);
+    expect(app.videosEntrada).toEqual([{ url: '' }]);
     vi.clearAllMocks();
-    app.videosMonitoreados = 0;
-    app.videosEntrada = Array.from({ length: 11 }, (_, n) => ({ url: 'https://youtu.be/abcdefghij' + n }));
+    app.videosEntrada = Array.from({ length: 26 }, (_, n) => ({ url: 'https://youtu.be/' + String(n).padStart(11, '0') }));
     await app.iniciarAuditoria();
-    expect(app.errorVideos).toContain('hasta 10');
+    expect(app.errorVideos).toContain('hasta 25');
     expect(addDocMock).not.toHaveBeenCalled();
     app.videosEntrada = [{ url: 'https://youtu.be/abcdefghijk' }, { url: 'https://example.com/video' }];
     await app.iniciarAuditoria();
@@ -1299,7 +1305,7 @@ describe('App', () => {
     fixture.destroy();
   });
 
-  it('keeps unsent links after partial failures and plan limits', async () => {
+  it('keeps unsent links after partial failures', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const app = fixture.componentInstance;
@@ -1307,17 +1313,12 @@ describe('App', () => {
     addDocMock.mockResolvedValueOnce({ id: 'one' }).mockRejectedValueOnce(new Error('permission-denied'));
     app.videosEntrada = [{ url: 'https://youtu.be/abcdefghijk' }, { url: 'https://youtu.be/abcdefghijl' }];
     await app.iniciarAuditoria();
-    expect(app.videosMonitoreados).toBe(1);
     expect(app.videosEntrada).toEqual([{ url: 'https://youtu.be/abcdefghijl' }]);
     expect(app.errorVideos).toContain('permission-denied');
     expect(app.mensajeVideos).toContain('Se enviaron 1 video');
     expect(errorSpy).toHaveBeenCalled();
-    app.videosMonitoreados = 9;
-    app.videosEntrada = [{ url: 'https://youtu.be/abcdefghijk' }, { url: 'https://youtu.be/abcdefghijl' }];
     await app.iniciarAuditoria();
-    expect(app.videosEntrada).toEqual([{ url: 'https://youtu.be/abcdefghijl' }]);
-    expect(app.mostrarAlertaUpgrade).toBe(true);
-    expect(app.errorVideos).toContain('límite de tu plan');
+    expect(app.videosEntrada).toEqual([{ url: '' }]);
     fixture.destroy();
   });
 
@@ -1837,26 +1838,4 @@ describe('App', () => {
     fixture.destroy();
   });
 
-  it('should block audits and show an alert when the plan video limit is reached', async () => {
-    const fixture = TestBed.createComponent(App);
-    fixture.detectChanges();
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    fixture.componentInstance.videosMonitoreados = fixture.componentInstance.limiteVideos;
-    fixture.componentInstance.videosEntrada = [{ url: 'https://www.youtube.com/watch?v=abcdefghijk' }];
-
-    await fixture.componentInstance.iniciarAuditoria();
-    fixture.detectChanges();
-
-    expect(warnSpy).toHaveBeenCalledWith(
-      'Límite de plan alcanzado. Haz un Upgrade a Pro para auditar más videos',
-    );
-    expect(fixture.componentInstance.mostrarAlertaUpgrade).toBe(true);
-    expect(fixture.nativeElement.querySelector('[role="alert"]')?.textContent).toContain(
-      'Mejora tu plan a Pro o Agencia para desbloquear más videos y seguir auditando.',
-    );
-    expect(
-      fixture.nativeElement.querySelector('.plan-alert .plan-alert-button')?.textContent,
-    ).toContain('Ver Planes de Suscripción');
-    expect(addDocMock).not.toHaveBeenCalled();
-  });
 });
