@@ -1,0 +1,83 @@
+.dashboard .brand-mark,
+.auth-welcome .auth-welcome-mark {
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  background: linear-gradient(45deg, #22d3ee, #3b82f6, #d946ef);
+  box-shadow: 0 10px 24px rgb(6 182 212 / 30%);
+  color: #fff;
+}
+
+.dashboard .brand-name,
+.auth-welcome .auth-welcome-card h1 {
+  color: #fff;
+  font-size: clamp(30px, 4vw, 40px);
+  font-weight: 900;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+  text-transform: uppercase;
+}
+
+@supports (background-clip: text) {
+  .dashboard .brand-name,
+  .auth-welcome .auth-welcome-card h1 {
+    background: linear-gradient(90deg, #67e8f9, #fff, #fcd34d);
+    background-clip: text;
+    color: transparent;
+  }
+}
+
+.auth-welcome .auth-welcome-card {
+  background: #0f172a;
+  color: #fff;
+  border-color: #475569;
+}
+
+.auth-welcome-card .welcome-copy,
+.auth-welcome-card .demo-login-note {
+  color: #cbd5e1;
+}
+
+.audit-video-input,
+.audit-video-input:focus,
+.contract-form input,
+.contract-form input:focus {
+  background: #fff !important;
+  color: #020617 !important;
+  font-weight: 500 !important;
+}
+
+.video-input-row .audit-video-input::placeholder,
+.contract-form input::placeholder {
+  color: #64748b;
+  opacity: 1;
+}
+
+.video-input-row .audit-video-input.invalid-video-input,
+.video-input-row .audit-video-input.invalid-video-input:focus-visible {
+  border: 2px solid #dc2626 !important;
+  outline: 2px solid #fecaca;
+}
+
+.audit-submit {
+  display: grid;
+  gap: 8px;
+}
+
+.summary-row .audit-submit .batch-error,
+.summary-row .audit-submit .batch-success {
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.summary-row .audit-submit .batch-error {
+  background: #fff1f2;
+  color: #9f1239;
+}
+
+.summary-row .audit-submit .batch-success {
+  background: #ecfdf5;
+  color: #065f46;
+}

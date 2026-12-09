@@ -1300,7 +1300,66 @@ describe('App', () => {
     expect(addDocMock).not.toHaveBeenCalled();
     app.videosEntrada = [{ url: 'https://youtu.be/abcdefghijk' }, { url: 'https://example.com/video' }];
     await app.iniciarAuditoria();
-    expect(app.errorVideos).toContain('https://example.com/video');
+    expect(app.errorVideos).toContain('casilla #2');
+    expect(addDocMock).not.toHaveBeenCalled();
+    fixture.destroy();
+  });
+
+  it('splits adjacent URLs and identifies invalid field numbers in the visible form', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    const input = root.querySelector('.audit-video-input') as HTMLInputElement;
+    const paste = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, 'clipboardData', { value: {
+      getData: () => 'https://youtu.be/abcdefghijkHTTPS://youtu.be/abcdefghijl https://youtu.be/short',
+    } });
+    input.dispatchEvent(paste);
+    fixture.detectChanges();
+    expect(fixture.componentInstance.videosEntrada.map(video => video.url)).toEqual([
+      'https://youtu.be/abcdefghijk', 'HTTPS://youtu.be/abcdefghijl', 'https://youtu.be/short',
+    ]);
+    (root.querySelector('.audit-button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(root.querySelector('#video-batch-error')?.textContent).toContain('casilla #3');
+    const inputs = root.querySelectorAll<HTMLInputElement>('.audit-video-input');
+    expect(inputs[2].getAttribute('aria-invalid')).toBe('true');
+    expect(inputs[2].classList.contains('invalid-video-input')).toBe(true);
+    expect(inputs[0].getAttribute('aria-invalid')).toBeNull();
+    expect(addDocMock).not.toHaveBeenCalled();
+    inputs[2].value = 'https://youtu.be/abcdefghijm';
+    inputs[2].dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(root.querySelector('#video-batch-error')).toBeNull();
+    expect(root.querySelector('.invalid-video-input')).toBeNull();
+    (root.querySelector('.audit-button') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(addDocMock).toHaveBeenCalledTimes(3);
+    expect(root.querySelector('.batch-success')?.textContent).toContain('✓ Se enviaron 3 videos');
+    expect(fixture.componentInstance.videosEntrada).toEqual([{ url: '' }]);
+    fixture.destroy();
+  });
+
+  it('splits adjacent URLs on input and keeps remaining invalid field numbers current', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const app = fixture.componentInstance;
+    const input = fixture.nativeElement.querySelector('.audit-video-input') as HTMLInputElement;
+    input.value = 'https://youtu.be/abcdefghijkhttps://youtu.be/abcdefghijl';
+    input.dispatchEvent(new Event('input'));
+    expect(app.videosEntrada.map(video => video.url)).toEqual([
+      'https://youtu.be/abcdefghijk', 'https://youtu.be/abcdefghijl',
+    ]);
+    app.videosEntrada = [{ url: '' }, { url: 'https://example.com/a' }, { url: 'bad' }];
+    await app.iniciarAuditoria();
+    expect(app.errorVideos).toContain('#2, #3');
+    app.actualizarVideo(1, 'https://youtu.be/abcdefghijk');
+    expect(app.errorVideos).toContain('casilla #3');
+    expect([...app.casillasInvalidas]).toEqual([2]);
+    app.quitarVideo(0);
+    expect(app.errorVideos).toContain('casilla #2');
+    expect([...app.casillasInvalidas]).toEqual([1]);
     expect(addDocMock).not.toHaveBeenCalled();
     fixture.destroy();
   });

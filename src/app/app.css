@@ -309,16 +309,18 @@
   flex: 1 1 0;
 }
 
-.audit-video-input::placeholder {
-  color: rgb(226 232 240 / 68%);
-}
-
 .audit-platform-select:focus-visible,
 .audit-video-input:focus-visible {
   border-color: #a5b4fc;
   outline: none;
   background: rgb(15 23 42 / 96%);
   box-shadow: 0 0 0 3px rgb(129 140 248 / 22%);
+}
+
+.audit-video-input:-webkit-autofill,
+.contract-form input:-webkit-autofill {
+  -webkit-text-fill-color: #020617;
+  box-shadow: inset 0 0 0 1000px #fff;
 }
 
 .account-photo {

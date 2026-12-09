@@ -153,7 +153,7 @@ interface LegalDisclosureAssessment {
 @Component({
   selector: 'app-root',
   imports: [DatePipe, DecimalPipe, FormsModule, NgClass, NgFor, NgIf, NgTemplateOutlet],
-  styleUrl: './app.css',
+  styleUrls: ['./app.css', './app-brand.css'],
   templateUrl: './app.html',
 })
 export class App implements OnInit, OnDestroy {
@@ -167,6 +167,7 @@ export class App implements OnInit, OnDestroy {
   enviandoVideos = false;
   mensajeVideos = '';
   errorVideos = '';
+  casillasInvalidas = new Set<number>();
 
   private readonly changeDetector = inject(ChangeDetectorRef);
   private unsubscribeAuthListener?: AuthUnsubscribe;
@@ -1605,12 +1606,13 @@ export class App implements OnInit, OnDestroy {
     if (this.enviandoVideos) return;
     this.videosEntrada.splice(index, 1);
     if (!this.videosEntrada.length) this.videosEntrada.push({ url: '' });
-    this.errorVideos = '';
+    if (this.casillasInvalidas.size) this.validarCasillasVideo();
+    else this.errorVideos = '';
   }
 
   actualizarVideo(index: number, valor: string): void {
     if (this.enviandoVideos) return;
-    const partes = valor.trim().split(/\s+/).filter(Boolean);
+    const partes = valor.trim().split(/\s+|(?=https?:\/\/)/i).filter(Boolean);
     const cantidad = Math.max(1, partes.length);
     if (this.videosEntrada.length - 1 + cantidad > this.maxVideosPorLote) {
       this.errorVideos = `No se agregaron esos enlaces: puedes usar hasta ${this.maxVideosPorLote} casillas por lote. Pega menos enlaces o envía otro lote.`;
@@ -1621,7 +1623,8 @@ export class App implements OnInit, OnDestroy {
     } else {
       this.videosEntrada.splice(index, 1, ...partes.map((url) => ({ url })));
     }
-    this.errorVideos = '';
+    if (this.casillasInvalidas.size) this.validarCasillasVideo();
+    else this.errorVideos = '';
   }
 
   escribirVideo(index: number, input: HTMLInputElement): void {
@@ -1640,6 +1643,18 @@ export class App implements OnInit, OnDestroy {
     this.actualizarVideo(index, input.value.slice(0, inicio) + texto + input.value.slice(fin));
   }
 
+  private validarCasillasVideo(): boolean {
+    this.casillasInvalidas.clear();
+    this.videosEntrada.forEach((video, index) => {
+      if (video.url.trim() && !plataformaVideo(video.url.trim())) this.casillasInvalidas.add(index);
+    });
+    const numeros = [...this.casillasInvalidas].map((index) => `#${index + 1}`).join(', ');
+    this.errorVideos = this.casillasInvalidas.size
+      ? `Revisa ${this.casillasInvalidas.size === 1 ? 'la casilla' : 'las casillas'} ${numeros}: el enlace parece incompleto, inválido o no admitido.`
+      : '';
+    return this.casillasInvalidas.size === 0;
+  }
+
   async iniciarAuditoria(): Promise<void> {
     if (this.enviandoVideos) return;
     if (!this.usuarioActual) {
@@ -1651,6 +1666,7 @@ export class App implements OnInit, OnDestroy {
     const urls = this.videosEntrada.map((video) => video.url.trim()).filter(Boolean);
     this.errorVideos = '';
     this.mensajeVideos = '';
+    this.casillasInvalidas.clear();
     if (!urls.length) {
       window.alert('Ingresa la URL del canal o video que deseas auditar.');
       return;
@@ -1659,11 +1675,7 @@ export class App implements OnInit, OnDestroy {
       this.errorVideos = `Puedes enviar hasta ${this.maxVideosPorLote} enlaces por lote.`;
       return;
     }
-    const invalidas = urls.filter((url) => !plataformaVideo(url));
-    if (invalidas.length) {
-      this.errorVideos = `Revisa estos enlaces no válidos o no admitidos: ${invalidas.join(', ')}`;
-      return;
-    }
+    if (!this.validarCasillasVideo()) return;
 
     const userId = this.usuarioActual.uid;
     const pendientes = [...urls];
@@ -1685,7 +1697,7 @@ export class App implements OnInit, OnDestroy {
         pendientes.shift();
         enviados += 1;
         this.videosEntrada = pendientes.length ? pendientes.map((url) => ({ url })) : [{ url: '' }];
-        this.mensajeVideos = `Se enviaron ${enviados} ${enviados === 1 ? 'video' : 'videos'} a revisión. Los resultados aparecerán abajo cuando termine el análisis.`;
+        this.mensajeVideos = `✓ Se enviaron ${enviados} ${enviados === 1 ? 'video' : 'videos'} a revisión. Los resultados aparecerán abajo cuando termine el análisis.`;
         this.changeDetector.markForCheck();
       }
     } catch (error: unknown) {

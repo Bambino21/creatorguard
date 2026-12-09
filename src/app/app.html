@@ -922,13 +922,7 @@
             stroke-width="1.8"
             stroke-linejoin="round"
           />
-          <path
-            d="m9 12 2 2 4-4"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
+          <path d="m10 9 5 3-5 3V9Z" fill="currentColor" />
         </svg>
       </span>
       <div>
@@ -1237,6 +1231,9 @@
             <label [for]="'auditVideoUrl-' + i">#{{ i + 1 }}</label>
             <input #videoInput [id]="'auditVideoUrl-' + i" class="audit-video-input" type="text"
               [value]="video.url" [disabled]="enviandoVideos"
+              [class.invalid-video-input]="casillasInvalidas.has(i)"
+              [attr.aria-invalid]="casillasInvalidas.has(i) ? 'true' : null"
+              [attr.aria-describedby]="casillasInvalidas.has(i) ? 'video-batch-error' : null"
               [attr.aria-label]="'Enlace del video ' + (i + 1)"
               placeholder="Pega el enlace de tu video"
               (input)="escribirVideo(i, videoInput)" (paste)="pegarVideos($event, i)" />
@@ -1247,21 +1244,23 @@
             (click)="agregarVideo()">+ Agregar otro enlace</button>
           <p class="batch-note">Puedes revisar tus videos en lotes de hasta {{ maxVideosPorLote }}; al enviar cada lote, las casillas quedan listas para agregar más.</p>
         </div>
-        <button class="audit-button" type="button" [disabled]="enviandoVideos" (click)="iniciarAuditoria()">
-          {{ enviandoVideos ? 'Enviando videos…' : 'Analizar mis videos' }}
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path
-              d="M5 12h14m-6-6 6 6-6 6"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
-        </button>
+        <div class="audit-submit">
+          <p *ngIf="errorVideos" id="video-batch-error" class="batch-error" role="alert">{{ errorVideos }}</p>
+          <p *ngIf="mensajeVideos" class="batch-success" role="status" aria-live="polite">{{ mensajeVideos }}</p>
+          <button class="audit-button" type="button" [disabled]="enviandoVideos" (click)="iniciarAuditoria()">
+            {{ enviandoVideos ? 'Enviando videos…' : 'Analizar mis videos' }}
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M5 12h14m-6-6 6 6-6 6"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+        </div>
       </div>
-      <p *ngIf="mensajeVideos" role="status" aria-live="polite">{{ mensajeVideos }}</p>
-      <p *ngIf="errorVideos" class="batch-error" role="alert">{{ errorVideos }}</p>
       <p class="tool-supported-note">
         <strong>Videos que podemos revisar:</strong> YouTube, TikTok, Instagram, Facebook y
         Snapchat. X/Twitter, blogs y otras páginas no se pueden analizar como video, pero los
@@ -1546,7 +1545,7 @@
     <div class="welcome-page-content">
     <ng-container *ngTemplateOutlet="salesHero"></ng-container>
     <section class="auth-welcome-card" aria-labelledby="auth-welcome-title">
-      <span class="auth-welcome-mark" aria-hidden="true">V</span>
+      <span class="auth-welcome-mark" aria-hidden="true"><svg width="30" height="30" viewBox="0 0 24 24" fill="none"><path d="M12 3.5 19 6v5.3c0 4.3-2.8 7.6-7 9.2-4.2-1.6-7-4.9-7-9.2V6l7-2.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m10 9 5 3-5 3V9Z" fill="currentColor"/></svg></span>
       <p class="eyebrow">Protege tus colaboraciones</p>
       <h1 id="auth-welcome-title">Vidoo</h1>
       <p>Tus videos ganando dinero y sin multas</p>
@@ -1595,7 +1594,7 @@
 <ng-template #authLoading>
   <main class="auth-welcome" role="status" aria-live="polite">
     <section class="auth-welcome-card">
-      <span class="auth-welcome-mark" aria-hidden="true">V</span>
+      <span class="auth-welcome-mark" aria-hidden="true"><svg width="30" height="30" viewBox="0 0 24 24" fill="none"><path d="M12 3.5 19 6v5.3c0 4.3-2.8 7.6-7 9.2-4.2-1.6-7-4.9-7-9.2V6l7-2.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m10 9 5 3-5 3V9Z" fill="currentColor"/></svg></span>
       <h1>Vidoo</h1>
       <p class="welcome-copy">Verificando tu sesión…</p>
     </section>
