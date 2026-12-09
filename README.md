@@ -89,6 +89,10 @@ npm run start:bot
 El worker revisa los videos procesados cada siete días por defecto. Configura
 `LINK_AUDITOR_RECHECK_INTERVAL_MS` para cambiar ese intervalo; los contratos
 nuevos requieren la URL del video patrocinado y se verifican al vencer.
+Al entrar al panel y enviar videos o contratos, el cliente consulta `/health` en
+la API configurada para intentar despertarla sin bloquear la interfaz. Esta llamada
+no inicia el worker independiente: debe estar desplegado y activo por separado
+para procesar las solicitudes pendientes.
 
 Price Watchdog acepta enlaces de afiliados y URL con parámetros de seguimiento:
 resuelve redirecciones públicas y normaliza los enlaces de Amazon y Mercado Libre.

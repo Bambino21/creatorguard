@@ -1073,6 +1073,15 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('.demo-login-button')?.textContent).toContain(
       'Entrar con Correo / Demo',
     );
+    expect(fixture.nativeElement.querySelector('.google-login-note')?.textContent).toContain(
+      'Recomendado: usa Google para guardar tu historial',
+    );
+    expect(fixture.nativeElement.querySelector('.demo-login-note')?.textContent).toContain(
+      'al cerrar sesión pierdes el acceso a los datos de prueba',
+    );
+    expect(fixture.nativeElement.querySelector('.demo-login-note')?.textContent).toContain(
+      'Los registros de prueba no se borran automáticamente',
+    );
     expect(fixture.nativeElement.querySelector('.dashboard')).toBeNull();
     fixture.destroy();
   });
@@ -1104,6 +1113,8 @@ describe('App', () => {
     expect(
       fixture.nativeElement.querySelectorAll('#dashboard-quick-guide .guide-how-to'),
     ).toHaveLength(2);
+    expect(quickGuide?.querySelector('.guide-blue')?.textContent).toContain('¿Cómo se usa esta herramienta?');
+    expect(quickGuide?.querySelector('.guide-amber')?.textContent).toContain('¿Cómo se usa esta herramienta?');
     fixture.componentInstance.toggleQuickGuide();
     fixture.detectChanges();
     expect(quickGuide?.hidden).toBe(true);
@@ -1119,10 +1130,59 @@ describe('App', () => {
     fixture.detectChanges();
     const guide: HTMLElement = fixture.nativeElement.querySelector('.auth-welcome .product-guide');
     expect(guide.querySelectorAll('.guide-card')).toHaveLength(2);
+    expect(guide.querySelector('.guide-card.guide-blue')).not.toBeNull();
+    expect(guide.querySelector('.guide-card.guide-amber')).not.toBeNull();
     expect(guide.textContent).toContain('1. Revisa tus Videos');
     expect(guide.textContent).toContain('2. Control de Patrocinios');
     expect(guide.textContent).toContain('#publicidad');
     expect(guide.querySelectorAll('.guide-how-to ol li')).toHaveLength(6);
+    fixture.destroy();
+  });
+
+  it('wakes the configured backend on panel entry, video submission and contract registration without waiting', async () => {
+    const fetchMock = vi.fn(() => new Promise<Response>(() => {}));
+    vi.stubGlobal('fetch', fetchMock);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const app = fixture.componentInstance;
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenLastCalledWith('/health', expect.objectContaining({
+      cache: 'no-store',
+      signal: expect.any(AbortSignal),
+    }));
+
+    app.videosEntrada = [{ url: 'https://youtu.be/abcdefghijk' }];
+    await app.iniciarAuditoria();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(addDocMock).toHaveBeenCalledTimes(1);
+    expect(app.mensajeVideos).toContain('45 segundos o más');
+
+    app.brandName = 'Acme';
+    app.brandDealAmount = 100;
+    app.brandDealStartDate = '2026-01-01';
+    app.brandDealEndDate = '2026-12-01';
+    app.brandDealVideoUrl = 'https://youtu.be/abcdefghijk';
+    await app.crearContrato();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(addDocMock).toHaveBeenCalledTimes(2);
+    fixture.destroy();
+  });
+
+  it('reports background wake failures only to the console and keeps submissions working', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 503 });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubGlobal('fetch', fetchMock);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const app = fixture.componentInstance;
+    app.videosEntrada = [{ url: 'https://youtu.be/abcdefghijk' }];
+    await app.iniciarAuditoria();
+    await Promise.resolve();
+    expect(warn).toHaveBeenCalled();
+    expect(addDocMock).toHaveBeenCalledOnce();
+    expect(app.errorVideos).toBe('');
+    expect(app.mensajeVideos).toContain('✓ Se enviaron 1 video');
+    warn.mockRestore();
     fixture.destroy();
   });
 

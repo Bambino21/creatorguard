@@ -353,6 +353,7 @@ export class App implements OnInit, OnDestroy {
         if (usuario) {
           if (previousUserId !== usuario.uid) {
             this.detenerListenersDeFirestore();
+            this.wakeBackendServer();
           }
           this.iniciarListenersDeFirestore();
         } else {
@@ -372,6 +373,17 @@ export class App implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     this.unsubscribeAuthListener?.();
     this.detenerListenersDeFirestore();
+  }
+
+  wakeBackendServer(): void {
+    void fetch(`${this.apiBaseUrl}/health`, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(90_000),
+    }).then((response) => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    }).catch((error: unknown) => {
+      console.warn('No se pudo activar el servidor en segundo plano:', error);
+    });
   }
 
   async loginConGoogle(): Promise<void> {
@@ -780,6 +792,7 @@ export class App implements OnInit, OnDestroy {
   }
 
   async crearContrato(): Promise<void> {
+    this.wakeBackendServer();
     const currentUserId = this.usuarioActual?.uid;
     if (!currentUserId) {
       this.brandDealError = 'Inicia sesión antes de registrar un contrato.';
@@ -1657,6 +1670,7 @@ export class App implements OnInit, OnDestroy {
 
   async iniciarAuditoria(): Promise<void> {
     if (this.enviandoVideos) return;
+    this.wakeBackendServer();
     if (!this.usuarioActual) {
       console.error('No se puede iniciar la auditoría sin una sesión autenticada.');
       window.alert('Inicia sesión antes de comenzar una auditoría.');
@@ -1697,7 +1711,7 @@ export class App implements OnInit, OnDestroy {
         pendientes.shift();
         enviados += 1;
         this.videosEntrada = pendientes.length ? pendientes.map((url) => ({ url })) : [{ url: '' }];
-        this.mensajeVideos = `✓ Se enviaron ${enviados} ${enviados === 1 ? 'video' : 'videos'} a revisión. Los resultados aparecerán abajo cuando termine el análisis.`;
+        this.mensajeVideos = `✓ Se enviaron ${enviados} ${enviados === 1 ? 'video' : 'videos'} a revisión. Los resultados aparecerán abajo cuando termine el análisis. Si el servidor estaba en reposo, el primer análisis puede tardar unos 45 segundos o más en arrancar.`;
         this.changeDetector.markForCheck();
       }
     } catch (error: unknown) {

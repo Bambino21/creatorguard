@@ -81,3 +81,33 @@
   background: #ecfdf5;
   color: #065f46;
 }
+
+.product-guide .guide-card.guide-blue,
+.product-guide .guide-card.guide-amber {
+  background: #fff;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  border-top: 8px solid #2563eb;
+  box-shadow: 0 20px 25px -5px rgb(0 0 0 / 25%);
+}
+
+.product-guide .guide-card.guide-amber {
+  border-top-color: #f59e0b;
+}
+
+.product-guide .guide-card h3,
+.product-guide .guide-card .guide-how-to summary {
+  color: #0f172a;
+}
+
+.product-guide .guide-card p,
+.product-guide .guide-card .guide-how-to ol {
+  color: #334155;
+}
+
+.auth-welcome-card .google-login-note {
+  margin: -8px 0 0;
+  color: #a7f3d0;
+  font-size: 13px;
+  font-weight: 700;
+}

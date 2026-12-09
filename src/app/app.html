@@ -1574,6 +1574,7 @@
         </svg>
         Continuar con Google
       </button>
+      <p class="google-login-note">Recomendado: usa Google para guardar tu historial.</p>
       <button
         class="demo-login-button"
         type="button"
@@ -1583,7 +1584,8 @@
         {{ isStartingDemoSession ? 'Iniciando sesión demo…' : 'Entrar con Correo / Demo' }}
       </button>
       <p class="demo-login-note">
-        El acceso demo crea un usuario anónimo de Firebase con UID propio.
+        Modo prueba temporal: al cerrar sesión pierdes el acceso a los datos de prueba. Usa Google para guardar tu historial.
+        Los registros de prueba no se borran automáticamente.
       </p>
     </section>
     <ng-container *ngTemplateOutlet="productGuide"></ng-container>
