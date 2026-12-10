@@ -510,7 +510,8 @@
   }
 
   .contract-form button,
-  .contract-actions button {
+  .contract-actions button,
+  .contract-actions .contract-studio {
     min-height: 38px;
     padding: 8px 12px;
     border: 0;
@@ -942,17 +943,17 @@
         *ngIf="isAdminUser"
         class="preview-mode-toggle"
         type="button"
-        [attr.aria-pressed]="showPremiumFeatures"
-        [attr.aria-label]="
-          'Alternar vista previa de funciones Premium. Vista actual: ' +
-          (showPremiumFeatures ? 'Premium' : 'Gratis')
-        "
+        [attr.aria-label]="'Cambiar vista simulada. Plan actual: ' + displayedPlan"
         (click)="togglePremiumPreview()"
     >
-        <span>👁️ Simular vista: Gratis / Premium</span>
+        <span>👁️ Simular vista: Gratis ($0) / Creador ($99) / Pro ($249)</span>
         <span class="preview-mode-status">
-          Vista actual: {{ showPremiumFeatures ? 'Premium' : 'Gratis' }}
+          Vista actual: {{ displayedPlan === 'free' ? 'Gratis' : displayedPlan === 'creator' ? 'Creador' : 'Pro' }}
         </span>
+    </button>
+    <button class="quick-guide-toggle" type="button" aria-controls="scheduled-alerts"
+      [attr.aria-expanded]="centroAlertasAbierto" (click)="centroAlertasAbierto = !centroAlertasAbierto">
+      🔔 Centro de Alertas ({{ alertasSinLeer }} sin leer)
     </button>
     <div class="account">
       <span class="account-label">{{ usuarioActual.displayName || usuarioActual.email }}</span>
@@ -970,6 +971,16 @@
       <button class="logout-button" type="button" (click)="logout()">Cerrar sesión</button>
     </div>
   </header>
+
+  <section id="scheduled-alerts" *ngIf="centroAlertasAbierto" class="alerts-panel" aria-label="Centro de Alertas">
+    <p *ngIf="centroAlertasError" role="alert">{{ centroAlertasError }}</p>
+    <p *ngIf="!centroAlertasError && !alertasProgramadas.length">Aún no tienes avisos nuevos.</p>
+    <article *ngFor="let alerta of alertasProgramadas" class="creator-alert" [class.unread]="!alerta.leida">
+      <p>{{ alerta.mensaje }}</p>
+      <time>{{ alerta.createdAt.toDate() | date: 'short' }}</time>
+      <button *ngIf="!alerta.leida" type="button" (click)="leerAlertaProgramada(alerta.id)">Marcar como leído</button>
+    </article>
+  </section>
 
   <ng-container *ngTemplateOutlet="salesHero"></ng-container>
 
@@ -1042,6 +1053,7 @@
       2. Control de Patrocinios (No regales publicidad gratis)
     </h3>
     <p>Anota qué marca te pagó, cuánto te pagó y cuándo termina el contrato. Cuando venza, revisamos tu video y te avisamos del resultado.</p>
+    <p>Contratos activos: {{ contratosActivos }} de {{ limiteContratosActivos }} disponibles en tu plan</p>
     <section class="contract-follow-up" aria-labelledby="contract-follow-up-title">
       <h4 id="contract-follow-up-title">¿Cómo funciona el seguimiento de tus contratos?</h4>
       <ol>
@@ -1103,8 +1115,25 @@
       <p *ngIf="brandDealError" class="contract-form-error contract-wide" role="alert">
         {{ brandDealError }}
       </p>
-      <button type="button" (click)="crearContrato()">Registrar contrato</button>
+      <button type="button" [disabled]="guardandoContratos" (click)="crearContrato()">Registrar contrato</button>
     </div>
+    <button type="button" (click)="importacionAbierta = !importacionAbierta"
+      [attr.aria-expanded]="importacionAbierta">Importar varios contratos de golpe</button>
+    <section *ngIf="importacionAbierta" aria-label="Importar contratos">
+      <p *ngIf="displayedPlan === 'free'">Disponible en los planes Creador y Pro.</p>
+      <p>Pega una fila por contrato: Marca | Monto | Inicio | Vencimiento | URL. Usa fechas AAAA-MM-DD.</p>
+      <label for="contract-import">Contratos para importar</label>
+      <textarea id="contract-import" name="contratosImportados" [(ngModel)]="contratosImportados"
+        rows="5" [disabled]="guardandoContratos"></textarea>
+      <label>O selecciona un archivo CSV o TXT
+        <input type="file" accept=".csv,.txt,text/csv,text/plain" (change)="leerArchivoContratos($event)"
+          [disabled]="guardandoContratos" />
+      </label>
+      <button type="button" (click)="descargarPlantillaContratos()">Descargar plantilla de ejemplo (.csv)</button>
+      <button type="button" [disabled]="guardandoContratos || displayedPlan === 'free'"
+        (click)="importarContratos()">Guardar contratos</button>
+      <p *ngIf="mensajeContratos" role="status">{{ mensajeContratos }}</p>
+    </section>
 
     <ng-container *ngTemplateOutlet="alertsPanel"></ng-container>
     <p *ngIf="mensajeRevisionContrato" class="contract-review-message" role="status">{{ mensajeRevisionContrato }}</p>
@@ -1145,6 +1174,13 @@
           <p *ngIf="!contrato.videoUrl">Contrato anterior sin URL de video registrada.</p>
         </div>
         <div class="contract-actions">
+          <a *ngIf="enlaceYouTubeStudio(contrato.videoUrl) as studioUrl"
+            class="contract-studio" [href]="studioUrl" target="_blank" rel="noopener noreferrer">
+            Abrir en YouTube Studio
+          </a>
+          <button *ngIf="showPremiumFeatures" type="button"
+            [disabled]="!hasPremiumAccess || contratosDescargando.has(contrato.id)"
+            (click)="descargarComprobante(contrato)">Comprobante PDF para la marca</button>
           <button *ngIf="contrato.status !== 'completed'" type="button"
             [disabled]="!contrato.videoUrl || contratosEnRevision.has(contrato.id)"
             (click)="revisarContratoAhora(contrato.id)">🔍 Revisar si sigue el link ahora</button>
@@ -1176,10 +1212,9 @@
 
   <section *ngIf="!showPremiumFeatures" class="premium-upsell" aria-labelledby="premium-title">
     <div>
-      <p class="eyebrow">Vidoo Premium</p>
-      <h3 id="premium-title">Vidoo Premium</h3>
-      <p>Desbloquea la descarga del Reporte Ejecutivo PDF y el desglose de auditorías. Confirma el precio y las condiciones en la página de pago.</p>
-      <p>La revisión periódica de videos y las alertas de contratos también están disponibles sin Premium; dependen de que el servicio de monitoreo esté activo.</p>
+      <p class="eyebrow">Planes Vidoo</p>
+      <h3 id="premium-title">Elige el plan para ti</h3>
+      <p>Gratis: $0 MXN. Creador: $99 MXN al mes. Pro: $249 MXN al mes. Confirma el precio y las condiciones en la página de pago.</p>
       <p *ngIf="subscriptionError" class="subscription-error" role="alert">
         {{ subscriptionError }}
       </p>
@@ -1188,10 +1223,12 @@
       class="plan-alert-button"
       type="button"
       [disabled]="isSubscribing"
-      (click)="initiateSubscription()"
+      (click)="initiateSubscription('creator')"
     >
-      {{ isSubscribing ? 'Conectando con Stripe…' : 'Suscribirse a Premium' }}
+      {{ isSubscribing ? 'Conectando con Stripe…' : 'Elegir Creador · $99/mes' }}
     </button>
+    <button class="plan-alert-button" type="button" [disabled]="isSubscribing"
+      (click)="initiateSubscription('pro')">Elegir Pro · $249/mes</button>
   </section>
 
   <section
@@ -1218,6 +1255,43 @@
       <button *ngIf="!showPremiumFeatures" class="report-button" type="button" disabled>
         Reporte PDF · Premium
       </button>
+    </div>
+    <div class="color-guide" aria-labelledby="mass-audit-title">
+      <h4 id="mass-audit-title">Revisa varios enlaces</h4>
+      <div role="group" aria-label="Elige qué quieres revisar">
+        <button type="button" [attr.aria-pressed]="massAuditKind === 'channel'"
+          [disabled]="massAuditRunning" (click)="massAuditKind = 'channel'">Canal de YouTube (hasta 50 videos)</button>
+        <button type="button" [attr.aria-pressed]="massAuditKind === 'link-in-bio'"
+          [disabled]="massAuditRunning" (click)="massAuditKind = 'link-in-bio'">Link en Bio (Instagram / TikTok)</button>
+        <button type="button" [attr.aria-pressed]="massAuditKind === 'batch'"
+          [disabled]="massAuditRunning" (click)="massAuditKind = 'batch'">Pegar varios videos (5 redes: YouTube, TikTok, Instagram, Facebook y Snapchat)</button>
+      </div>
+      <label for="mass-audit-input">{{ massAuditKind === 'batch' ? 'Pega los enlaces de tus videos' : 'Pega el enlace de tu página o canal' }}</label>
+      <textarea id="mass-audit-input" name="massAuditInput" [(ngModel)]="massAuditInput"
+        [disabled]="massAuditRunning" rows="4" placeholder="https://..."></textarea>
+      <label *ngIf="showPremiumFeatures">
+        <input type="checkbox" name="massAuditAutomatic" [(ngModel)]="massAuditAutomatic"
+          [disabled]="massAuditRunning || !hasPremiumAccess" />
+        Vigilar automáticamente cada semana
+      </label>
+      <p *ngIf="massAuditError" role="alert">{{ massAuditError }}</p>
+      <p *ngIf="massAuditRunning" role="status">Estamos revisando tus enlaces. Esto puede tardar unos minutos.</p>
+      <progress *ngIf="massAuditRunning" aria-label="Revisión en curso"></progress>
+      <button type="button" [disabled]="massAuditRunning" (click)="runMassAudit()">Analizar enlaces</button>
+      <section *ngIf="massAuditReport as report" aria-label="Resumen de la revisión">
+        <h4>Resumen de tu revisión</h4>
+        <p>Videos/enlaces analizados: {{ report.analyzed }} · Sanos: {{ report.healthy }} ·
+          Rotos o agotados: {{ report.broken }} · Sin aviso legal: {{ report.withoutDisclosure }}</p>
+        <article *ngFor="let item of report.items">
+          <strong>{{ item.url }}</strong>
+          <p *ngIf="item.error">{{ item.error }}</p>
+          <p *ngIf="item.legalRisk">Revisa si necesitas añadir un aviso de publicidad.</p>
+          <p *ngFor="let link of item.links">
+            {{ link.url }}:
+            {{ link.status === 'ok' ? 'Sano' : link.status === 'roto' ? 'Roto' : link.status === 'agotado' ? 'Agotado' : 'No se pudo comprobar' }}
+          </p>
+        </article>
+      </section>
     </div>
     <div class="audit-actions">
       <div class="color-guide" aria-label="Guía de colores de resultados de video">

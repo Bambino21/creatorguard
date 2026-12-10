@@ -1,11 +1,13 @@
 const REQUIRED_DISCLOSURES: RegExp[] = [
   /#ads?\b/,
   /#patrocinad[oa]s?\b/,
+  /\bpatrocinad[oa]s?\b/,
   /#patrocinio\b/,
   /#publicidad(?:pagada)?\b/,
   /\bpublicidad(?:\s+pagada)?\b/,
   /#promo\b/,
   /paid\s+partnership\b/,
+  /\bcolaboraci[oó]n\s+pagada\b/,
   /#sponsored\b/,
   /#anuncio\b/,
   /#colab\b/,

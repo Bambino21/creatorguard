@@ -179,6 +179,199 @@ describe('App', () => {
     }).compileComponents();
   });
 
+  it('sends a mass review to the selected endpoint and displays the returned report', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const app = fixture.componentInstance;
+    app.massAuditKind = 'batch';
+    app.massAuditInput = 'https://youtu.be/abcdefghijk, https://youtu.be/01234567890';
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        report: {
+          analyzed: 2, healthy: 0, broken: 1, withoutDisclosure: 1,
+          items: [{ url: 'https://youtu.be/abcdefghijk', error: null, legalRisk: true,
+            links: [{ url: 'https://shop.example/item', status: 'roto' }] }],
+        },
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await app.runMassAudit();
+    fixture.detectChanges();
+    expect(fetchMock).toHaveBeenCalledWith('/api/audit/batch', expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({
+        urls: ['https://youtu.be/abcdefghijk', 'https://youtu.be/01234567890'], automatic: false,
+      }),
+    }));
+    expect(fixture.nativeElement.textContent).toContain('Rotos o agotados: 1');
+    expect(fixture.nativeElement.textContent).toContain('https://shop.example/item');
+    fixture.destroy();
+  });
+
+  it('shows review errors and does not treat an incomplete response as a success', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const app = fixture.componentInstance;
+    app.massAuditInput = 'https://example.com/';
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true, json: async () => ({ report: { analyzed: 0 } }),
+    }));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await app.runMassAudit();
+    expect(app.massAuditReport).toBeNull();
+    expect(app.massAuditError).toContain('resultado incompleto');
+    error.mockRestore();
+    fixture.destroy();
+  });
+
+  it.each([
+    ['channel', '/api/audit/channel', 'https://www.youtube.com/@creator'],
+    ['link-in-bio', '/api/audit/link-in-bio', 'https://example.com/bio'],
+  ] as const)('sends the %s request to its corresponding endpoint', async (kind, path, url) => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    fixture.componentInstance.massAuditKind = kind;
+    fixture.componentInstance.massAuditInput = url;
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ report: { analyzed: 0, healthy: 0, broken: 0, withoutDisclosure: 0, items: [] } }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await fixture.componentInstance.runMassAudit();
+    expect(fetchMock).toHaveBeenCalledWith(path, expect.objectContaining({
+      body: JSON.stringify({ url, automatic: false }),
+    }));
+    fixture.destroy();
+  });
+
+  it('shows unread scheduled alerts and marks them in the user subcollection', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    expect(collectionMock).toHaveBeenCalledWith(firestoreInstance, 'users', 'user-1', 'alerts');
+    const reference = collectionMock.mock.results.find(
+      (_, index) => collectionMock.mock.calls[index]?.[1] === 'users',
+    )?.value;
+    const listener = onSnapshotMock.mock.calls.find(([ref]) => ref === reference)?.[1];
+    expect(listener).toBeDefined();
+    listener?.({ docs: [{
+      id: 'notice-1',
+      data: () => ({ mensaje: 'Tu contrato vence hoy.', leida: false, createdAt: Timestamp.now() }),
+    }] });
+    fixture.componentInstance.centroAlertasAbierto = true;
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('1 sin leer');
+    expect(fixture.nativeElement.textContent).toContain('Tu contrato vence hoy.');
+    await fixture.componentInstance.leerAlertaProgramada('notice-1');
+    expect(docMock).toHaveBeenCalledWith(firestoreInstance, 'users', 'user-1', 'alerts', 'notice-1');
+    expect(updateDocMock).toHaveBeenCalledWith(expect.anything(), { leida: true });
+    fixture.destroy();
+  });
+
+  it('shows the contract count and plan-specific limit', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Contratos activos: 0 de 3 disponibles en tu plan');
+    const listener = onSnapshotMock.mock.calls.find(([reference]) => reference.name === 'mock-document')?.[1];
+    listener?.({ exists: () => true, data: () => ({ subscriptionStatus: 'active', plan: 'creator' }) });
+    expect(fixture.nativeElement.textContent).toContain('Contratos activos: 0 de 25 disponibles en tu plan');
+    listener?.({ exists: () => true, data: () => ({ subscriptionStatus: 'active', plan: 'pro' }) });
+    expect(fixture.nativeElement.textContent).toContain('Contratos activos: 0 de 80 disponibles en tu plan');
+    fixture.destroy();
+  });
+
+  it('imports tab, pipe and quoted CSV rows through the quota-protected API', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const app = fixture.componentInstance;
+    app.subscribedPlan = 'creator';
+    app.isSubscribed = true;
+    app.contratosImportados = [
+      'Marca,Monto,Inicio,Vencimiento,URL',
+      '"Marca, Uno",100,2026-01-01,2026-02-01,https://youtu.be/abcdefghijk',
+      'Marca Dos | 200 | 2026-01-01 | 2026-02-01 | https://youtu.be/abcdefghijl',
+      'Marca Tres\t300\t2026-01-01\t2026-02-01\thttps://youtu.be/abcdefghijm',
+    ].join('\n');
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('fetch', fetchMock);
+    await app.importarContratos();
+    expect(fetchMock).toHaveBeenCalledWith('/api/contracts', expect.objectContaining({
+      body: JSON.stringify({ contracts: [
+        { brandName: 'Marca, Uno', amount: 100, startDate: '2026-01-01', endDate: '2026-02-01', videoUrl: 'https://youtu.be/abcdefghijk' },
+        { brandName: 'Marca Dos', amount: 200, startDate: '2026-01-01', endDate: '2026-02-01', videoUrl: 'https://youtu.be/abcdefghijl' },
+        { brandName: 'Marca Tres', amount: 300, startDate: '2026-01-01', endDate: '2026-02-01', videoUrl: 'https://youtu.be/abcdefghijm' },
+      ], bulk: true }),
+    }));
+    expect(app.mensajeContratos).toContain('3 contratos');
+    fixture.destroy();
+  });
+
+  it('rejects free imports, malformed rows and local quota overflows without sending', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const app = fixture.componentInstance;
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('fetch', fetchMock);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    app.contratosImportados = 'Marca | 1 | 2026-01-01 | 2026-02-01 | https://youtu.be/abcdefghijk';
+    await app.importarContratos();
+    expect(app.brandDealError).toContain('planes Creador y Pro');
+    app.subscribedPlan = 'creator';
+    app.contratosImportados = 'Marca | sin monto';
+    await app.importarContratos();
+    expect(app.brandDealError).toContain('cinco columnas');
+    app.contratosImportados = Array(26).fill('Marca | 1 | 2026-01-01 | 2026-02-01 | https://youtu.be/abcdefghijk').join('\n');
+    await app.importarContratos();
+    expect(app.brandDealError).toContain('25 contratos');
+    expect(fetchMock).not.toHaveBeenCalled();
+    error.mockRestore();
+    fixture.destroy();
+  });
+
+  it('loads a CSV or TXT file and rejects oversized and unsupported files', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const app = fixture.componentInstance;
+    const file = { name: 'contratos.csv', size: 20, text: vi.fn().mockResolvedValue('Marca | 1') };
+    const input = { files: [file], value: 'contratos.csv' };
+    await app.leerArchivoContratos({ target: input } as unknown as Event);
+    expect(app.contratosImportados).toBe('Marca | 1');
+    expect(input.value).toBe('');
+    file.name = 'contratos.pdf';
+    await app.leerArchivoContratos({ target: input } as unknown as Event);
+    expect(app.brandDealError).toContain('CSV o TXT');
+    file.name = 'contratos.txt';
+    file.size = 65_537;
+    await app.leerArchivoContratos({ target: input } as unknown as Event);
+    expect(app.brandDealError).toContain('64 KB');
+    fixture.destroy();
+  });
+
+  it('requests a contract proof using the signed-in user and displays server errors', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const app = fixture.componentInstance;
+    app.isSubscribed = true;
+    app.brandDeals = [{
+      id: 'contract-1', brandName: 'Marca', campaignName: 'Marca', amount: 5,
+      startDate: Timestamp.now(), endDate: Timestamp.now(), linkOrNote: '',
+      status: 'active', videoUrl: 'https://youtu.be/abcdefghijk',
+    }];
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false, status: 403, headers: new Headers({ 'Content-Type': 'application/json' }),
+      json: async () => ({ error: 'Tu plan no incluye comprobantes PDF.' }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await app.descargarComprobante(app.brandDeals[0]);
+    expect(fetchMock).toHaveBeenCalledWith('/api/contracts/contract-1/proof',
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer test-id-token' }) }));
+    expect(app.brandDealError).toContain('Tu plan no incluye comprobantes PDF.');
+    expect(app.contratosDescargando.size).toBe(0);
+    error.mockRestore();
+    fixture.destroy();
+  });
+
   it('should create the app', () => {
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance;
@@ -289,24 +482,16 @@ describe('App', () => {
     app.brandDealStartDate = '2026-01-01';
     app.brandDealEndDate = '2099-12-01';
     app.brandDealVideoUrl = 'https://youtube.com/watch?v=abcdefghijk';
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('fetch', fetchMock);
     await app.crearContrato();
 
-    const contractsCollection = collectionMock.mock.results.find(
-      ({ value }) => value?.collectionName === 'contracts',
-    )?.value;
-    expect(addDocMock).toHaveBeenCalledWith(contractsCollection, {
-      userId: 'user-1',
-      brandName: 'Acme',
-      campaignName: 'Acme',
-      amount: 1250,
-      startDate: Timestamp.fromDate(new Date('2026-01-01T00:00:00')),
-      endDate: Timestamp.fromDate(new Date('2099-12-01T23:59:59.999')),
-      linkOrNote: '',
-      videoUrl: 'https://youtube.com/watch?v=abcdefghijk',
-      status: 'active',
-      exclusiveKeywords: [],
-      alertSent: false,
-    });
+    expect(fetchMock).toHaveBeenCalledWith('/api/contracts', expect.objectContaining({
+      body: JSON.stringify({ contracts: [{
+        brandName: 'Acme', amount: 1250, startDate: '2026-01-01', endDate: '2099-12-01',
+        videoUrl: 'https://youtube.com/watch?v=abcdefghijk',
+      }], bulk: false }),
+    }));
 
     const contractsListener = getSnapshotListener<{
       docs: Array<{ id: string; data: () => Record<string, unknown> }>;
@@ -585,7 +770,7 @@ describe('App', () => {
     fixture.destroy();
   });
 
-  it('atomically saves an expired contract and its immediate alert, and reports write failures', async () => {
+  it('sends an expired contract to the server and reports write failures', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const app = fixture.componentInstance;
@@ -594,27 +779,19 @@ describe('App', () => {
     app.brandDealStartDate = '2000-01-01';
     app.brandDealEndDate = '2000-01-02';
     app.brandDealVideoUrl = 'https://youtu.be/abcdefghijk';
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('fetch', fetchMock);
     await app.crearContrato();
-    expect(batchSetMock).toHaveBeenCalledTimes(2);
-    expect(batchSetMock).toHaveBeenCalledWith(
-      { name: 'contracts', id: 'new-contract' },
-      expect.objectContaining({ userId: 'user-1', brandName: 'Samsung', status: 'active' }),
-    );
-    expect(batchSetMock).toHaveBeenCalledWith(
-      { name: 'alertas', id: 'new-contract' },
-      expect.objectContaining({
-        userId: 'user-1', contractId: 'new-contract', tipo: 'contract_expiration',
-        mensaje: 'Contrato vencido con Samsung: revisa si el enlace sigue publicado en tu video para no regalar publicidad gratis.',
-        url: '', leida: false, createdAt: { serverTimestamp: true }, fechaCreacion: { serverTimestamp: true },
-      }),
-    );
-    expect(batchCommitMock).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledWith('/api/contracts', expect.objectContaining({
+      body: expect.stringContaining('"endDate":"2000-01-02"'),
+    }));
     expect(addDocMock).not.toHaveBeenCalled();
     app.brandName = 'Samsung';
     app.brandDealAmount = 100;
     app.brandDealEndDate = '2000-01-02';
     app.brandDealVideoUrl = 'https://youtu.be/abcdefghijk';
-    batchCommitMock.mockRejectedValueOnce(new Error('permission-denied'));
+    fetchMock.mockImplementation((url: string) => url === '/api/contracts'
+      ? Promise.reject(new Error('permission-denied')) : Promise.resolve({ ok: true }));
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     await app.crearContrato();
     expect(app.brandDealError).toContain('permission-denied');
@@ -634,8 +811,10 @@ describe('App', () => {
     app.brandDealStartDate = date;
     app.brandDealEndDate = date;
     app.brandDealVideoUrl = 'https://youtu.be/abcdefghijk';
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('fetch', fetchMock);
     await app.crearContrato();
-    expect(addDocMock).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledWith('/api/contracts', expect.anything());
     expect(batchCommitMock).not.toHaveBeenCalled();
     fixture.destroy();
   });
@@ -680,8 +859,10 @@ describe('App', () => {
     expect(app.brandDealError).toBe('La fecha de vencimiento debe ser igual o posterior a la fecha de inicio.');
     expect(addDocMock).not.toHaveBeenCalled();
     app.brandDealEndDate = '2027-01-02';
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('fetch', fetchMock);
     await app.crearContrato();
-    expect(addDocMock).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledWith('/api/contracts', expect.anything());
     fixture.destroy();
   });
 
@@ -736,8 +917,56 @@ describe('App', () => {
     for (const card of cards) {
       expect(card.querySelector('a')?.getAttribute('href')).toBe('https://youtu.be/abcdefghijk');
       expect(card.querySelector('a')?.textContent).toContain('Abrir video patrocinado');
+      const studio = card.querySelector('.contract-studio');
+      expect(studio?.getAttribute('href')).toBe('https://studio.youtube.com/video/abcdefghijk/edit');
+      expect(studio?.getAttribute('target')).toBe('_blank');
+      expect(studio?.getAttribute('rel')).toContain('noopener');
       expect(card.querySelector('.contract-delete')).not.toBeNull();
     }
+    fixture.destroy();
+  });
+
+  it('creates YouTube Studio links only for valid YouTube video URLs', () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance;
+    for (const url of [
+      'https://youtu.be/abcdefghijk',
+      'https://www.youtube.com/watch?v=abcdefghijk&t=2',
+      'https://m.youtube.com/shorts/abcdefghijk',
+      'https://youtube.com/embed/abcdefghijk',
+      'https://youtube.com/live/abcdefghijk',
+    ]) {
+      expect(app.enlaceYouTubeStudio(url)).toBe('https://studio.youtube.com/video/abcdefghijk/edit');
+    }
+    for (const url of [
+      null, '', 'not a url', 'https://youtube.com/watch?v=short',
+      'https://youtube.com.evil.example/watch?v=abcdefghijk',
+      'https://user:pass@youtube.com/watch?v=abcdefghijk',
+      'https://tiktok.com/@creator/video/123',
+    ]) {
+      expect(app.enlaceYouTubeStudio(url)).toBeNull();
+    }
+    fixture.destroy();
+  });
+
+  it('does not show YouTube Studio for contracts from other platforms', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const listener = getSnapshotListener<{
+      docs: Array<{ id: string; data: () => Record<string, unknown> }>;
+    }>('contracts');
+    if (!listener) throw new Error('Contracts listener missing');
+    listener({ docs: [{
+      id: 'tiktok', data: () => ({
+        userId: 'user-1', brandName: 'Marca', campaignName: 'Campaña', amount: 100,
+        startDate: Timestamp.fromDate(new Date('2025-01-01')),
+        endDate: Timestamp.fromDate(new Date('2099-01-01')),
+        linkOrNote: '', status: 'active', videoUrl: 'https://www.tiktok.com/@creator/video/123',
+      }),
+    }] });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.contract-card')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.contract-studio')).toBeNull();
     fixture.destroy();
   });
 
@@ -994,7 +1223,7 @@ describe('App', () => {
     fixture.componentInstance.brandDealStartDate = '2026-01-01';
     fixture.componentInstance.brandDealEndDate = '2099-12-01';
     fixture.componentInstance.brandDealVideoUrl = 'https://youtube.com/watch?v=abcdefghijk';
-    addDocMock.mockRejectedValueOnce(firebaseError);
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(firebaseError));
 
     await fixture.componentInstance.crearContrato();
 
@@ -1302,7 +1531,8 @@ describe('App', () => {
   });
 
   it('wakes the configured backend on panel entry, video submission and contract registration without waiting', async () => {
-    const fetchMock = vi.fn(() => new Promise<Response>(() => {}));
+    const fetchMock = vi.fn((url: string) =>
+      url === '/health' ? new Promise<Response>(() => {}) : Promise.resolve({ ok: true } as Response));
     vi.stubGlobal('fetch', fetchMock);
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
@@ -1325,8 +1555,9 @@ describe('App', () => {
     app.brandDealEndDate = '2099-12-01';
     app.brandDealVideoUrl = 'https://youtu.be/abcdefghijk';
     await app.crearContrato();
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(addDocMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledWith('/api/contracts', expect.anything());
+    expect(addDocMock).toHaveBeenCalledTimes(1);
     fixture.destroy();
   });
 
@@ -2012,8 +2243,11 @@ describe('App', () => {
     previewToggle.click();
     fixture.detectChanges();
     expect(fixture.componentInstance.previewPremiumOverride).toBe(true);
+    expect(fixture.componentInstance.displayedPlan).toBe('creator');
     expect(fixture.nativeElement.querySelector('.premium-upsell')).toBeNull();
     expect((fixture.nativeElement.querySelector('.report-button') as HTMLButtonElement).disabled).toBe(false);
+    previewToggle.click();
+    expect(fixture.componentInstance.displayedPlan).toBe('pro');
     fixture.destroy();
   });
 
@@ -2162,6 +2396,7 @@ describe('App', () => {
       headers: new Headers({ 'Content-Type': 'application/json' }),
       json: vi.fn().mockResolvedValue({ error: 'Se requiere priceId o configurar STRIPE_PRICE_ID.' }),
     });
+
     vi.stubGlobal('fetch', fetchMock);
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -2176,7 +2411,7 @@ describe('App', () => {
           Authorization: 'Bearer test-id-token',
           'Content-Type': 'application/json',
         }),
-        body: JSON.stringify({ userId: 'user-1' }),
+        body: JSON.stringify({ plan: 'creator' }),
       }),
     );
     expect(fixture.componentInstance.isSubscribing).toBe(false);
@@ -2184,6 +2419,22 @@ describe('App', () => {
     expect(errorSpy).toHaveBeenCalled();
 
     vi.unstubAllGlobals();
+    fixture.destroy();
+  });
+
+  it('sends the selected Pro plan to checkout', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false, status: 400, headers: new Headers({ 'Content-Type': 'application/json' }),
+      json: async () => ({ error: 'Pago no disponible.' }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await fixture.componentInstance.initiateSubscription('pro');
+    expect(fetchMock).toHaveBeenCalledWith('/api/stripe/create-checkout-session',
+      expect.objectContaining({ body: JSON.stringify({ plan: 'pro' }) }));
+    error.mockRestore();
     fixture.destroy();
   });
 

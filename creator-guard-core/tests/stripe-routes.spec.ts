@@ -69,6 +69,43 @@ afterEach(async () => {
 });
 
 describe('POST /api/stripe/create-checkout-session', () => {
+  it.each([
+    { plan: 'creator', price: 'price_creator' },
+    { plan: 'pro', price: 'price_pro' },
+  ])('uses the server price for $plan with the authenticated user', async ({ plan, price }) => {
+    vi.stubEnv('STRIPE_PRICE_ID_CREATOR', 'price_creator');
+    vi.stubEnv('STRIPE_PRICE_ID_PRO', 'price_pro');
+    const checkout = vi.fn().mockResolvedValue({ url: 'https://checkout.stripe.com/session' });
+    const router = createStripeRouter(vi.fn().mockResolvedValue({ uid: 'user-1' }), checkout);
+    const response = await postCheckout(router, { token: 'valid', body: { plan } });
+    expect(response.status).toBe(200);
+    expect(checkout).toHaveBeenCalledWith('user-1', price, undefined, plan);
+  });
+
+  it('uses the legacy price for creator and never falls back for pro', async () => {
+    vi.stubEnv('STRIPE_PRICE_ID_CREATOR', '');
+    vi.stubEnv('STRIPE_PRICE_ID', 'price_legacy');
+    vi.stubEnv('STRIPE_PRICE_ID_PRO', '');
+    const checkout = vi.fn().mockResolvedValue({ url: 'https://checkout.stripe.com/session' });
+    const router = createStripeRouter(vi.fn().mockResolvedValue({ uid: 'user-1' }), checkout);
+    expect((await postCheckout(router, { token: 'valid', body: { plan: 'creator' } })).status).toBe(200);
+    expect(checkout).toHaveBeenCalledWith('user-1', 'price_legacy', undefined, 'creator');
+    expect((await postCheckout(router, { token: 'valid', body: { plan: 'pro' } })).status).toBe(400);
+    expect(checkout).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects invalid plan names and prices supplied for another plan', async () => {
+    vi.stubEnv('STRIPE_PRICE_ID_CREATOR', 'price_creator');
+    vi.stubEnv('STRIPE_PRICE_ID_PRO', 'price_pro');
+    const checkout = vi.fn();
+    const router = createStripeRouter(vi.fn().mockResolvedValue({ uid: 'user-1' }), checkout);
+    expect((await postCheckout(router, { token: 'valid', body: { plan: 'free' } })).status).toBe(400);
+    expect((await postCheckout(router, {
+      token: 'valid', body: { plan: 'pro', priceId: 'price_creator' },
+    })).status).toBe(400);
+    expect(checkout).not.toHaveBeenCalled();
+  });
+
   it('creates a checkout session for the authenticated user', async () => {
     vi.stubEnv('STRIPE_PRICE_ID', 'price-monthly');
     const verifyIdToken = vi.fn().mockResolvedValue({ uid: 'creator-1' });

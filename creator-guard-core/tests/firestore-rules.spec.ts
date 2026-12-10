@@ -54,6 +54,7 @@ describe('Firestore client state protection rules', () => {
   });
 
   it('lets the owner mark an expired contract as completed without changing managed fields', () => {
+    expect(rules).toMatch(/match \/contracts\/\{contractId\}\s*\{\s*allow read: if ownsUserDocument\(\);\s*allow create: if false;/);
     expect(rules).toMatch(
       /match \/contracts\/\{contractId\}[\s\S]*?allow update: if ownsUserDocument\(\) &&\s*ownsNewUserDocument\(\) &&\s*changesNoServerManagedFields\(\)[\s\S]*?resource\.data\.status in \['active', 'pending', 'expired'\][\s\S]*?request\.resource\.data\.status == 'completed'/,
     );
@@ -68,5 +69,24 @@ describe('Firestore client state protection rules', () => {
     expect(rules).toContain('existsAfter(/databases/$(database)/documents/contracts/$(alertId))');
     expect(rules).toContain('getAfter(/databases/$(database)/documents/contracts/$(alertId)).data.userId == request.auth.uid');
     expect(rules).toContain('getAfter(/databases/$(database)/documents/contracts/$(alertId)).data.endDate < request.time');
+  });
+
+  it('keeps new monitored sources and contracts server-managed, with owner-only reads', () => {
+    for (const collection of ['monitored_sources', 'contracts']) {
+      expect(rules).toMatch(new RegExp(
+        `match /${collection}/\\{[^}]+\\}\\s*\\{\\s*` +
+        'allow read: if isSignedIn\\(\\) && request\\.auth\\.uid == userId;\\s*' +
+        'allow write: if false;',
+      ));
+    }
+  });
+
+  it('limits new alert reads, deletion and read-state updates to their owner', () => {
+    expect(rules).toMatch(
+      /match \/alerts\/\{alertId\}\s*\{\s*allow read, delete: if isSignedIn\(\) && request\.auth\.uid == userId;/,
+    );
+    expect(rules).toMatch(
+      /match \/alerts\/\{alertId\}[\s\S]*?affectedKeys\(\)\.hasOnly\(\['leida'\]\)[\s\S]*?request\.resource\.data\.leida is bool;[\s\S]*?allow create: if false;/,
+    );
   });
 });

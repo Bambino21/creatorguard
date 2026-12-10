@@ -23,10 +23,8 @@ import {
   onSnapshot,
   orderBy,
   query,
-  serverTimestamp,
   updateDoc,
   where,
-  writeBatch,
   type Unsubscribe,
 } from '@angular/fire/firestore';
 import { environment } from '../environments/environment';
@@ -96,6 +94,13 @@ interface CreatorAlert {
   createdAt: Timestamp;
 }
 
+interface ScheduledAlert {
+  id: string;
+  mensaje: string;
+  leida: boolean;
+  createdAt: Timestamp;
+}
+
 interface AuditLinkIssue {
   url: string;
   status: 'roto' | 'agotado';
@@ -155,6 +160,48 @@ interface LegalDisclosureAssessment {
   sugerenciaLegal: string | null;
 }
 
+type MassAuditKind = 'channel' | 'link-in-bio' | 'batch';
+type SubscriptionPlan = 'free' | 'creator' | 'pro';
+interface ContractInput {
+  brandName: string;
+  amount: number;
+  startDate: string;
+  endDate: string;
+  videoUrl: string;
+}
+interface MassAuditReport {
+  analyzed: number;
+  healthy: number;
+  broken: number;
+  withoutDisclosure: number;
+  items: {
+    url: string;
+    legalRisk: boolean | null;
+    error: string | null;
+    links: { url: string; status: 'ok' | 'roto' | 'agotado' | 'desconocido' }[];
+  }[];
+}
+
+function isMassAuditReport(value: unknown): value is MassAuditReport {
+  if (!value || typeof value !== 'object') return false;
+  const report = value as Record<string, unknown>;
+  return ['analyzed', 'healthy', 'broken', 'withoutDisclosure'].every(
+    (key) => Number.isSafeInteger(report[key]) && Number(report[key]) >= 0,
+  ) && Array.isArray(report['items']) && report['items'].every((item: unknown) => {
+    if (!item || typeof item !== 'object') return false;
+    const data = item as Record<string, unknown>;
+    return typeof data['url'] === 'string' &&
+      (data['error'] === null || typeof data['error'] === 'string') &&
+      (data['legalRisk'] === null || typeof data['legalRisk'] === 'boolean') &&
+      Array.isArray(data['links']) && data['links'].every((link: unknown) => {
+        if (!link || typeof link !== 'object') return false;
+        const entry = link as Record<string, unknown>;
+        return typeof entry['url'] === 'string' &&
+          ['ok', 'roto', 'agotado', 'desconocido'].includes(String(entry['status']));
+      });
+  });
+}
+
 @Component({
   selector: 'app-root',
   imports: [DatePipe, DecimalPipe, FormsModule, NgClass, NgFor, NgIf, NgTemplateOutlet],
@@ -165,6 +212,13 @@ export class App implements OnInit, OnDestroy {
   private readonly auth = inject(Auth);
   private readonly db = inject(Firestore);
   private readonly apiBaseUrl = environment.apiUrl.replace(/\/+$/, '');
+
+  massAuditKind: MassAuditKind = 'channel';
+  massAuditInput = '';
+  massAuditAutomatic = false;
+  massAuditRunning = false;
+  massAuditError = '';
+  massAuditReport: MassAuditReport | null = null;
 
   videosEntrada: { url: string }[] = [{ url: '' }];
   plataformaSeleccionada: Exclude<AuditPlatform, 'desconocido'> = 'youtube';
@@ -179,12 +233,15 @@ export class App implements OnInit, OnDestroy {
   private unsubscribePriceListener?: Unsubscribe;
   private unsubscribeAuditListener?: Unsubscribe;
   private unsubscribeAlertsListener?: Unsubscribe;
+  private unsubscribeScheduledAlertsListener?: Unsubscribe;
   private unsubscribeContractsListener?: Unsubscribe;
   private unsubscribeScansListener?: Unsubscribe;
   private unsubscribeSubscriptionListener?: Unsubscribe;
 
   usuarioActual: User | null = null;
   isSubscribed = false;
+  subscribedPlan: SubscriptionPlan = 'free';
+  previewPlan: SubscriptionPlan | null = null;
   previewPremiumOverride: boolean | null = null;
   isSubscribing = false;
   subscriptionError = '';
@@ -271,6 +328,9 @@ export class App implements OnInit, OnDestroy {
   isAnalyzingLegal = false;
   priceWatchdogResults: PriceWatchdogCard[] = [];
   alertas: CreatorAlert[] = [];
+  alertasProgramadas: ScheduledAlert[] = [];
+  centroAlertasAbierto = false;
+  centroAlertasError = '';
   alertasCargadas = false;
   alertasError = '';
   limpiandoAlertas = false;
@@ -286,6 +346,11 @@ export class App implements OnInit, OnDestroy {
   brandDealEndDate = '';
   brandDealVideoUrl = '';
   brandDealError = '';
+  importacionAbierta = false;
+  contratosImportados = '';
+  guardandoContratos = false;
+  mensajeContratos = '';
+  contratosDescargando = new Set<string>();
   contratosEnRevision = new Set<string>();
   mensajeRevisionContrato = '';
   errorRevisionContrato = '';
@@ -296,6 +361,22 @@ export class App implements OnInit, OnDestroy {
       ADMIN_EMAILS.includes(this.usuarioActual.email.toLowerCase());
   }
 
+  get alertasSinLeer(): number {
+    return this.alertasProgramadas.filter((alerta) => !alerta.leida).length;
+  }
+
+  async leerAlertaProgramada(id: string): Promise<void> {
+    const userId = this.usuarioActual?.uid;
+    if (!userId || !this.alertasProgramadas.some((alerta) => alerta.id === id)) return;
+    try {
+      await updateDoc(doc(this.db, 'users', userId, 'alerts', id), { leida: true });
+    } catch (error: unknown) {
+      console.error('No se pudo marcar la alerta como leída:', error);
+      this.centroAlertasError = 'No se pudo marcar el aviso como leído. Inténtalo de nuevo.';
+      this.changeDetector.markForCheck();
+    }
+  }
+
   get hasPremiumAccess(): boolean {
     return this.isAdminUser || this.isSubscribed;
   }
@@ -304,9 +385,108 @@ export class App implements OnInit, OnDestroy {
     return (this.isAdminUser ? this.previewPremiumOverride : null) ?? this.hasPremiumAccess;
   }
 
+  get displayedPlan(): SubscriptionPlan {
+    return (this.isAdminUser ? this.previewPlan : null) ??
+      (this.isAdminUser ? 'pro' : this.subscribedPlan);
+  }
+
+  get limiteContratosActivos(): number {
+    return this.displayedPlan === 'pro' ? 80 : this.displayedPlan === 'creator' ? 25 : 3;
+  }
+
+  get contratosActivos(): number {
+    return this.brandDeals.filter((contract) => contract.status !== 'completed').length;
+  }
+
+  async descargarComprobante(contrato: BrandDeal): Promise<void> {
+    const user = this.usuarioActual;
+    if (!user || !this.hasPremiumAccess || this.contratosDescargando.has(contrato.id)) return;
+    this.contratosDescargando.add(contrato.id);
+    this.brandDealError = '';
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(`${this.apiBaseUrl}/api/contracts/${encodeURIComponent(contrato.id)}/proof`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) throw new Error(await getApiResponseError(response));
+      if (this.usuarioActual?.uid !== user.uid) {
+        throw new Error('La sesión cambió después de guardar. Revisa los contratos de la cuenta anterior.');
+      }
+      if (!response.headers.get('content-type')?.includes('application/pdf')) {
+        throw new Error('El servidor no devolvió un comprobante PDF.');
+      }
+      const blob = await response.blob();
+      if (!blob.size) throw new Error('El comprobante PDF está vacío.');
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      try {
+        link.href = url;
+        link.download = 'Vidoo-comprobante.pdf';
+        document.body.appendChild(link);
+        link.click();
+      } finally {
+        link.remove();
+        URL.revokeObjectURL(url);
+      }
+    } catch (error: unknown) {
+      console.error('No se pudo descargar el comprobante:', error);
+      this.brandDealError = `No se pudo descargar el comprobante: ${getErrorDetails(error)}`;
+    } finally {
+      this.contratosDescargando.delete(contrato.id);
+      this.changeDetector.markForCheck();
+    }
+  }
+
+  async runMassAudit(): Promise<void> {
+    const user = this.usuarioActual;
+    if (!user || this.massAuditRunning) return;
+    const input = this.massAuditInput.trim();
+    if (!input) {
+      this.massAuditError = 'Pega al menos un enlace para empezar.';
+      return;
+    }
+    if (this.massAuditAutomatic && !this.hasPremiumAccess) {
+      this.massAuditError = 'La vigilancia semanal requiere un plan de pago.';
+      return;
+    }
+    const kind = this.massAuditKind;
+    const body = kind === 'batch'
+      ? { urls: input.split(/[\s,]+/), automatic: this.massAuditAutomatic }
+      : { url: input, automatic: this.massAuditAutomatic };
+    this.massAuditRunning = true;
+    this.massAuditError = '';
+    this.massAuditReport = null;
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(`${this.apiBaseUrl}/api/audit/${kind}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) throw new Error(await getApiResponseError(response));
+      const result: unknown = await response.json();
+      if (!result || typeof result !== 'object' || !('report' in result) ||
+          !isMassAuditReport(result.report)) {
+        throw new Error('El servidor devolvió un resultado incompleto.');
+      }
+      if (this.usuarioActual?.uid === user.uid) this.massAuditReport = result.report;
+    } catch (error: unknown) {
+      console.error('No se pudo completar la revisión:', error);
+      if (this.usuarioActual?.uid === user.uid) {
+        this.massAuditError = error instanceof Error && error.message !== 'Failed to fetch'
+          ? error.message : 'No se pudo completar la revisión. Comprueba tu conexión e inténtalo de nuevo.';
+      }
+    } finally {
+      this.massAuditRunning = false;
+      this.changeDetector.markForCheck();
+    }
+  }
+
   togglePremiumPreview(): void {
     if (!this.isAdminUser) return;
-    this.previewPremiumOverride = !this.showPremiumFeatures;
+    this.previewPlan = this.displayedPlan === 'pro' ? 'free' :
+      this.displayedPlan === 'free' ? 'creator' : 'pro';
+    this.previewPremiumOverride = this.previewPlan !== 'free';
     this.priceWatchSimulationMessage = '';
     if (!this.showPremiumFeatures) {
       this.priceWatchdogResults = this.priceWatchdogResults.filter(
@@ -585,6 +765,9 @@ export class App implements OnInit, OnDestroy {
     if (!this.unsubscribeAlertsListener) {
       this.unsubscribeAlertsListener = this.escucharAlertas();
     }
+    if (!this.unsubscribeScheduledAlertsListener) {
+      this.unsubscribeScheduledAlertsListener = this.escucharAlertasProgramadas();
+    }
     if (!this.unsubscribeContractsListener) {
       this.unsubscribeContractsListener = this.escucharContratos();
     }
@@ -597,6 +780,8 @@ export class App implements OnInit, OnDestroy {
     this.unsubscribeAuditListener = undefined;
     this.unsubscribeAlertsListener?.();
     this.unsubscribeAlertsListener = undefined;
+    this.unsubscribeScheduledAlertsListener?.();
+    this.unsubscribeScheduledAlertsListener = undefined;
     this.unsubscribeContractsListener?.();
     this.unsubscribeContractsListener = undefined;
     this.unsubscribeScansListener?.();
@@ -604,11 +789,16 @@ export class App implements OnInit, OnDestroy {
     this.unsubscribeSubscriptionListener?.();
     this.unsubscribeSubscriptionListener = undefined;
     this.isSubscribed = false;
+    this.subscribedPlan = 'free';
+    this.previewPlan = null;
     this.previewPremiumOverride = null;
     this.isSubscribing = false;
     this.subscriptionError = '';
     this.priceWatchdogResults = [];
     this.alertas = [];
+    this.alertasProgramadas = [];
+    this.centroAlertasAbierto = false;
+    this.centroAlertasError = '';
     this.brandDeals = [];
     this.auditLinkIssues.clear();
     this.auditErrors = [];
@@ -623,6 +813,37 @@ export class App implements OnInit, OnDestroy {
     this.legalDisclosureResult = null;
     this.legalAnalysisError = '';
     this.isAnalyzingLegal = false;
+    this.massAuditReport = null;
+    this.massAuditError = '';
+    this.massAuditInput = '';
+    this.massAuditAutomatic = false;
+    this.contratosImportados = '';
+    this.mensajeContratos = '';
+    this.importacionAbierta = false;
+  }
+
+  private escucharAlertasProgramadas(): Unsubscribe {
+    const userId = this.usuarioActual?.uid;
+    if (!userId) return () => {};
+    return onSnapshot(collection(this.db, 'users', userId, 'alerts'), (snapshot) => {
+      if (this.usuarioActual?.uid !== userId) return;
+      this.centroAlertasError = '';
+      this.alertasProgramadas = snapshot.docs.flatMap((documento) => {
+        const data = documento.data({ serverTimestamps: 'estimate' });
+        if (typeof data['mensaje'] !== 'string' || typeof data['leida'] !== 'boolean' ||
+            !(data['createdAt'] instanceof Timestamp)) {
+          console.error(`El aviso programado ${documento.id} tiene datos inválidos.`);
+          return [];
+        }
+        return [{ id: documento.id, mensaje: data['mensaje'], leida: data['leida'], createdAt: data['createdAt'] }];
+      }).sort((a, b) => b.createdAt.toMillis() - a.createdAt.toMillis());
+      this.changeDetector.markForCheck();
+    }, (error) => {
+      if (this.usuarioActual?.uid !== userId) return;
+      console.error('No se pudieron cargar los avisos programados:', error);
+      this.centroAlertasError = 'No se pudieron cargar tus avisos. Recarga la página para intentarlo de nuevo.';
+      this.changeDetector.markForCheck();
+    });
   }
 
   escucharAlertas(): Unsubscribe {
@@ -840,8 +1061,7 @@ export class App implements OnInit, OnDestroy {
 
   async crearContrato(): Promise<void> {
     this.wakeBackendServer();
-    const currentUserId = this.usuarioActual?.uid;
-    if (!currentUserId) {
+    if (!this.usuarioActual?.uid) {
       this.brandDealError = 'Inicia sesión antes de registrar un contrato.';
       return;
     }
@@ -892,39 +1112,10 @@ export class App implements OnInit, OnDestroy {
 
     this.brandDealError = '';
     try {
-      const contract = {
-        userId: currentUserId,
-        brandName,
-        campaignName: brandName,
-        amount: this.brandDealAmount,
-        startDate: Timestamp.fromDate(startDate),
-        endDate: Timestamp.fromDate(endDate),
-        linkOrNote: '',
-        videoUrl,
-        status: 'active',
-        exclusiveKeywords: [],
-        alertSent: false,
-      };
-      if (endDate.getTime() < Date.now()) {
-        const contractRef = doc(collection(this.db, 'contracts'));
-        const alertRef = doc(collection(this.db, 'alertas'), contractRef.id);
-        const batch = writeBatch(this.db);
-        const createdAt = serverTimestamp();
-        batch.set(contractRef, contract);
-        batch.set(alertRef, {
-          userId: currentUserId,
-          tipo: 'contract_expiration',
-          mensaje: `Contrato vencido con ${brandName}: revisa si el enlace sigue publicado en tu video para no regalar publicidad gratis.`,
-          url: '',
-          leida: false,
-          createdAt,
-          fechaCreacion: createdAt,
-          contractId: contractRef.id,
-        });
-        await batch.commit();
-      } else {
-        await addDoc(collection(this.db, 'contracts'), contract);
-      }
+      await this.guardarContratos([{
+        brandName, amount: this.brandDealAmount, startDate: this.brandDealStartDate,
+        endDate: this.brandDealEndDate, videoUrl,
+      }], false);
       this.brandName = '';
       this.brandDealAmount = null;
       this.brandDealEndDate = '';
@@ -934,6 +1125,107 @@ export class App implements OnInit, OnDestroy {
       const details = getErrorDetails(error);
       console.error(`No se pudo guardar el contrato (${details}):`, error);
       this.brandDealError = `No se pudo guardar el contrato: ${details}`;
+      this.changeDetector.markForCheck();
+    }
+  }
+
+  private async guardarContratos(contracts: ContractInput[], bulk: boolean): Promise<void> {
+    const user = this.usuarioActual;
+    if (!user) throw new Error('Inicia sesión antes de guardar contratos.');
+    if (this.guardandoContratos) throw new Error('Espera a que termine el guardado anterior.');
+    if (this.contratosActivos + contracts.length > this.limiteContratosActivos) {
+      throw new Error(`Tu plan permite hasta ${this.limiteContratosActivos} contratos activos.`);
+    }
+    this.guardandoContratos = true;
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(`${this.apiBaseUrl}/api/contracts`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contracts, bulk }),
+      });
+      if (!response.ok) throw new Error(await getApiResponseError(response));
+    } finally {
+      this.guardandoContratos = false;
+      this.changeDetector.markForCheck();
+    }
+  }
+
+  async leerArchivoContratos(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      if (!/\.(csv|txt)$/i.test(file.name) || file.size > 64 * 1024) {
+        throw new Error('Elige un archivo CSV o TXT de hasta 64 KB.');
+      }
+      this.contratosImportados = await file.text();
+      this.brandDealError = '';
+    } catch (error: unknown) {
+      this.brandDealError = getErrorDetails(error);
+    } finally {
+      input.value = '';
+      this.changeDetector.markForCheck();
+    }
+  }
+
+  descargarPlantillaContratos(): void {
+    const blob = new Blob(['Marca,Monto,Inicio,Vencimiento,URL\r\nEjemplo,1000,2026-01-01,2026-02-01,https://youtu.be/abcdefghijk\r\n'], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    try {
+      link.href = url;
+      link.download = 'plantilla-contratos.csv';
+      document.body.appendChild(link);
+      link.click();
+    } finally {
+      link.remove();
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  async importarContratos(): Promise<void> {
+    this.brandDealError = '';
+    this.mensajeContratos = '';
+    try {
+      if (this.displayedPlan === 'free') throw new Error('La importación masiva está disponible en los planes Creador y Pro.');
+      const text = this.contratosImportados.replace(/^\uFEFF/, '').trim();
+      if (!text || text.length > 64 * 1024) throw new Error('Pega contratos de hasta 64 KB.');
+      const rows = text.split(/\r?\n/).filter((line) => line.trim());
+      const contracts: ContractInput[] = [];
+      for (const [index, row] of rows.entries()) {
+        const delimiter = row.includes('\t') ? '\t' : row.includes('|') ? '|' : ',';
+        const fields: string[] = [];
+        let value = '';
+        let quoted = false;
+        for (let i = 0; i < row.length; i++) {
+          if (row[i] === '"') {
+            if (quoted && row[i + 1] === '"') { value += '"'; i++; }
+            else quoted = !quoted;
+          } else if (row[i] === delimiter && !quoted) {
+            fields.push(value.trim()); value = '';
+          } else value += row[i];
+        }
+        fields.push(value.trim());
+        if (quoted || fields.length !== 5) throw new Error(`Revisa las cinco columnas de la fila ${index + 1}.`);
+        if (index === 0 && fields[0].toLowerCase() === 'marca' && fields[1].toLowerCase() === 'monto') continue;
+        const [brandName, amountText, startDate, endDate, videoUrl] = fields;
+        const amount = Number(amountText);
+        if (!brandName || !amountText || !Number.isFinite(amount) || amount < 0 ||
+            !/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) ||
+            !plataformaVideo(videoUrl)) {
+          throw new Error(`Revisa los datos de la fila ${index + 1}. Usa fechas AAAA-MM-DD.`);
+        }
+        contracts.push({ brandName, amount, startDate, endDate, videoUrl });
+      }
+      if (!contracts.length) throw new Error('Agrega al menos un contrato.');
+      await this.guardarContratos(contracts, true);
+      this.mensajeContratos = `Se guardaron ${contracts.length} contratos.`;
+      this.contratosImportados = '';
+    } catch (error: unknown) {
+      console.error('No se pudieron importar los contratos:', error);
+      this.brandDealError = getErrorDetails(error);
+    } finally {
       this.changeDetector.markForCheck();
     }
   }
@@ -983,6 +1275,28 @@ export class App implements OnInit, OnDestroy {
       : 'vigente';
   }
 
+  enlaceYouTubeStudio(videoUrl: string | null | undefined): string | null {
+    if (!videoUrl) return null;
+    try {
+      const url = new URL(videoUrl);
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return null;
+      const host = url.hostname.toLowerCase();
+      let videoId: string | null = null;
+      if (host === 'youtu.be') {
+        videoId = /^\/([\w-]{11})\/?$/.exec(url.pathname)?.[1] ?? null;
+      } else if (/^(?:(?:www|m)\.)?youtube\.com$/.test(host)) {
+        videoId = url.pathname === '/watch'
+          ? url.searchParams.get('v')
+          : /^\/(?:shorts|embed|live)\/([\w-]{11})\/?$/.exec(url.pathname)?.[1] ?? null;
+      }
+      return videoId && /^[\w-]{11}$/.test(videoId)
+        ? `https://studio.youtube.com/video/${videoId}/edit`
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
   async eliminarContrato(id: string): Promise<void> {
     if (!window.confirm('¿Eliminar este contrato de marca?')) {
       return;
@@ -1007,13 +1321,17 @@ export class App implements OnInit, OnDestroy {
       (snapshot) => {
         const subscription = snapshot.exists() ? snapshot.data() : {};
         const isSubscribed =
-          subscription['isPremium'] === true || subscription['subscriptionStatus'] === 'active';
+          subscription['subscriptionStatus'] !== 'canceled' &&
+          subscription['subscriptionStatus'] !== 'past_due' &&
+          (subscription['isPremium'] === true || subscription['subscriptionStatus'] === 'active');
         this.isSubscribed = isSubscribed;
+        this.subscribedPlan = isSubscribed ? subscription['plan'] === 'pro' ? 'pro' : 'creator' : 'free';
         this.sincronizarAccesoWatchdog();
         this.changeDetector.detectChanges();
       },
       (error) => {
         this.isSubscribed = false;
+        this.subscribedPlan = 'free';
         console.error('No se pudo consultar el estado de la suscripción:', error);
         this.sincronizarAccesoWatchdog();
         this.changeDetector.detectChanges();
@@ -1344,7 +1662,7 @@ export class App implements OnInit, OnDestroy {
     this.changeDetector.detectChanges();
   }
 
-  async initiateSubscription(): Promise<void> {
+  async initiateSubscription(plan: 'creator' | 'pro' = 'creator'): Promise<void> {
     const user = this.usuarioActual;
     if (!user) {
       this.subscriptionError = 'Inicia sesión antes de suscribirte a Premium.';
@@ -1367,7 +1685,7 @@ export class App implements OnInit, OnDestroy {
           Authorization: `Bearer ${idToken}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ userId: user.uid }),
+        body: JSON.stringify({ plan }),
       });
       if (!response.ok) {
         let errorMessage: string | undefined;

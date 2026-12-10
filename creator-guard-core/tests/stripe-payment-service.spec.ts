@@ -18,6 +18,50 @@ function signWebhookEvent(event: Record<string, unknown>, secret: string): {
 }
 
 describe('StripePaymentService', () => {
+  it('records the selected plan in checkout and subscription metadata', async () => {
+    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_local');
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true, json: async () => ({ id: 'cs_123', url: 'https://checkout.stripe.com/session' }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await StripePaymentService.createCheckoutSession('creator-1', 'price_pro', undefined, 'pro');
+    const form = new URLSearchParams(fetchMock.mock.calls[0]?.[1]?.body as string);
+    expect(form.get('metadata[plan]')).toBe('pro');
+    expect(form.get('subscription_data[metadata][plan]')).toBe('pro');
+  });
+
+  it.each(['creator', 'pro'])('saves the signed checkout plan %s', async (plan) => {
+    const secret = 'whsec_test_secret';
+    const set = vi.fn().mockResolvedValue(undefined);
+    StripePaymentService.configureFirestore({
+      collection: vi.fn().mockReturnValue({ doc: vi.fn().mockReturnValue({ set }) }),
+    } as never);
+    vi.stubEnv('STRIPE_WEBHOOK_SECRET', secret);
+    const event = signWebhookEvent({
+      type: 'checkout.session.completed',
+      data: { object: { client_reference_id: 'user-1', metadata: { plan } } },
+    }, secret);
+    expect(await StripePaymentService.handleWebhookEvent(event.payload, event.signature)).toBe(true);
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ plan, isPremium: true }), { merge: true });
+  });
+
+  it('rejects signed checkout events with an invalid plan', async () => {
+    const secret = 'whsec_test_secret';
+    const set = vi.fn();
+    StripePaymentService.configureFirestore({
+      collection: vi.fn().mockReturnValue({ doc: vi.fn().mockReturnValue({ set }) }),
+    } as never);
+    vi.stubEnv('STRIPE_WEBHOOK_SECRET', secret);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const event = signWebhookEvent({
+      type: 'checkout.session.completed',
+      data: { object: { client_reference_id: 'user-1', metadata: { plan: 'invalid' } } },
+    }, secret);
+    expect(await StripePaymentService.handleWebhookEvent(event.payload, event.signature)).toBe(false);
+    expect(set).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
   it('creates a simulated checkout URL without making a network request when no key is set', async () => {
     vi.stubEnv('NODE_ENV', 'development');
     vi.stubEnv('STRIPE_SECRET_KEY', '');

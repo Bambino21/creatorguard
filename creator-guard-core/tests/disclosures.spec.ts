@@ -42,6 +42,8 @@ test('does not flag descriptions with any required disclosure', () => {
     '#Ad',
     '#Ads',
     '#Patrocinado',
+    'Patrocinado por Acme',
+    'Colaboración pagada con Acme',
     '#Patrocinio',
     '#Publicidad',
     'Publicidad pagada',

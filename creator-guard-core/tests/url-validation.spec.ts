@@ -20,12 +20,20 @@ describe('parsePublicHttpUrl', () => {
     'http://172.31.255.254/',
     'http://192.168.1.1/',
     'http://169.254.169.254/latest/meta-data/',
+    'http://192.0.0.1/',
+    'http://192.0.2.1/',
+    'http://198.51.100.1/',
+    'http://203.0.113.1/',
     'http://[::1]/',
     'http://[::ffff:7f00:1]/',
     'http://[::ffff:a00:1]/',
     'http://[::ffff:c0a8:101]/',
     'http://[fc00::1]/',
     'http://[fe80::1]/',
+    'http://[64:ff9b::a00:1]/',
+    'http://[2002:a00:1::]/',
+    'http://[2001::1]/',
+    'http://[2001:db8::1]/',
   ])('rejects private or internal destinations: %s', (url) => {
     expect(() => parsePublicHttpUrl(url)).toThrow();
   });

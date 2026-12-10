@@ -125,10 +125,7 @@ service cloud.firestore {
 
     match /contracts/{contractId} {
       allow read: if ownsUserDocument();
-      allow create: if ownsNewUserDocument() &&
-        request.resource.data.status == 'active' &&
-        request.resource.data.alertSent == false &&
-        hasNoServerManagedFieldsOnCreate();
+      allow create: if false;
       allow update: if ownsUserDocument() &&
         ownsNewUserDocument() &&
         changesNoServerManagedFields() &&
@@ -145,6 +142,24 @@ service cloud.firestore {
     match /users/{userId} {
       allow read: if isSignedIn() && request.auth.uid == userId;
       allow write: if false;
+
+      match /monitored_sources/{sourceId} {
+        allow read: if isSignedIn() && request.auth.uid == userId;
+        allow write: if false;
+      }
+
+      match /contracts/{contractId} {
+        allow read: if isSignedIn() && request.auth.uid == userId;
+        allow write: if false;
+      }
+
+      match /alerts/{alertId} {
+        allow read, delete: if isSignedIn() && request.auth.uid == userId;
+        allow update: if isSignedIn() && request.auth.uid == userId &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['leida']) &&
+          request.resource.data.leida is bool;
+        allow create: if false;
+      }
     }
 
     match /{document=**} {

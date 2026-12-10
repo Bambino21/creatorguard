@@ -10,6 +10,7 @@ type CreateCheckoutSession = (
   userId: string,
   priceId: string,
   origin?: string,
+  plan?: 'creator' | 'pro',
 ) => Promise<{ url: string } | null>;
 type HandleWebhookEvent = (payload: unknown, signature: string) => Promise<boolean>;
 
@@ -77,10 +78,18 @@ export function createStripeRouter(
     const requestBody = body as Record<string, unknown>;
     const requestedUserId = requestBody['userId'];
     const suppliedPriceId = requestBody['priceId'];
-    const configuredPriceId = process.env.STRIPE_PRICE_ID?.trim();
+    const requestedPlan = requestBody['plan'];
+    if (requestedPlan !== undefined && requestedPlan !== 'creator' && requestedPlan !== 'pro') {
+      res.status(400).json({ error: 'Selecciona un plan Creador o Pro válido.' });
+      return;
+    }
+    const configuredPriceId = requestedPlan === 'pro'
+      ? process.env.STRIPE_PRICE_ID_PRO?.trim()
+      : process.env.STRIPE_PRICE_ID_CREATOR?.trim() || process.env.STRIPE_PRICE_ID?.trim();
     const priceId = configuredPriceId;
 
-    if (typeof requestedUserId !== 'string' || requestedUserId.trim() !== authenticatedUser.uid) {
+    if (requestedUserId !== undefined &&
+        (typeof requestedUserId !== 'string' || requestedUserId.trim() !== authenticatedUser.uid)) {
       res
         .status(403)
         .json({ error: 'El usuario solicitado no coincide con la sesión autenticada.' });
@@ -94,15 +103,21 @@ export function createStripeRouter(
       return;
     }
     if (!priceId) {
-      res.status(400).json({ error: 'Se requiere configurar STRIPE_PRICE_ID en el servidor.' });
+      res.status(400).json({
+        error: requestedPlan === 'pro'
+          ? 'Se requiere configurar STRIPE_PRICE_ID_PRO en el servidor.'
+          : 'Se requiere configurar STRIPE_PRICE_ID_CREATOR o STRIPE_PRICE_ID en el servidor.',
+      });
       return;
     }
 
     try {
       const requestOrigin = req.get('origin');
-      const session = requestOrigin
-        ? await createCheckoutSession(authenticatedUser.uid, priceId, requestOrigin)
-        : await createCheckoutSession(authenticatedUser.uid, priceId);
+      const session = requestedPlan
+        ? await createCheckoutSession(authenticatedUser.uid, priceId, requestOrigin, requestedPlan)
+        : requestOrigin
+          ? await createCheckoutSession(authenticatedUser.uid, priceId, requestOrigin)
+          : await createCheckoutSession(authenticatedUser.uid, priceId);
       if (!session?.url) {
         throw new Error('Stripe no devolvió una URL de Checkout.');
       }

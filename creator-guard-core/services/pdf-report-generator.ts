@@ -354,6 +354,34 @@ function buildPdf(lines: ReportLine[]): Buffer {
   return Buffer.concat(chunks);
 }
 
+export function generateContractProof(input: {
+  brandName: string;
+  startDate: Date;
+  endDate: Date;
+  videoUrl: string;
+  status: string;
+  lastReview: Date | null;
+}): Buffer {
+  const date = (value: Date) => new Intl.DateTimeFormat('es-MX', {
+    timeZone: 'America/Mexico_City', year: 'numeric', month: 'long', day: 'numeric',
+  }).format(value);
+  const lines: ReportLine[] = [
+    { text: 'Vidoo - Comprobante de seguimiento', size: 18, bold: true },
+    { text: `Marca: ${input.brandName}`, bold: true },
+    { text: `Inicio: ${date(input.startDate)}` },
+    { text: `Vencimiento: ${date(input.endDate)}` },
+    { text: 'Video:' },
+    ...wrapText(input.videoUrl, 75).map((text) => ({ text })),
+    ...wrapText(`Estado registrado: ${input.status}`, 75).map((text) => ({ text })),
+    { text: input.lastReview
+      ? `Última solicitud o revisión registrada: ${date(input.lastReview)}`
+      : 'Sin solicitud o revisión automática registrada.' },
+    ...wrapText('Este documento refleja el estado registrado y no garantiza que el enlace haya permanecido publicado durante todo el acuerdo.', 75)
+      .map((text) => ({ text })),
+  ];
+  return buildPdf(lines);
+}
+
 export async function generateCreatorPDFReport(
   userId: string,
   scansHistory: any[],

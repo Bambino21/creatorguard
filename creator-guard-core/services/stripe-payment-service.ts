@@ -31,7 +31,7 @@ interface StripeEventObject {
   client_reference_id?: unknown;
   customer?: unknown;
   subscription?: unknown;
-  metadata?: { userId?: unknown };
+  metadata?: { userId?: unknown; plan?: unknown };
   parent?: {
     subscription_details?: {
       subscription?: unknown;
@@ -185,6 +185,7 @@ export class StripePaymentService {
     userId: string,
     priceId: string,
     _requestOrigin?: string,
+    plan: 'creator' | 'pro' = 'creator',
   ): Promise<CheckoutSessionResult | null> {
     try {
       if (!userId.trim() || !priceId.trim()) {
@@ -229,6 +230,8 @@ export class StripePaymentService {
         client_reference_id: userId,
         'metadata[userId]': userId,
         'subscription_data[metadata][userId]': userId,
+        'metadata[plan]': plan,
+        'subscription_data[metadata][plan]': plan,
       });
 
       const response = await fetch(STRIPE_API_URL, {
@@ -298,9 +301,14 @@ export class StripePaymentService {
         if (typeof userId !== 'string' || !userId.trim()) {
           throw new Error('El Checkout completado no contiene un userId válido.');
         }
+        const plan = session?.metadata?.plan;
+        if (plan !== undefined && plan !== 'creator' && plan !== 'pro') {
+          throw new Error('El Checkout completado contiene un plan inválido.');
+        }
 
         const subscriptionData: Record<string, unknown> = {
           isPremium: true,
+          plan: plan ?? 'creator',
           subscriptionStatus: 'active',
           subscriptionUpdatedAt: FieldValue.serverTimestamp(),
         };

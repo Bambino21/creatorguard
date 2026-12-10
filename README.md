@@ -59,6 +59,11 @@ El cliente usa Firebase para autenticación y datos en tiempo real; la API verif
 
    Para funciones opcionales configura, según corresponda, `YOUTUBE_API_KEY`, `SCRAPER_API_KEY`, las variables de Stripe, `DISCORD_WEBHOOK_URL` y las de Telegram. Consulta `.env.example` para la lista completa y los valores predeterminados del servidor y el worker.
 
+   Checkout acepta el plan `creator` o `pro`. Configura `STRIPE_PRICE_ID_CREATOR`
+   (o el valor anterior `STRIPE_PRICE_ID`) para Creador y `STRIPE_PRICE_ID_PRO`
+   para Pro; ambos precios deben existir en la cuenta de Stripe correspondiente.
+   Las sesiones anteriores sin plan se consideran Creador.
+
 3. Configura los datos **web** de tu propio proyecto Firebase en `src/environments/environment.ts`. El cliente de desarrollo usa `/api` mediante `proxy.conf.json`, que apunta al backend local en el puerto 3000. Para una compilación de producción propia, revisa también `src/environments/environment.prod.ts` y su URL de API.
 
 4. Habilita Google como proveedor de autenticación, autoriza los dominios correspondientes y despliega las reglas de Firestore en tu proyecto. La configuración Firebase del navegador y su API key no son secretos: restringe la clave en Google Cloud y aplica reglas de Firestore adecuadas para proteger los datos.
@@ -91,6 +96,45 @@ El worker revisa los videos procesados cada siete días por defecto. Configura
 video se programan al iniciar el seguimiento, cada siete días y al vencer; el
 worker comprueba los contratos como mínimo cada hora mientras esté activo.
 El botón de revisión inmediata requiere la API y encola una auditoría nueva.
+Los planes de pago pueden descargar un comprobante PDF por contrato. El documento
+refleja el estado guardado y no certifica que el enlace haya permanecido publicado
+durante todo el acuerdo. El contador visible muestra los contratos no finalizados.
+El registro individual y la importación usan `POST /api/contracts` y el servidor
+comprueba la cuota de 3, 25 u 80 contratos no finalizados en una transacción,
+incluyendo los contratos anteriores. La importación está disponible para planes
+de pago y acepta CSV, tabulaciones o `|`, con fechas `AAAA-MM-DD`. Las reglas
+niegan las altas directas: actualiza la API antes de publicar esas reglas y el
+cliente actualizado. Los contratos anteriores no se eliminan ni se migran.
+
+La API también expone `POST /api/audit/channel` y `POST /api/audit/link-in-bio`
+con `{ "url": "...", "automatic": true }`, y `POST /api/audit/batch` con
+`{ "urls": ["..."], "automatic": true }`. Requieren un token de Firebase en
+`Authorization: Bearer ...`; `automatic` es opcional y solo está disponible
+en planes de pago. Cada respuesta incluye el reporte y se guarda en
+`users/{uid}/monitored_sources`. Gratis puede revisar 3 elementos, Creador 50
+y Pro 150; los canales recuperan como máximo 50 videos. La vigilancia está
+limitada a 1 fuente/50 elementos en Creador y 3 fuentes/150 en Pro.
+Una respuesta `desconocido` indica que no fue posible comprobar un enlace;
+no debe interpretarse como enlace sano o roto.
+En la interfaz, el revisor muestra una barra de espera indeterminada: la API
+actual responde al finalizar y no comunica cuántos elementos lleva procesados.
+El centro de alertas del encabezado muestra los avisos nuevos de
+`users/{uid}/alerts`; las alertas anteriores permanecen en la lista de contratos.
+Las tarjetas de planes envían la selección a Checkout; los precios y las
+credenciales deben configurarse y verificarse en Stripe antes de venderlos.
+
+Para los nuevos recordatorios y revisiones semanales, configura en el servidor
+`CRON_SECRET` con al menos 32 caracteres aleatorios y programa una llamada diaria
+`POST /api/cron/run` con el encabezado `x-cron-secret`. El programador es externo
+y debe configurarse por separado; simplemente iniciar la API no lo activa.
+La ejecución usa el calendario de Ciudad de México para los recordatorios y
+escribe alertas en `users/{uid}/alerts`. Configura `RESEND_API_KEY` y
+`RESEND_FROM_EMAIL` para enviar correos a usuarios de pago con dirección
+verificada. Si faltan ambas variables, los correos permanecen pendientes;
+errores de procesamiento producen HTTP 500 para permitir reintentos.
+Los avisos de contratos dependen de que el cron se ejecute en los días previstos;
+por ahora no recupera recordatorios de días perdidos.
+
 La extracción y la identificación de marcas o enlaces pueden fallar, en especial
 con enlaces cortos. Al no detectar la marca en una revisión vencida el contrato
 se finaliza automáticamente; esto no garantiza que no quede un enlace no identificable.
