@@ -10,6 +10,305 @@
   line-height: 1.5;
 }
 
+.summary-row .mass-audit {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  margin-top: 20px;
+  padding: clamp(18px, 3vw, 24px);
+  border: 1px solid #cbd5e1;
+  border-radius: 16px;
+  background: #fff;
+  color: #0f172a;
+  box-shadow: 0 8px 24px rgb(15 23 42 / 10%);
+}
+
+.mass-audit h4 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.mass-audit-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mass-audit-tab {
+  padding: 8px 16px;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  background: #f1f5f9;
+  color: #334155;
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: left;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.mass-audit-tab:hover:not(:disabled) {
+  border-color: #a5b4fc;
+  background: #e0e7ff;
+}
+
+.mass-audit-tab[aria-pressed='true'],
+.mass-audit-tab[aria-pressed='true']:hover:not(:disabled) {
+  border-color: #3730a3;
+  background: #3730a3;
+  color: #fff;
+}
+
+.summary-row .mass-audit .mass-audit-help,
+.summary-row .mass-audit .mass-audit-status {
+  margin: 0;
+  color: #475569;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.mass-audit-label,
+.contract-import-label {
+  color: #1e293b;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.mass-audit-textarea,
+.contract-import-textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 12px 16px;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 8%);
+  color: #0f172a;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.mass-audit-textarea::placeholder,
+.contract-import-textarea::placeholder {
+  color: #64748b;
+}
+
+.mass-audit-monitor {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: #334155;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.mass-audit-monitor input {
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  accent-color: #4f46e5;
+  flex-shrink: 0;
+}
+
+.mass-audit-submit,
+.contract-import-submit {
+  justify-self: start;
+  padding: 12px 24px;
+  border: 0;
+  border-radius: 12px;
+  background: #4f46e5;
+  box-shadow: 0 4px 6px rgb(15 23 42 / 15%);
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+  transition: background-color 150ms ease;
+}
+
+.mass-audit-submit:hover:not(:disabled) {
+  background: #4338ca;
+}
+
+.summary-row .mass-audit .mass-audit-error {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fff1f2;
+  color: #9f1239;
+}
+
+.mass-audit-progress {
+  width: 100%;
+  accent-color: #4f46e5;
+}
+
+.mass-audit-report {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid #c7d2fe;
+  border-radius: 12px;
+  background: #f8faff;
+  overflow-wrap: anywhere;
+}
+
+.mass-audit-result {
+  min-width: 0;
+  padding-top: 10px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.contract-import-toggle {
+  margin-top: 16px;
+  padding: 10px 16px;
+  border: 1px solid rgb(255 255 255 / 70%);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 95%);
+  box-shadow: 0 1px 3px rgb(15 23 42 / 15%);
+  color: #78350f;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  transition: background-color 150ms ease;
+}
+
+.contract-import-toggle:hover {
+  background: #fff;
+}
+
+.contract-import-panel {
+  display: grid;
+  gap: 16px;
+  margin-top: 12px;
+  padding: 20px;
+  border: 1px solid rgb(255 255 255 / 75%);
+  border-radius: 16px;
+  background: rgb(255 255 255 / 95%);
+  color: #1e293b;
+}
+
+.contract-import-panel p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.contract-import-panel .contract-import-plan {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fffbeb;
+  color: #92400e;
+  font-weight: 600;
+}
+
+.contract-import-textarea {
+  min-height: 112px;
+  padding: 12px;
+}
+
+.contract-import-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+}
+
+.contract-import-template {
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  color: #4338ca;
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.contract-import-template:hover {
+  color: #312e81;
+}
+
+.contract-import-file {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.contract-import-file input {
+  max-width: 100%;
+  color: #334155;
+  font: inherit;
+}
+
+.contract-import-file input::file-selector-button {
+  margin-right: 10px;
+  padding: 8px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #334155;
+  cursor: pointer;
+  font: inherit;
+}
+
+.contract-import-submit {
+  padding: 10px 20px;
+  background: #0f172a;
+}
+
+.contract-import-submit:hover:not(:disabled) {
+  background: #1e293b;
+}
+
+.contract-import-panel .contract-import-success {
+  color: #166534;
+  font-weight: 600;
+}
+
+.mass-audit button:disabled,
+.mass-audit textarea:disabled,
+.mass-audit input:disabled,
+.contract-import-panel button:disabled,
+.contract-import-panel textarea:disabled,
+.contract-import-panel input:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.mass-audit button:focus-visible,
+.mass-audit textarea:focus-visible,
+.mass-audit input:focus-visible,
+.contract-import-toggle:focus-visible,
+.contract-import-panel button:focus-visible,
+.contract-import-panel textarea:focus-visible,
+.contract-import-panel input:focus-visible {
+  outline: 3px solid #818cf8;
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .mass-audit-tabs {
+    flex-direction: column;
+  }
+
+  .mass-audit-submit,
+  .contract-import-submit {
+    width: 100%;
+  }
+}
+
 .plan-alert p {
   margin: 0;
 }

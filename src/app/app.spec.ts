@@ -195,6 +195,7 @@ describe('App', () => {
         },
       }),
     });
+
     vi.stubGlobal('fetch', fetchMock);
     await app.runMassAudit();
     fixture.detectChanges();
@@ -206,6 +207,44 @@ describe('App', () => {
     }));
     expect(fixture.nativeElement.textContent).toContain('Rotos o agotados: 1');
     expect(fixture.nativeElement.textContent).toContain('https://shop.example/item');
+    fixture.destroy();
+  });
+
+  it('highlights the selected audit option and explains what to paste', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    const tabs = root.querySelectorAll<HTMLButtonElement>('.mass-audit-tab');
+    expect(tabs).toHaveLength(3);
+    expect(tabs[0].getAttribute('aria-pressed')).toBe('true');
+    expect(root.querySelector('#mass-audit-help')?.textContent).toContain('canal de YouTube');
+    tabs[1].click();
+    fixture.detectChanges();
+    expect(tabs[1].getAttribute('aria-pressed')).toBe('true');
+    expect(tabs[0].getAttribute('aria-pressed')).toBe('false');
+    expect(root.querySelector('#mass-audit-help')?.textContent).toContain('página de enlaces o perfil');
+    tabs[2].click();
+    fixture.detectChanges();
+    expect(tabs[2].getAttribute('aria-pressed')).toBe('true');
+    expect(root.querySelector('#mass-audit-help')?.textContent).toContain('separados por espacios');
+    expect(root.querySelector('#mass-audit-input')?.getAttribute('aria-describedby')).toBe('mass-audit-help');
+    fixture.destroy();
+  });
+
+  it('opens the styled import panel with a template, file selector and example', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    const toggle = root.querySelector<HTMLButtonElement>('.contract-import-toggle')!;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    toggle.click();
+    fixture.detectChanges();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    const panel = root.querySelector<HTMLElement>('#contract-import-panel')!;
+    expect(panel.querySelector<HTMLTextAreaElement>('#contract-import')?.placeholder).toContain('Nike | 5000');
+    expect(panel.querySelector('input[type="file"]')?.getAttribute('accept')).toContain('.csv');
+    expect(panel.querySelector('.contract-import-template')?.textContent).toContain('Descargar plantilla');
+    expect(panel.querySelector<HTMLButtonElement>('.contract-import-submit')?.disabled).toBe(true);
     fixture.destroy();
   });
 
