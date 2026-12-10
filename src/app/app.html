@@ -1121,11 +1121,45 @@
       aria-controls="contract-import-panel" [attr.aria-expanded]="importacionAbierta">Importar varios contratos de golpe</button>
     <section *ngIf="importacionAbierta" id="contract-import-panel" class="contract-import-panel" aria-label="Importar contratos">
       <p *ngIf="displayedPlan === 'free'" class="contract-import-plan">Disponible en los planes Creador y Pro.</p>
-      <p>Pega una fila por contrato: Marca | Monto | Inicio | Vencimiento | URL. Usa fechas AAAA-MM-DD.</p>
-      <label class="contract-import-label" for="contract-import">Contratos para importar</label>
-      <textarea id="contract-import" name="contratosImportados" [(ngModel)]="contratosImportados"
-        class="contract-import-textarea" rows="5" [disabled]="guardandoContratos"
-        placeholder="Ej: Nike | 5000 | 2026-12-01 | 2026-12-31 | https://youtube.com/..."></textarea>
+      <p>Completa una fila por contrato. También puedes copiar varias filas desde Excel y pegarlas aquí.</p>
+      <div class="contract-import-rows" aria-label="Filas de contratos">
+        <div *ngFor="let row of contratosImportRows; let i = index" class="contract-import-row">
+          <label>
+            Marca
+            <input [name]="'contractBrand-' + i" [(ngModel)]="row.brandName" type="text"
+              placeholder="Nike" maxlength="120" [disabled]="guardandoContratos" />
+          </label>
+          <label>
+            Monto ($)
+            <input [name]="'contractAmount-' + i" [(ngModel)]="row.amount" type="number"
+              min="0" step="0.01" placeholder="5000" [disabled]="guardandoContratos" />
+          </label>
+          <label>
+            Inicio
+            <input [name]="'contractStart-' + i" [(ngModel)]="row.startDate" type="date"
+              [disabled]="guardandoContratos" />
+          </label>
+          <label>
+            Vencimiento
+            <input [name]="'contractEnd-' + i" [(ngModel)]="row.endDate" type="date"
+              [disabled]="guardandoContratos" />
+          </label>
+          <label class="contract-import-link">
+            Link del video
+            <input [name]="'contractVideo-' + i" [(ngModel)]="row.videoUrl" type="url"
+              placeholder="https://..." maxlength="2048" [disabled]="guardandoContratos" />
+          </label>
+          <button type="button" class="contract-import-remove" [attr.aria-label]="'Quitar fila ' + (i + 1)"
+            [disabled]="guardandoContratos || contratosImportRows.length <= 1"
+            (click)="quitarFilaImportacion(i)">×</button>
+        </div>
+      </div>
+      <div class="contract-import-row-actions">
+        <button type="button" class="contract-import-add" [disabled]="guardandoContratos"
+          (click)="agregarFilaImportacion()">+ Agregar otra fila</button>
+        <button type="button" class="contract-import-paste" [disabled]="guardandoContratos"
+          (click)="pegarDesdeExcel()">Pegar desde Excel</button>
+      </div>
       <div class="contract-import-options">
         <button type="button" class="contract-import-template" (click)="descargarPlantillaContratos()">Descargar plantilla de ejemplo (.csv)</button>
         <label class="contract-import-file">O selecciona un archivo CSV o TXT

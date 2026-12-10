@@ -61,6 +61,16 @@ async function getApiResponseError(response: Response): Promise<string> {
   return message;
 }
 
+function getMassAuditErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : '';
+  if (/page\.screenshot|Timeout\s+\d+ms exceeded/i.test(message)) {
+    return 'La plataforma tardó demasiado en responder; intenta revisar este video de nuevo en unos segundos.';
+  }
+  return message && message !== 'Failed to fetch'
+    ? message
+    : 'No se pudo completar la revisión. Comprueba tu conexión e inténtalo de nuevo.';
+}
+
 type AuditPlatform = 'tiktok' | 'youtube' | 'instagram' | 'facebook' | 'snapchat' | 'desconocido';
 
 function plataformaVideo(url: string): Exclude<AuditPlatform, 'desconocido'> | null {
@@ -169,6 +179,41 @@ interface ContractInput {
   endDate: string;
   videoUrl: string;
 }
+interface ContractImportRow {
+  brandName: string;
+  amount: string;
+  startDate: string;
+  endDate: string;
+  videoUrl: string;
+}
+
+function filaImportacionVacia(): ContractImportRow {
+  return { brandName: '', amount: '', startDate: '', endDate: '', videoUrl: '' };
+}
+
+function separarFilasImportacion(text: string): string[][] {
+  return text.replace(/^\uFEFF/, '').split(/\r?\n/).filter((line) => line.trim()).map((row) => {
+    const delimiter = row.includes('\t') ? '\t' : row.includes('|') ? '|' : ',';
+    const fields: string[] = [];
+    let value = '';
+    let quoted = false;
+    for (let i = 0; i < row.length; i++) {
+      if (row[i] === '"') {
+        if (quoted && row[i + 1] === '"') { value += '"'; i++; }
+        else quoted = !quoted;
+      } else if (row[i] === delimiter && !quoted) {
+        fields.push(value.trim());
+        value = '';
+      } else {
+        value += row[i];
+      }
+    }
+    fields.push(value.trim());
+    if (quoted) throw new Error('Revisa las comillas del archivo o de las filas pegadas.');
+    return fields;
+  });
+}
+
 interface MassAuditReport {
   analyzed: number;
   healthy: number;
@@ -347,7 +392,11 @@ export class App implements OnInit, OnDestroy {
   brandDealVideoUrl = '';
   brandDealError = '';
   importacionAbierta = false;
-  contratosImportados = '';
+  contratosImportRows: ContractImportRow[] = [
+    filaImportacionVacia(),
+    filaImportacionVacia(),
+    filaImportacionVacia(),
+  ];
   guardandoContratos = false;
   mensajeContratos = '';
   contratosDescargando = new Set<string>();
@@ -473,8 +522,7 @@ export class App implements OnInit, OnDestroy {
     } catch (error: unknown) {
       console.error('No se pudo completar la revisión:', error);
       if (this.usuarioActual?.uid === user.uid) {
-        this.massAuditError = error instanceof Error && error.message !== 'Failed to fetch'
-          ? error.message : 'No se pudo completar la revisión. Comprueba tu conexión e inténtalo de nuevo.';
+        this.massAuditError = getMassAuditErrorMessage(error);
       }
     } finally {
       this.massAuditRunning = false;
@@ -817,7 +865,7 @@ export class App implements OnInit, OnDestroy {
     this.massAuditError = '';
     this.massAuditInput = '';
     this.massAuditAutomatic = false;
-    this.contratosImportados = '';
+    this.contratosImportRows = [filaImportacionVacia(), filaImportacionVacia(), filaImportacionVacia()];
     this.mensajeContratos = '';
     this.importacionAbierta = false;
   }
@@ -1159,14 +1207,66 @@ export class App implements OnInit, OnDestroy {
       if (!/\.(csv|txt)$/i.test(file.name) || file.size > 64 * 1024) {
         throw new Error('Elige un archivo CSV o TXT de hasta 64 KB.');
       }
-      this.contratosImportados = await file.text();
+      this.cargarFilasImportacion(await file.text());
       this.brandDealError = '';
     } catch (error: unknown) {
+      console.error('No se pudo leer el archivo de contratos:', error);
       this.brandDealError = getErrorDetails(error);
     } finally {
       input.value = '';
       this.changeDetector.markForCheck();
     }
+  }
+
+  agregarFilaImportacion(): void {
+    this.contratosImportRows.push(filaImportacionVacia());
+  }
+
+  quitarFilaImportacion(index: number): void {
+    if (this.contratosImportRows.length <= 1) return;
+    this.contratosImportRows.splice(index, 1);
+  }
+
+  async pegarDesdeExcel(): Promise<void> {
+    try {
+      if (!navigator.clipboard?.readText) {
+        throw new Error('Tu navegador no permite leer el portapapeles. Sube un archivo o completa las filas.');
+      }
+      const text = await navigator.clipboard.readText();
+      if (!text.trim()) throw new Error('Copia primero las filas de tu hoja de cálculo.');
+      this.cargarFilasImportacion(text);
+      this.brandDealError = '';
+    } catch (error: unknown) {
+      console.error('No se pudieron pegar las filas de contratos:', error);
+      this.brandDealError = error instanceof DOMException && error.name === 'NotAllowedError'
+        ? 'No pudimos acceder al portapapeles. Permite el acceso o sube un archivo CSV o TXT.'
+        : getErrorDetails(error);
+    } finally {
+      this.changeDetector.markForCheck();
+    }
+  }
+
+  private cargarFilasImportacion(text: string): void {
+    if (text.length > 64 * 1024) throw new Error('Pega contratos de hasta 64 KB.');
+    const parsedRows = separarFilasImportacion(text);
+    if (parsedRows[0]?.[0]?.toLowerCase() === 'marca' && parsedRows[0]?.[1]?.toLowerCase() === 'monto') {
+      parsedRows.shift();
+    }
+    if (!parsedRows.length) throw new Error('No encontramos filas de contratos para cargar.');
+    if (parsedRows.some((row) => row.length !== 5)) {
+      throw new Error('Cada fila debe tener Marca, Monto, Inicio, Vencimiento y Link del video.');
+    }
+    const rows = parsedRows.map(([brandName, amount, startDate, endDate, videoUrl]) => ({
+      brandName,
+      amount,
+      startDate,
+      endDate,
+      videoUrl,
+    }));
+    this.contratosImportRows = [
+      ...rows,
+      ...Array.from({ length: Math.max(0, 3 - rows.length) }, filaImportacionVacia),
+    ];
   }
 
   descargarPlantillaContratos(): void {
@@ -1189,39 +1289,27 @@ export class App implements OnInit, OnDestroy {
     this.mensajeContratos = '';
     try {
       if (this.displayedPlan === 'free') throw new Error('La importación masiva está disponible en los planes Creador y Pro.');
-      const text = this.contratosImportados.replace(/^\uFEFF/, '').trim();
-      if (!text || text.length > 64 * 1024) throw new Error('Pega contratos de hasta 64 KB.');
-      const rows = text.split(/\r?\n/).filter((line) => line.trim());
       const contracts: ContractInput[] = [];
-      for (const [index, row] of rows.entries()) {
-        const delimiter = row.includes('\t') ? '\t' : row.includes('|') ? '|' : ',';
-        const fields: string[] = [];
-        let value = '';
-        let quoted = false;
-        for (let i = 0; i < row.length; i++) {
-          if (row[i] === '"') {
-            if (quoted && row[i + 1] === '"') { value += '"'; i++; }
-            else quoted = !quoted;
-          } else if (row[i] === delimiter && !quoted) {
-            fields.push(value.trim()); value = '';
-          } else value += row[i];
-        }
-        fields.push(value.trim());
-        if (quoted || fields.length !== 5) throw new Error(`Revisa las cinco columnas de la fila ${index + 1}.`);
-        if (index === 0 && fields[0].toLowerCase() === 'marca' && fields[1].toLowerCase() === 'monto') continue;
-        const [brandName, amountText, startDate, endDate, videoUrl] = fields;
+      for (const [index, row] of this.contratosImportRows.entries()) {
+        const values = [row.brandName, row.amount, row.startDate, row.endDate, row.videoUrl];
+        if (values.every((value) => !value.trim())) continue;
+        const { brandName, amount: amountText, startDate, endDate, videoUrl } = row;
         const amount = Number(amountText);
-        if (!brandName || !amountText || !Number.isFinite(amount) || amount < 0 ||
-            !/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) ||
-            !plataformaVideo(videoUrl)) {
-          throw new Error(`Revisa los datos de la fila ${index + 1}. Usa fechas AAAA-MM-DD.`);
+        const isValidDate = (value: string) => {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+          const date = new Date(`${value}T00:00:00.000Z`);
+          return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+        };
+        if (!brandName.trim() || !amountText.trim() || !Number.isFinite(amount) || amount < 0 ||
+            !isValidDate(startDate) || !isValidDate(endDate) || !plataformaVideo(videoUrl)) {
+          throw new Error(`Completa y revisa las cinco casillas de la fila ${index + 1}.`);
         }
-        contracts.push({ brandName, amount, startDate, endDate, videoUrl });
+        contracts.push({ brandName: brandName.trim(), amount, startDate, endDate, videoUrl: videoUrl.trim() });
       }
       if (!contracts.length) throw new Error('Agrega al menos un contrato.');
       await this.guardarContratos(contracts, true);
       this.mensajeContratos = `Se guardaron ${contracts.length} contratos.`;
-      this.contratosImportados = '';
+      this.contratosImportRows = [filaImportacionVacia(), filaImportacionVacia(), filaImportacionVacia()];
     } catch (error: unknown) {
       console.error('No se pudieron importar los contratos:', error);
       this.brandDealError = getErrorDetails(error);

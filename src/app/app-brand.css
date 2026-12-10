@@ -178,6 +178,130 @@
   color: #0f172a;
 }
 
+.contract-import-rows {
+  display: grid;
+  gap: 10px;
+}
+
+.contract-import-row {
+  display: grid;
+  grid-template-columns: minmax(130px, 1.4fr) minmax(100px, 0.8fr) minmax(135px, 1fr) minmax(135px, 1fr) minmax(190px, 1.8fr) 36px;
+  align-items: end;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #f8fafc;
+}
+
+.contract-import-row label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.contract-import-row input {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 9px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  background: #fff;
+  color: #0f172a;
+  font: inherit;
+  font-size: 14px;
+}
+
+.contract-import-row input:focus-visible {
+  outline: 3px solid #818cf8;
+  outline-offset: 1px;
+}
+
+.contract-import-remove {
+  width: 36px;
+  height: 42px;
+  border: 1px solid #fecaca;
+  border-radius: 9px;
+  background: #fff;
+  color: #b91c1c;
+  cursor: pointer;
+  font: inherit;
+  font-size: 24px;
+  line-height: 1;
+}
+
+.contract-import-remove:hover:not(:disabled) {
+  background: #fef2f2;
+}
+
+.contract-import-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.contract-import-add,
+.contract-import-paste {
+  padding: 9px 13px;
+  border: 1px solid #c7d2fe;
+  border-radius: 10px;
+  background: #eef2ff;
+  color: #3730a3;
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.contract-import-paste {
+  border-color: #cbd5e1;
+  background: #fff;
+  color: #334155;
+}
+
+.contract-import-add:hover:not(:disabled),
+.contract-import-paste:hover:not(:disabled) {
+  filter: brightness(0.97);
+}
+
+.contract-import-add:focus-visible,
+.contract-import-paste:focus-visible,
+.contract-import-remove:focus-visible {
+  outline: 3px solid #818cf8;
+  outline-offset: 2px;
+}
+
+@media (max-width: 1000px) {
+  .contract-import-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) 36px;
+  }
+
+  .contract-import-link {
+    grid-column: span 2;
+  }
+}
+
+@media (max-width: 640px) {
+  .contract-import-row {
+    grid-template-columns: minmax(0, 1fr) 36px;
+  }
+
+  .contract-import-row label,
+  .contract-import-link {
+    grid-column: 1;
+  }
+
+  .contract-import-remove {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: end;
+  }
+}
+
 .contracts-panel .alerts-panel {
   background: #fef3c7;
   border: 2px solid #f59e0b;

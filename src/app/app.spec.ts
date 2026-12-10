@@ -231,7 +231,7 @@ describe('App', () => {
     fixture.destroy();
   });
 
-  it('opens the styled import panel with a template, file selector and example', () => {
+  it('opens the import panel with three labeled editable rows and file options', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const root: HTMLElement = fixture.nativeElement;
@@ -241,11 +241,54 @@ describe('App', () => {
     fixture.detectChanges();
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     const panel = root.querySelector<HTMLElement>('#contract-import-panel')!;
-    expect(panel.querySelector<HTMLTextAreaElement>('#contract-import')?.placeholder).toContain('Nike | 5000');
+    expect(panel.querySelectorAll('.contract-import-row')).toHaveLength(3);
+    for (const label of ['Marca', 'Monto ($)', 'Inicio', 'Vencimiento', 'Link del video']) {
+      expect(panel.textContent).toContain(label);
+    }
+    expect(panel.querySelectorAll('input[type="date"]')).toHaveLength(6);
+    expect(panel.querySelectorAll('input[type="url"]')).toHaveLength(3);
     expect(panel.querySelector('input[type="file"]')?.getAttribute('accept')).toContain('.csv');
     expect(panel.querySelector('.contract-import-template')?.textContent).toContain('Descargar plantilla');
+    expect(panel.querySelector('.contract-import-add')?.textContent).toContain('Agregar otra fila');
+    expect(panel.querySelector('.contract-import-paste')?.textContent).toContain('Pegar desde Excel');
     expect(panel.querySelector<HTMLButtonElement>('.contract-import-submit')?.disabled).toBe(true);
     fixture.destroy();
+  });
+
+  it('adds and removes editable contract import rows', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const app = fixture.componentInstance;
+    expect(app.contratosImportRows).toHaveLength(3);
+    app.agregarFilaImportacion();
+    expect(app.contratosImportRows).toHaveLength(4);
+    app.quitarFilaImportacion(1);
+    expect(app.contratosImportRows).toHaveLength(3);
+    fixture.destroy();
+  });
+
+  it('fills editable rows from copied spreadsheet columns', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { readText: vi.fn().mockResolvedValue('Nike\t5000\t2026-01-01\t2026-02-01\thttps://youtu.be/abcdefghijk') },
+    });
+    try {
+      await fixture.componentInstance.pegarDesdeExcel();
+      expect(fixture.componentInstance.contratosImportRows[0]).toEqual({
+        brandName: 'Nike',
+        amount: '5000',
+        startDate: '2026-01-01',
+        endDate: '2026-02-01',
+        videoUrl: 'https://youtu.be/abcdefghijk',
+      });
+    } finally {
+      if (clipboardDescriptor) Object.defineProperty(navigator, 'clipboard', clipboardDescriptor);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+      fixture.destroy();
+    }
   });
 
   it('shows review errors and does not treat an incomplete response as a success', async () => {
@@ -260,6 +303,26 @@ describe('App', () => {
     await app.runMassAudit();
     expect(app.massAuditReport).toBeNull();
     expect(app.massAuditError).toContain('resultado incompleto');
+    error.mockRestore();
+    fixture.destroy();
+  });
+
+  it('replaces browser screenshot timeout details with a clear audit message', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const app = fixture.componentInstance;
+    app.massAuditInput = 'https://youtu.be/abcdefghijk';
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: false,
+      status: 500,
+      headers: new Headers({ 'Content-Type': 'application/json' }),
+      json: async () => ({ error: 'page.screenshot: Timeout 10000ms exceeded while taking screenshot' }),
+    }));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await app.runMassAudit();
+    expect(app.massAuditError).toBe(
+      'La plataforma tardó demasiado en responder; intenta revisar este video de nuevo en unos segundos.',
+    );
     error.mockRestore();
     fixture.destroy();
   });
@@ -319,18 +382,17 @@ describe('App', () => {
     fixture.destroy();
   });
 
-  it('imports tab, pipe and quoted CSV rows through the quota-protected API', async () => {
+  it('sends all filled table rows through the quota-protected API', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const app = fixture.componentInstance;
     app.subscribedPlan = 'creator';
     app.isSubscribed = true;
-    app.contratosImportados = [
-      'Marca,Monto,Inicio,Vencimiento,URL',
-      '"Marca, Uno",100,2026-01-01,2026-02-01,https://youtu.be/abcdefghijk',
-      'Marca Dos | 200 | 2026-01-01 | 2026-02-01 | https://youtu.be/abcdefghijl',
-      'Marca Tres\t300\t2026-01-01\t2026-02-01\thttps://youtu.be/abcdefghijm',
-    ].join('\n');
+    app.contratosImportRows = [
+      { brandName: 'Marca, Uno', amount: '100', startDate: '2026-01-01', endDate: '2026-02-01', videoUrl: 'https://youtu.be/abcdefghijk' },
+      { brandName: 'Marca Dos', amount: '200', startDate: '2026-01-01', endDate: '2026-02-01', videoUrl: 'https://youtu.be/abcdefghijl' },
+      { brandName: 'Marca Tres', amount: '300', startDate: '2026-01-01', endDate: '2026-02-01', videoUrl: 'https://youtu.be/abcdefghijm' },
+    ];
     const fetchMock = vi.fn().mockResolvedValue({ ok: true });
     vi.stubGlobal('fetch', fetchMock);
     await app.importarContratos();
@@ -352,14 +414,18 @@ describe('App', () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true });
     vi.stubGlobal('fetch', fetchMock);
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    app.contratosImportados = 'Marca | 1 | 2026-01-01 | 2026-02-01 | https://youtu.be/abcdefghijk';
+    app.contratosImportRows[0] = {
+      brandName: 'Marca', amount: '1', startDate: '2026-01-01', endDate: '2026-02-01', videoUrl: 'https://youtu.be/abcdefghijk',
+    };
     await app.importarContratos();
     expect(app.brandDealError).toContain('planes Creador y Pro');
     app.subscribedPlan = 'creator';
-    app.contratosImportados = 'Marca | sin monto';
+    app.contratosImportRows[0].amount = 'sin monto';
     await app.importarContratos();
-    expect(app.brandDealError).toContain('cinco columnas');
-    app.contratosImportados = Array(26).fill('Marca | 1 | 2026-01-01 | 2026-02-01 | https://youtu.be/abcdefghijk').join('\n');
+    expect(app.brandDealError).toContain('cinco casillas');
+    app.contratosImportRows = Array.from({ length: 26 }, () => ({
+      brandName: 'Marca', amount: '1', startDate: '2026-01-01', endDate: '2026-02-01', videoUrl: 'https://youtu.be/abcdefghijk',
+    }));
     await app.importarContratos();
     expect(app.brandDealError).toContain('25 contratos');
     expect(fetchMock).not.toHaveBeenCalled();
@@ -373,9 +439,19 @@ describe('App', () => {
     const app = fixture.componentInstance;
     const file = { name: 'contratos.csv', size: 20, text: vi.fn().mockResolvedValue('Marca | 1') };
     const input = { files: [file], value: 'contratos.csv' };
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     await app.leerArchivoContratos({ target: input } as unknown as Event);
-    expect(app.contratosImportados).toBe('Marca | 1');
+    expect(app.brandDealError).toContain('Marca, Monto, Inicio');
     expect(input.value).toBe('');
+    file.text.mockResolvedValue([
+      'Marca,Monto,Inicio,Vencimiento,URL',
+      'Nike,5000,2026-01-01,2026-02-01,https://youtu.be/abcdefghijk',
+    ].join('\n'));
+    await app.leerArchivoContratos({ target: input } as unknown as Event);
+    expect(app.contratosImportRows[0]).toEqual({
+      brandName: 'Nike', amount: '5000', startDate: '2026-01-01',
+      endDate: '2026-02-01', videoUrl: 'https://youtu.be/abcdefghijk',
+    });
     file.name = 'contratos.pdf';
     await app.leerArchivoContratos({ target: input } as unknown as Event);
     expect(app.brandDealError).toContain('CSV o TXT');
@@ -383,6 +459,7 @@ describe('App', () => {
     file.size = 65_537;
     await app.leerArchivoContratos({ target: input } as unknown as Event);
     expect(app.brandDealError).toContain('64 KB');
+    error.mockRestore();
     fixture.destroy();
   });
 

@@ -76,8 +76,7 @@
   font-weight: 700;
 }
 
-.mass-audit-textarea,
-.contract-import-textarea {
+.mass-audit-textarea {
   display: block;
   width: 100%;
   min-width: 0;
@@ -93,8 +92,7 @@
   resize: vertical;
 }
 
-.mass-audit-textarea::placeholder,
-.contract-import-textarea::placeholder {
+.mass-audit-textarea::placeholder {
   color: #64748b;
 }
 
@@ -207,11 +205,6 @@
   font-weight: 600;
 }
 
-.contract-import-textarea {
-  min-height: 112px;
-  padding: 12px;
-}
-
 .contract-import-options {
   display: flex;
   flex-wrap: wrap;
@@ -292,7 +285,6 @@
 .mass-audit input:focus-visible,
 .contract-import-toggle:focus-visible,
 .contract-import-panel button:focus-visible,
-.contract-import-panel textarea:focus-visible,
 .contract-import-panel input:focus-visible {
   outline: 3px solid #818cf8;
   outline-offset: 2px;
