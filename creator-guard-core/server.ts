@@ -19,7 +19,7 @@ import { queueContractReview } from './brand-deal-tracker';
 import { createContractReviewRouter } from './contract-review-routes';
 import { PLAN_LIMITS, resolvePlan } from './plan-policy';
 import { processInBatches } from './bounded-batch';
-import { extractChannelVideoIds, extractFeedVideoIds, extractYouTubeChannelId, extractYouTubeDescription } from './mass-audit-extraction';
+import { buildInnerTubePlayerBody, extractChannelVideoIds, extractFeedVideoIds, extractInnerTubeVideoDetails, extractYouTubeChannelId, extractYouTubeDescription, INNERTUBE_HEADERS, INNERTUBE_PLAYER_URL } from './mass-audit-extraction';
 import { extractHttpLinks, extractVideoDescriptionFromHtml, getVideoPlatform } from './video-platform';
 import { assessLegalDisclosure } from './disclosures';
 import { fetchPublicPage } from './safe-http';
@@ -114,14 +114,45 @@ async function inspectLinks(urls: string[]): Promise<LinkResult[]> {
   return results;
 }
 
+async function fetchYouTubeDescription(url: string): Promise<string> {
+  const videoId = getYouTubeVideoId(url);
+  if (videoId) {
+    try {
+      const response = await fetchPublicPage(INNERTUBE_PLAYER_URL, {
+        method: 'POST',
+        body: buildInnerTubePlayerBody(videoId),
+        headers: INNERTUBE_HEADERS,
+      });
+      if (response.status >= 200 && response.status < 300) {
+        return extractInnerTubeVideoDetails(response.body.toString('utf8')).description;
+      }
+    } catch (error: unknown) {
+      console.warn('InnerTube no respondió; se usará el HTML del video:', error);
+    }
+  }
+  return extractYouTubeDescription(await checkedPage(url));
+}
+
+function getYouTubeVideoId(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    const id = parsed.hostname === 'youtu.be'
+      ? parsed.pathname.slice(1)
+      : parsed.pathname === '/watch' ? parsed.searchParams.get('v')
+        : /^\/(?:shorts|embed|live)\/([\w-]{11})/.exec(parsed.pathname)?.[1];
+    return id && /^[\w-]{11}$/.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 async function scanVideo(url: string): Promise<AuditItem> {
   try {
     const platform = getVideoPlatform(url);
     if (!platform) throw new Error('Red social no compatible.');
-    const html = await checkedPage(url);
     const description = platform === 'youtube'
-      ? extractYouTubeDescription(html)
-      : extractVideoDescriptionFromHtml(platform, html);
+      ? await fetchYouTubeDescription(url)
+      : extractVideoDescriptionFromHtml(platform, await checkedPage(url));
     if (description === null) throw new Error('No se encontró la descripción del video.');
     const links = extractHttpLinks(description);
     return { url, links: await inspectLinks(links), legalRisk: assessLegalDisclosure(description, links).legalRisk, error: null };

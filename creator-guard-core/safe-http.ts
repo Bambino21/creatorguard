@@ -26,6 +26,9 @@ export async function fetchPublicPage(
     timeoutMs?: number;
     maxBytes?: number;
     maxRedirects?: number;
+    method?: 'GET' | 'POST';
+    body?: string;
+    headers?: Record<string, string>;
   } = {},
 ): Promise<SafeHttpResponse> {
   const timeoutMs = options.timeoutMs ?? 8_000;
@@ -36,6 +39,8 @@ export async function fetchPublicPage(
       !Number.isSafeInteger(maxRedirects) || maxRedirects < 0) {
     throw new Error('Los límites de la consulta HTTP no son válidos.');
   }
+  const method = options.method ?? 'GET';
+  const payload = options.body === undefined ? undefined : Buffer.from(options.body);
   const resolve = options.resolve ?? ((host) => lookup(host, { all: true, verbatim: true }));
   const deadline = AbortSignal.timeout(timeoutMs);
   let url = parsePublicHttpUrl(input);
@@ -68,12 +73,14 @@ export async function fetchPublicPage(
         family: address.family,
         port: url.port || undefined,
         path: `${url.pathname}${url.search}`,
-        method: 'GET',
+        method,
         headers: {
           Host: url.host,
           'User-Agent': 'Mozilla/5.0 (compatible; Vidoo/1.0)',
           Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
           'Accept-Language': 'es-MX,es;q=0.9',
+          ...(payload ? { 'Content-Length': String(payload.length) } : {}),
+          ...options.headers,
         },
         servername: isIP(hostname) ? undefined : hostname,
         signal: deadline,
@@ -105,9 +112,10 @@ export async function fetchPublicPage(
         }));
       });
       request.once('error', reject);
-      request.end();
+      request.end(payload);
     });
     if (![301, 302, 303, 307, 308].includes(result.status)) return result;
+    if (method !== 'GET') throw new Error('No se permiten redirecciones en peticiones POST.');
     if (redirects >= maxRedirects) throw new Error('Demasiadas redirecciones en la URL.');
     const location = result.headers.location;
     if (!location) throw new Error('La redirección no incluye una URL de destino.');

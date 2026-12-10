@@ -4,7 +4,27 @@ import {
   extractFeedVideoIds,
   extractYouTubeChannelId,
   extractYouTubeDescription,
+  buildInnerTubePlayerBody,
+  extractInnerTubeVideoDetails,
 } from '../mass-audit-extraction';
+
+describe('YouTube InnerTube extraction', () => {
+  it('builds the Android player request body', () => {
+    expect(JSON.parse(buildInnerTubePlayerBody('abcdefghijk'))).toEqual({
+      context: { client: { clientName: 'ANDROID', clientVersion: '19.09.37', hl: 'es', gl: 'MX' } },
+      videoId: 'abcdefghijk',
+    });
+    expect(() => buildInnerTubePlayerBody('bad')).toThrow();
+  });
+
+  it('reads title and description and rejects incomplete responses', () => {
+    expect(extractInnerTubeVideoDetails(JSON.stringify({
+      videoDetails: { title: 'Reseña', shortDescription: 'Mira https://shop.example #ad' },
+    }))).toEqual({ title: 'Reseña', description: 'Mira https://shop.example #ad' });
+    expect(() => extractInnerTubeVideoDetails('{"videoDetails":{}}')).toThrow();
+    expect(() => extractInnerTubeVideoDetails('{"playabilityStatus":{}}')).toThrow();
+  });
+});
 
 describe('YouTube public HTML extraction', () => {
   it('extracts valid channel identifiers and reports absent identifiers', () => {

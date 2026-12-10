@@ -223,10 +223,15 @@ describe('contract review endpoint', () => {
       });
       mocks.getUser.mockResolvedValue({ email: 'u@example.com', emailVerified: true });
       mocks.email.mockResolvedValue('sent');
+      let innerTubeUp = true;
       mocks.page.mockImplementation(async (url: string) => {
         let html = '';
         let status = 200;
-        if (url.includes('feeds/videos.xml')) html = '<yt:videoId>abcdefghijk</yt:videoId>';
+        if (url.includes('youtubei/v1/player')) {
+          if (innerTubeUp) html = JSON.stringify({ videoDetails: { title: 'T', shortDescription: 'Producto https://shop.example/item' } });
+          else status = 403;
+        }
+        else if (url.includes('feeds/videos.xml')) html = '<yt:videoId>abcdefghijk</yt:videoId>';
         else if (url.includes('/channel/')) html = 'var ytInitialData = {"videoRenderer":{"videoId":"abcdefghijk"}};';
         else if (url.includes('youtube.com/watch')) html = 'var ytInitialPlayerResponse = {"videoDetails":{"shortDescription":"Producto https://shop.example/item"}};';
         else if (url.includes('bio.example')) html = '<a href="https://shop.example/item">Tienda</a>';
@@ -251,6 +256,20 @@ describe('contract review endpoint', () => {
           `https://www.youtube.com/watch?v=abcdefghij${n}`) }, auth)).status).toBe(403);
         expect((await post('/api/audit/batch', { urls: [video], automatic: true }, auth)).status).toBe(403);
         expect((await post('/api/audit/batch', { urls: [video] }, auth)).status).toBe(200);
+        expect(mocks.page).toHaveBeenCalledWith(
+          'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
+          expect.objectContaining({
+            method: 'POST',
+            body: expect.stringContaining('"videoId":"abcdefghijk"'),
+            headers: expect.objectContaining({ 'User-Agent': 'com.google.android.youtube/19.09.37 (Linux; U; Android 11) gzip' }),
+          }),
+        );
+        const innerTubeReport = db.records.get('users/u1/monitored_sources/manual-batch')!['report'] as { analyzed: number };
+        expect(innerTubeReport.analyzed).toBe(1);
+        innerTubeUp = false;
+        expect((await post('/api/audit/batch', { urls: [video] }, auth)).status).toBe(200);
+        expect((db.records.get('users/u1/monitored_sources/manual-batch')!['report'] as { analyzed: number }).analyzed).toBe(1);
+        innerTubeUp = true;
         expect(db.records.has('users/u1/monitored_sources/manual-batch')).toBe(true);
 
         db.records.set('users/u1', { subscriptionStatus: 'active', plan: 'creator' });

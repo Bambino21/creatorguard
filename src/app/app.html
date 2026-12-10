@@ -1356,42 +1356,6 @@
       <p *ngIf="reportDownloadError" class="report-download-error" role="alert">
         {{ reportDownloadError }}
       </p>
-      <div class="audit-source-inputs">
-        <div class="video-input-list">
-          <div class="video-input-row" *ngFor="let video of videosEntrada; let i = index">
-            <label [for]="'auditVideoUrl-' + i">#{{ i + 1 }}</label>
-            <input #videoInput [id]="'auditVideoUrl-' + i" class="audit-video-input" type="text"
-              [value]="video.url" [disabled]="enviandoVideos"
-              [class.invalid-video-input]="casillasInvalidas.has(i)"
-              [attr.aria-invalid]="casillasInvalidas.has(i) ? 'true' : null"
-              [attr.aria-describedby]="casillasInvalidas.has(i) ? 'video-batch-error' : null"
-              [attr.aria-label]="'Enlace del video ' + (i + 1)"
-              placeholder="Pega el enlace de tu video"
-              (input)="escribirVideo(i, videoInput)" (paste)="pegarVideos($event, i)" />
-            <button type="button" class="remove-video-button" [disabled]="enviandoVideos"
-              [attr.aria-label]="'Quitar video ' + (i + 1)" (click)="quitarVideo(i)">×</button>
-          </div>
-          <button type="button" class="add-video-button" [disabled]="enviandoVideos || videosEntrada.length >= maxVideosPorLote"
-            (click)="agregarVideo()">+ Agregar otro enlace</button>
-          <p class="batch-note">Puedes revisar tus videos en lotes de hasta {{ maxVideosPorLote }}; al enviar cada lote, las casillas quedan listas para agregar más.</p>
-        </div>
-        <div class="audit-submit">
-          <p *ngIf="errorVideos" id="video-batch-error" class="batch-error" role="alert">{{ errorVideos }}</p>
-          <p *ngIf="mensajeVideos" class="batch-success" role="status" aria-live="polite">{{ mensajeVideos }}</p>
-          <button class="audit-button" type="button" [disabled]="enviandoVideos" (click)="iniciarAuditoria()">
-            {{ enviandoVideos ? 'Enviando videos…' : 'Analizar mis videos' }}
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="M5 12h14m-6-6 6 6-6 6"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </button>
-        </div>
-      </div>
       <p class="tool-supported-note">
         <strong>Videos que podemos revisar:</strong> YouTube, TikTok, Instagram, Facebook y
         Snapchat. X/Twitter, blogs y otras páginas no se pueden analizar como video, pero los

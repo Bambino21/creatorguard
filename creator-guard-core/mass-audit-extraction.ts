@@ -84,3 +84,30 @@ export function extractYouTubeDescription(html: string): string {
   }
   return response['videoDetails']['shortDescription'];
 }
+
+export const INNERTUBE_PLAYER_URL = 'https://www.youtube.com/youtubei/v1/player?prettyPrint=false';
+export const INNERTUBE_HEADERS = {
+  'Content-Type': 'application/json',
+  'User-Agent': 'com.google.android.youtube/19.09.37 (Linux; U; Android 11) gzip',
+  Accept: 'application/json',
+};
+
+export function buildInnerTubePlayerBody(videoId: string): string {
+  if (!VIDEO_ID.test(videoId)) throw new Error('El identificador del video no es válido.');
+  return JSON.stringify({
+    context: { client: { clientName: 'ANDROID', clientVersion: '19.09.37', hl: 'es', gl: 'MX' } },
+    videoId,
+  });
+}
+
+export function extractInnerTubeVideoDetails(json: string): { title: string; description: string } {
+  const data: unknown = JSON.parse(json);
+  const details = isRecord(data) ? data['videoDetails'] : undefined;
+  if (!isRecord(details) || typeof details['shortDescription'] !== 'string') {
+    throw new Error('YouTube no devolvió la descripción del video.');
+  }
+  return {
+    title: typeof details['title'] === 'string' ? details['title'] : '',
+    description: details['shortDescription'],
+  };
+}

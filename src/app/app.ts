@@ -306,7 +306,7 @@ export class App implements OnInit, OnDestroy {
         'Videos de YouTube, TikTok, Instagram, Facebook o Snapchat; revisa enlaces de Amazon, Mercado Libre, Walmart, AliExpress y cualquier tienda online.',
       steps: [
         'Copia el enlace de tu video o publicación en YouTube, TikTok, Instagram, Facebook o Snapchat.',
-        'Agrega los enlaces de tus videos y presiona “Analizar mis videos”.',
+        'Pega tus enlaces en la caja de revisión y presiona “Analizar enlaces”.',
         'Revisa los enlaces afectados y, si se detecta riesgo legal, añade un aviso como #publicidad.',
       ],
       example:

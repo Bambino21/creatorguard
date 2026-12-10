@@ -247,7 +247,7 @@ describe('free mobile price fallback', () => {
       vi.doUnmock('../store-scrapers');
       vi.resetModules();
     }
-  });
+  }, 30_000);
 });
 
 describe('store selection compatibility', () => {

@@ -58,6 +58,37 @@ describe('fetchPublicPage', () => {
     }
   });
 
+  it('sends POST bodies with custom headers and refuses POST redirects', async () => {
+    const received: Array<{ method?: string; type?: string; agent?: string; body: string }> = [];
+    const server = createServer((req, res) => {
+      let body = '';
+      req.on('data', (chunk: Buffer) => { body += chunk.toString(); });
+      req.on('end', () => {
+        received.push({ method: req.method, type: req.headers['content-type'], agent: req.headers['user-agent'], body });
+        if (req.url === '/redirect') res.writeHead(302, { location: 'http://example.com/' }).end();
+        else res.end('{"ok":true}');
+      });
+    }).listen(0, '127.0.0.1');
+    await new Promise<void>((resolve) => server.once('listening', resolve));
+    const port = (server.address() as AddressInfo).port;
+    const requestHttp: typeof request = (options, callback) =>
+      request({ ...options, hostname: '127.0.0.1', port }, callback);
+    const resolve = async () => [{ address: '93.184.216.34', family: 4 as const }];
+    try {
+      const response = await fetchPublicPage('http://example.com/api', {
+        resolve, requestHttp, method: 'POST', body: '{"a":"ñ"}',
+        headers: { 'Content-Type': 'application/json', 'User-Agent': 'test-agent' },
+      });
+      expect(response.body.toString()).toBe('{"ok":true}');
+      expect(received[0]).toEqual({ method: 'POST', type: 'application/json', agent: 'test-agent', body: '{"a":"ñ"}' });
+      await expect(fetchPublicPage('http://example.com/redirect', { resolve, requestHttp, method: 'POST', body: '{}' }))
+        .rejects.toThrow('POST');
+    } finally {
+      await new Promise<void>((resolveClose, reject) =>
+        server.close((error) => error ? reject(error) : resolveClose()));
+    }
+  });
+
   it('pins TLS requests while preserving the original hostname for SNI', async () => {
     const server = createServer((_req, res) => res.end('ok')).listen(0, '127.0.0.1');
     await new Promise<void>((resolve) => server.once('listening', resolve));
