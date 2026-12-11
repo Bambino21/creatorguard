@@ -19,6 +19,7 @@ import { queueContractReview } from './brand-deal-tracker';
 import { createContractReviewRouter } from './contract-review-routes';
 import { PLAN_LIMITS, resolvePlan } from './plan-policy';
 import { processInBatches } from './bounded-batch';
+import { fetchYouTubeDescriptionsBatch } from './youtube-data-api';
 import { buildInnerTubePlayerBody, extractChannelVideoIds, extractFeedVideoIds, extractInnerTubeVideoDetails, extractYouTubeChannelId, extractYouTubeDescription, INNERTUBE_HEADERS, INNERTUBE_PLAYER_URL } from './mass-audit-extraction';
 import { extractHttpLinks, extractVideoDescriptionFromHtml, getVideoPlatform } from './video-platform';
 import { assessLegalDisclosure } from './disclosures';
@@ -114,8 +115,10 @@ async function inspectLinks(urls: string[]): Promise<LinkResult[]> {
   return results;
 }
 
-async function fetchYouTubeDescription(url: string): Promise<string> {
+async function fetchYouTubeDescription(url: string, preloaded?: Map<string, { description: string }>): Promise<string> {
   const videoId = getYouTubeVideoId(url);
+  const official = videoId ? preloaded?.get(videoId) : undefined;
+  if (official) return official.description;
   if (videoId) {
     try {
       const response = await fetchPublicPage(INNERTUBE_PLAYER_URL, {
@@ -146,12 +149,12 @@ function getYouTubeVideoId(url: string): string | null {
   }
 }
 
-async function scanVideo(url: string): Promise<AuditItem> {
+async function scanVideo(url: string, preloaded?: Map<string, { description: string }>): Promise<AuditItem> {
   try {
     const platform = getVideoPlatform(url);
     if (!platform) throw new Error('Red social no compatible.');
     const description = platform === 'youtube'
-      ? await fetchYouTubeDescription(url)
+      ? await fetchYouTubeDescription(url, preloaded)
       : extractVideoDescriptionFromHtml(platform, await checkedPage(url));
     if (description === null) throw new Error('No se encontró la descripción del video.');
     const links = extractHttpLinks(description);
@@ -197,7 +200,12 @@ async function scanSource(input: AuditInput, maxItems: number): Promise<AuditRep
       if (input.kind === 'channel') urls = urls.slice(0, maxItems);
       else throw new Error(`Tu plan permite revisar hasta ${maxItems} videos.`);
     }
-    items = await processInBatches(urls, scanVideo);
+    const apiKey = process.env['YOUTUBE_API_KEY']?.trim();
+    const youtubeIds = urls.flatMap((url) => getYouTubeVideoId(url) ?? []);
+    const preloaded = apiKey && youtubeIds.length
+      ? await fetchYouTubeDescriptionsBatch(youtubeIds, apiKey)
+      : undefined;
+    items = await processInBatches(urls, (url) => scanVideo(url, preloaded));
   }
   const report: AuditReport = {
     items,

@@ -9,9 +9,12 @@ import {
 } from '../mass-audit-extraction';
 
 describe('YouTube InnerTube extraction', () => {
-  it('builds the Android player request body', () => {
+  it('builds the embedded web player request body', () => {
     expect(JSON.parse(buildInnerTubePlayerBody('abcdefghijk'))).toEqual({
-      context: { client: { clientName: 'ANDROID', clientVersion: '19.09.37', hl: 'es', gl: 'MX' } },
+      context: {
+        client: { clientName: 'WEB_EMBEDDED_PLAYER', clientVersion: '1.20240723.01.00', hl: 'es', gl: 'MX' },
+        thirdParty: { embedUrl: 'https://www.youtube.com/' },
+      },
       videoId: 'abcdefghijk',
     });
     expect(() => buildInnerTubePlayerBody('bad')).toThrow();

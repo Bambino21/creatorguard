@@ -261,8 +261,12 @@ describe('contract review endpoint', () => {
           expect.objectContaining({
             method: 'POST',
             body: expect.stringContaining('"videoId":"abcdefghijk"'),
-            headers: expect.objectContaining({ 'User-Agent': 'com.google.android.youtube/19.09.37 (Linux; U; Android 11) gzip' }),
+            headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
           }),
+        );
+        expect(mocks.page).toHaveBeenCalledWith(
+          'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
+          expect.objectContaining({ body: expect.stringContaining('WEB_EMBEDDED_PLAYER') }),
         );
         const innerTubeReport = db.records.get('users/u1/monitored_sources/manual-batch')!['report'] as { analyzed: number };
         expect(innerTubeReport.analyzed).toBe(1);

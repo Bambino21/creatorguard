@@ -88,14 +88,17 @@ export function extractYouTubeDescription(html: string): string {
 export const INNERTUBE_PLAYER_URL = 'https://www.youtube.com/youtubei/v1/player?prettyPrint=false';
 export const INNERTUBE_HEADERS = {
   'Content-Type': 'application/json',
-  'User-Agent': 'com.google.android.youtube/19.09.37 (Linux; U; Android 11) gzip',
+  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
   Accept: 'application/json',
 };
 
 export function buildInnerTubePlayerBody(videoId: string): string {
   if (!VIDEO_ID.test(videoId)) throw new Error('El identificador del video no es válido.');
   return JSON.stringify({
-    context: { client: { clientName: 'ANDROID', clientVersion: '19.09.37', hl: 'es', gl: 'MX' } },
+    context: {
+      client: { clientName: 'WEB_EMBEDDED_PLAYER', clientVersion: '1.20240723.01.00', hl: 'es', gl: 'MX' },
+      thirdParty: { embedUrl: 'https://www.youtube.com/' },
+    },
     videoId,
   });
 }

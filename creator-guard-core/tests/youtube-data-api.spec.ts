@@ -1,5 +1,28 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fetchYouTubeVideoDetails } from '../youtube-data-api';
+import { fetchYouTubeDescriptionsBatch, fetchYouTubeVideoDetails } from '../youtube-data-api';
+
+describe('YouTube Data API v3 batch', () => {
+  it('requests up to 50 ids per call and maps descriptions by id', async () => {
+    const ids = Array.from({ length: 120 }, (_, n) => `id${String(n).padStart(9, '0')}`);
+    const fetcher = vi.fn().mockImplementation(async (url: URL) => new Response(JSON.stringify({
+      items: url.searchParams.get('id')!.split(',').map((id) => ({ id, snippet: { title: `T ${id}`, description: `D ${id}` } })),
+    }), { status: 200 }));
+    const result = await fetchYouTubeDescriptionsBatch(ids, 'key', fetcher);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect((fetcher.mock.calls[0][0] as URL).searchParams.get('id')!.split(',')).toHaveLength(50);
+    expect(result.size).toBe(120);
+    expect(result.get(ids[7])).toEqual({ title: `T ${ids[7]}`, description: `D ${ids[7]}` });
+  });
+
+  it('skips groups that fail (quota or network) without throwing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const quota = vi.fn().mockResolvedValue(new Response('{"error":{"errors":[{"reason":"quotaExceeded"}]}}', { status: 403 }));
+    expect((await fetchYouTubeDescriptionsBatch(['abcdefghijk'], 'key', quota)).size).toBe(0);
+    const broken = vi.fn().mockRejectedValue(new Error('network'));
+    expect((await fetchYouTubeDescriptionsBatch(['abcdefghijk'], 'key', broken)).size).toBe(0);
+    warn.mockRestore();
+  });
+});
 
 describe('YouTube Data API v3 extractor', () => {
   it('requests the official video snippet and extracts title, description, and links', async () => {
