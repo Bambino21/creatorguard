@@ -1323,16 +1323,78 @@
       <button type="button" class="mass-audit-submit" [disabled]="massAuditRunning" (click)="runMassAudit()">Analizar enlaces</button>
       <section *ngIf="massAuditReport as report" class="mass-audit-report" aria-label="Resumen de la revisión">
         <h4>Resumen de tu revisión</h4>
-        <p>Videos/enlaces analizados: {{ report.analyzed }} · Sanos: {{ report.healthy }} ·
-          Rotos o agotados: {{ report.broken }} · Sin aviso legal: {{ report.withoutDisclosure }}</p>
-        <article *ngFor="let item of report.items" class="mass-audit-result">
-          <strong>{{ item.url }}</strong>
-          <p *ngIf="item.error">{{ item.error }}</p>
-          <p *ngIf="item.legalRisk">Revisa si necesitas añadir un aviso de publicidad.</p>
-          <p *ngFor="let link of item.links">
-            {{ link.url }}:
-            {{ link.status === 'ok' ? 'Sano' : link.status === 'roto' ? 'Roto' : link.status === 'agotado' ? 'Agotado' : 'No se pudo comprobar' }}
-          </p>
+        <div class="audit-metrics">
+          <div class="audit-metric metric-neutral">
+            <strong>{{ report.analyzed }}</strong>
+            <span>Videos analizados</span>
+          </div>
+          <div class="audit-metric metric-ok">
+            <strong>{{ report.healthy }}</strong>
+            <span>Enlaces funcionando</span>
+          </div>
+          <div class="audit-metric metric-danger">
+            <strong>{{ report.broken }}</strong>
+            <span>Enlaces rotos o agotados</span>
+            <small *ngIf="report.broken > 0">Estás perdiendo ventas aquí</small>
+          </div>
+          <div class="audit-metric metric-warning">
+            <strong>{{ report.withoutDisclosure }}</strong>
+            <span>Videos sin aviso legal</span>
+            <small *ngIf="report.withoutDisclosure > 0">Riesgo de multa o desmonetización</small>
+          </div>
+        </div>
+        <button *ngIf="showPremiumFeatures" type="button" class="audit-pdf-button"
+          [disabled]="isDownloadingReport || (previewPremiumOverride === true && !hasPremiumAccess)"
+          (click)="descargarReportePDF()">
+          {{ isDownloadingReport ? 'Preparando reporte…' : '📄 Descargar Reporte Ejecutivo en PDF' }}
+        </button>
+        <button *ngIf="!showPremiumFeatures" type="button" class="audit-pdf-button audit-pdf-locked"
+          [disabled]="isSubscribing" (click)="initiateSubscription('creator')">
+          🔒 Descargar Reporte Ejecutivo en PDF · Disponible en Plan Creador y Pro
+        </button>
+        <div class="audit-filters" role="group" aria-label="Filtrar resultados">
+          <button type="button" class="audit-filter" [attr.aria-pressed]="massAuditFilter === 'all'"
+            (click)="massAuditFilter = 'all'">Todos ({{ contarResultadosAuditoria('all') }})</button>
+          <button type="button" class="audit-filter" [attr.aria-pressed]="massAuditFilter === 'problems'"
+            (click)="massAuditFilter = 'problems'">Solo con problemas (🔴) ({{ contarResultadosAuditoria('problems') }})</button>
+          <button type="button" class="audit-filter" [attr.aria-pressed]="massAuditFilter === 'ok'"
+            (click)="massAuditFilter = 'ok'">Todo en orden (🟢) ({{ contarResultadosAuditoria('ok') }})</button>
+        </div>
+        <p *ngIf="copyDisclosureMessage" class="audit-copy-message" role="status">{{ copyDisclosureMessage }}</p>
+        <p *ngIf="!resultadosAuditoriaFiltrados.length" class="audit-empty">No hay videos en este filtro.</p>
+        <article *ngFor="let item of resultadosAuditoriaFiltrados" class="mass-audit-result video-card"
+          [class.video-card-problem]="estadoVideoAuditoria(item) === 'problema'"
+          [class.video-card-ok]="estadoVideoAuditoria(item) === 'ok'">
+          <header class="video-card-header">
+            <div class="video-card-title">
+              <h5>{{ item.title || enlaceCorto(item.url) }}</h5>
+              <a class="video-card-url" [href]="item.url" target="_blank" rel="noopener noreferrer">{{ enlaceCorto(item.url) }}</a>
+            </div>
+            <span class="video-badge"
+              [class.badge-status-ok]="estadoVideoAuditoria(item) === 'ok'"
+              [class.badge-status-problem]="estadoVideoAuditoria(item) === 'problema'"
+              [class.badge-status-pending]="estadoVideoAuditoria(item) === 'pendiente'">
+              {{ estadoVideoAuditoria(item) === 'ok' ? 'Todo en orden' : estadoVideoAuditoria(item) === 'problema' ? 'Requiere atención' : 'Revisar manualmente' }}
+            </span>
+          </header>
+          <a *ngIf="enlaceYouTubeStudio(item.url) as studioUrl" class="video-studio-button"
+            [href]="studioUrl" target="_blank" rel="noopener noreferrer">Editar en YouTube Studio</a>
+          <p *ngIf="item.error" class="video-note">La plataforma no nos dejó leer este video ahora. Revísalo manualmente o inténtalo de nuevo en unos minutos.</p>
+          <div *ngIf="item.legalRisk === true" class="video-legal-alert" role="alert">
+            <span>⚠️ Falta aviso de publicidad en la descripción</span>
+            <button type="button" (click)="copiarPublicidad()">Copiar #publicidad</button>
+          </div>
+          <ul *ngIf="item.links.length" class="video-link-list">
+            <li *ngFor="let link of item.links" class="video-link-row">
+              <a [href]="link.url" target="_blank" rel="noopener noreferrer">{{ enlaceCorto(link.url) }}</a>
+              <span class="link-pill"
+                [class.pill-ok]="link.status === 'ok'"
+                [class.pill-broken]="link.status === 'roto' || link.status === 'agotado'"
+                [class.pill-unknown]="link.status === 'desconocido'">
+                {{ link.status === 'ok' ? '✔ Funciona bien' : link.status === 'desconocido' ? 'ℹ Sitio protegido / revisar manual' : '✖ Roto o agotado — Cambiar link' }}
+              </span>
+            </li>
+          </ul>
         </article>
       </section>
     </div>

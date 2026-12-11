@@ -1,0 +1,215 @@
+.audit-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.audit-metric {
+  display: grid;
+  gap: 4px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  text-align: center;
+}
+
+.audit-metric strong {
+  font-size: 2.2rem;
+  line-height: 1;
+}
+
+.audit-metric span {
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+.audit-metric small {
+  font-weight: 600;
+  font-size: 0.78rem;
+}
+
+.metric-neutral { background: #eff6ff; border-color: #bfdbfe; color: #1e3a8a; }
+.metric-ok { background: #ecfdf5; border-color: #a7f3d0; color: #065f46; }
+.metric-danger { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+.metric-warning { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+
+.audit-pdf-button {
+  width: 100%;
+  padding: 14px 20px;
+  border: 0;
+  border-radius: 14px;
+  background: #4f46e5;
+  box-shadow: 0 4px 12px rgb(79 70 229 / 30%);
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.audit-pdf-button:hover:not(:disabled) { background: #4338ca; }
+.audit-pdf-button:disabled { cursor: not-allowed; opacity: 0.6; }
+.audit-pdf-locked { background: #475569; box-shadow: none; }
+.audit-pdf-locked:hover:not(:disabled) { background: #334155; }
+
+.audit-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.audit-filter {
+  padding: 8px 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: #fff;
+  color: #334155;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.audit-filter[aria-pressed='true'] {
+  border-color: #4338ca;
+  background: #4338ca;
+  color: #fff;
+}
+
+.audit-copy-message,
+.audit-empty {
+  margin: 0;
+  color: #475569;
+  font-size: 0.9rem;
+}
+
+.video-card {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid #e2e8f0;
+  border-left-width: 6px;
+  border-radius: 14px;
+  background: #fff;
+}
+
+.video-card-ok { border-left-color: #10b981; }
+.video-card-problem { border-left-color: #ef4444; }
+
+.video-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.video-card-title { min-width: 0; }
+
+.video-card-title h5 {
+  margin: 0 0 2px;
+  color: #0f172a;
+  font-size: 1.1rem;
+  font-weight: 800;
+}
+
+.video-card-url {
+  color: #64748b;
+  font-size: 0.8rem;
+}
+
+.video-badge {
+  flex: none;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.badge-status-ok { background: #d1fae5; color: #065f46; }
+.badge-status-problem { background: #fee2e2; color: #991b1b; }
+.badge-status-pending { background: #e2e8f0; color: #334155; }
+
+.video-studio-button {
+  justify-self: start;
+  padding: 7px 14px;
+  border: 1px solid #c7d2fe;
+  border-radius: 10px;
+  background: #eef2ff;
+  color: #3730a3;
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.video-note {
+  margin: 0;
+  color: #475569;
+  font-size: 0.9rem;
+}
+
+.video-legal-alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid #f59e0b;
+  border-radius: 12px;
+  background: #fef3c7;
+  color: #92400e;
+  font-weight: 800;
+}
+
+.video-legal-alert button {
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: #b45309;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+}
+
+.video-link-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.video-link-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.video-link-row a {
+  min-width: 0;
+  color: #1d4ed8;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.link-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.pill-ok { background: #d1fae5; color: #065f46; }
+.pill-broken { background: #fee2e2; color: #991b1b; }
+.pill-unknown { background: #e2e8f0; color: #475569; }
+
+@media (max-width: 720px) {
+  .audit-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .video-card-header { flex-direction: column; }
+}

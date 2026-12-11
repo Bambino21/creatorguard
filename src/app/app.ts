@@ -221,11 +221,15 @@ interface MassAuditReport {
   withoutDisclosure: number;
   items: {
     url: string;
+    title?: string;
     legalRisk: boolean | null;
     error: string | null;
     links: { url: string; status: 'ok' | 'roto' | 'agotado' | 'desconocido' }[];
   }[];
 }
+
+type MassAuditItem = MassAuditReport['items'][number];
+type MassAuditFilter = 'all' | 'problems' | 'ok';
 
 function isMassAuditReport(value: unknown): value is MassAuditReport {
   if (!value || typeof value !== 'object') return false;
@@ -236,6 +240,7 @@ function isMassAuditReport(value: unknown): value is MassAuditReport {
     if (!item || typeof item !== 'object') return false;
     const data = item as Record<string, unknown>;
     return typeof data['url'] === 'string' &&
+      (data['title'] === undefined || typeof data['title'] === 'string') &&
       (data['error'] === null || typeof data['error'] === 'string') &&
       (data['legalRisk'] === null || typeof data['legalRisk'] === 'boolean') &&
       Array.isArray(data['links']) && data['links'].every((link: unknown) => {
@@ -250,7 +255,7 @@ function isMassAuditReport(value: unknown): value is MassAuditReport {
 @Component({
   selector: 'app-root',
   imports: [DatePipe, DecimalPipe, FormsModule, NgClass, NgFor, NgIf, NgTemplateOutlet],
-  styleUrls: ['./app.css', './app-brand.css'],
+  styleUrls: ['./app.css', './app-brand.css', './app-audit-results.css'],
   templateUrl: './app.html',
 })
 export class App implements OnInit, OnDestroy {
@@ -264,6 +269,7 @@ export class App implements OnInit, OnDestroy {
   massAuditRunning = false;
   massAuditError = '';
   massAuditReport: MassAuditReport | null = null;
+  massAuditFilter: MassAuditFilter = 'all';
 
   videosEntrada: { url: string }[] = [{ url: '' }];
   plataformaSeleccionada: Exclude<AuditPlatform, 'desconocido'> = 'youtube';
@@ -505,6 +511,7 @@ export class App implements OnInit, OnDestroy {
     this.massAuditRunning = true;
     this.massAuditError = '';
     this.massAuditReport = null;
+    this.massAuditFilter = 'all';
     try {
       const token = await user.getIdToken();
       const response = await fetch(`${this.apiBaseUrl}/api/audit/${kind}`, {
@@ -527,6 +534,37 @@ export class App implements OnInit, OnDestroy {
     } finally {
       this.massAuditRunning = false;
       this.changeDetector.markForCheck();
+    }
+  }
+
+  estadoVideoAuditoria(item: MassAuditItem): 'ok' | 'problema' | 'pendiente' {
+    if (item.error) return 'pendiente';
+    const brokenLink = item.links.some((link) => link.status === 'roto' || link.status === 'agotado');
+    return brokenLink || item.legalRisk === true ? 'problema' : 'ok';
+  }
+
+  get resultadosAuditoriaFiltrados(): MassAuditItem[] {
+    const items = this.massAuditReport?.items ?? [];
+    if (this.massAuditFilter === 'all') return items;
+    const wanted = this.massAuditFilter === 'problems' ? 'problema' : 'ok';
+    return items.filter((item) => this.estadoVideoAuditoria(item) === wanted);
+  }
+
+  contarResultadosAuditoria(filter: MassAuditFilter): number {
+    const items = this.massAuditReport?.items ?? [];
+    if (filter === 'all') return items.length;
+    const wanted = filter === 'problems' ? 'problema' : 'ok';
+    return items.filter((item) => this.estadoVideoAuditoria(item) === wanted).length;
+  }
+
+  enlaceCorto(url: string): string {
+    try {
+      const parsed = new URL(url);
+      const path = parsed.pathname === '/' ? '' : parsed.pathname;
+      const short = parsed.hostname.replace(/^www\./, '') + path;
+      return short.length > 60 ? `${short.slice(0, 57)}…` : short;
+    } catch {
+      return url.slice(0, 60);
     }
   }
 

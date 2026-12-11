@@ -48,7 +48,7 @@ app.use(express.json({ limit: '32kb' }));
 type AuditKind = 'channel' | 'link-in-bio' | 'batch';
 type AuditInput = { kind: AuditKind; urls: string[]; automatic: boolean };
 type LinkResult = { url: string; status: 'ok' | 'roto' | 'agotado' | 'desconocido' };
-type AuditItem = { url: string; links: LinkResult[]; legalRisk: boolean | null; error: string | null };
+type AuditItem = { url: string; title?: string; links: LinkResult[]; legalRisk: boolean | null; error: string | null };
 type AuditReport = { items: AuditItem[]; analyzed: number; healthy: number; broken: number; withoutDisclosure: number };
 const MAX_LINKS_PER_PAGE = 50;
 let auditRunning = false;
@@ -115,10 +115,19 @@ async function inspectLinks(urls: string[]): Promise<LinkResult[]> {
   return results;
 }
 
-async function fetchYouTubeDescription(url: string, preloaded?: Map<string, { description: string }>): Promise<string> {
+function extractHtmlTitle(html: string): string {
+  const raw = /<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']*)["']/i.exec(html)?.[1] ??
+    /<title[^>]*>([^<]*)<\/title>/i.exec(html)?.[1] ?? '';
+  return raw.replace(/&amp;/g, '&').replace(/&quot;|&#39;/g, "'").replace(/\s+-\s+YouTube\s*$/i, '').trim().slice(0, 200);
+}
+
+async function fetchYouTubeDescription(
+  url: string,
+  preloaded?: Map<string, { title: string; description: string }>,
+): Promise<{ title: string; description: string }> {
   const videoId = getYouTubeVideoId(url);
   const official = videoId ? preloaded?.get(videoId) : undefined;
-  if (official) return official.description;
+  if (official) return official;
   if (videoId) {
     try {
       const response = await fetchPublicPage(INNERTUBE_PLAYER_URL, {
@@ -127,13 +136,14 @@ async function fetchYouTubeDescription(url: string, preloaded?: Map<string, { de
         headers: INNERTUBE_HEADERS,
       });
       if (response.status >= 200 && response.status < 300) {
-        return extractInnerTubeVideoDetails(response.body.toString('utf8')).description;
+        return extractInnerTubeVideoDetails(response.body.toString('utf8'));
       }
     } catch (error: unknown) {
       console.warn('InnerTube no respondió; se usará el HTML del video:', error);
     }
   }
-  return extractYouTubeDescription(await checkedPage(url));
+  const html = await checkedPage(url);
+  return { title: extractHtmlTitle(html), description: extractYouTubeDescription(html) };
 }
 
 function getYouTubeVideoId(url: string): string | null {
@@ -149,16 +159,25 @@ function getYouTubeVideoId(url: string): string | null {
   }
 }
 
-async function scanVideo(url: string, preloaded?: Map<string, { description: string }>): Promise<AuditItem> {
+async function scanVideo(url: string, preloaded?: Map<string, { title: string; description: string }>): Promise<AuditItem> {
   try {
     const platform = getVideoPlatform(url);
     if (!platform) throw new Error('Red social no compatible.');
-    const description = platform === 'youtube'
-      ? await fetchYouTubeDescription(url, preloaded)
-      : extractVideoDescriptionFromHtml(platform, await checkedPage(url));
+    let title = '';
+    let description: string | null;
+    if (platform === 'youtube') {
+      ({ title, description } = await fetchYouTubeDescription(url, preloaded));
+    } else {
+      const html = await checkedPage(url);
+      title = extractHtmlTitle(html);
+      description = extractVideoDescriptionFromHtml(platform, html);
+    }
     if (description === null) throw new Error('No se encontró la descripción del video.');
     const links = extractHttpLinks(description);
-    return { url, links: await inspectLinks(links), legalRisk: assessLegalDisclosure(description, links).legalRisk, error: null };
+    return {
+      url, ...(title ? { title } : {}), links: await inspectLinks(links),
+      legalRisk: assessLegalDisclosure(description, links).legalRisk, error: null,
+    };
   } catch (error: unknown) {
     console.warn('No se pudo revisar un video:', error);
     return { url, links: [], legalRisk: null, error: 'No se pudo revisar este video.' };

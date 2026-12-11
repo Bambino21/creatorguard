@@ -190,8 +190,12 @@ describe('App', () => {
       json: async () => ({
         report: {
           analyzed: 2, healthy: 0, broken: 1, withoutDisclosure: 1,
-          items: [{ url: 'https://youtu.be/abcdefghijk', error: null, legalRisk: true,
-            links: [{ url: 'https://shop.example/item', status: 'roto' }] }],
+          items: [
+            { url: 'https://www.youtube.com/watch?v=abcdefghijk', title: 'Reseña de cafetera', error: null, legalRisk: true,
+              links: [{ url: 'https://shop.example/item', status: 'roto' }] },
+            { url: 'https://youtu.be/01234567890', title: 'Unboxing', error: null, legalRisk: false,
+              links: [{ url: 'https://ok.example/a', status: 'ok' }, { url: 'https://slow.example/b', status: 'desconocido' }] },
+          ],
         },
       }),
     });
@@ -205,8 +209,32 @@ describe('App', () => {
         urls: ['https://youtu.be/abcdefghijk', 'https://youtu.be/01234567890'], automatic: false,
       }),
     }));
-    expect(fixture.nativeElement.textContent).toContain('Rotos o agotados: 1');
-    expect(fixture.nativeElement.textContent).toContain('https://shop.example/item');
+    const root: HTMLElement = fixture.nativeElement;
+    const metrics = [...root.querySelectorAll('.audit-metric')].map((m) => m.textContent ?? '');
+    expect(metrics).toHaveLength(4);
+    expect(metrics[2]).toContain('Estás perdiendo ventas aquí');
+    expect(metrics[3]).toContain('Riesgo de multa o desmonetización');
+    const cards = root.querySelectorAll('.video-card');
+    expect(cards).toHaveLength(2);
+    expect(cards[0].textContent).toContain('Reseña de cafetera');
+    expect(cards[0].textContent).toContain('Requiere atención');
+    expect(cards[0].textContent).toContain('Falta aviso de publicidad en la descripción');
+    expect(cards[0].textContent).toContain('✖ Roto o agotado — Cambiar link');
+    expect(cards[0].querySelector('.video-studio-button')?.getAttribute('href'))
+      .toBe('https://studio.youtube.com/video/abcdefghijk/edit');
+    expect(cards[1].textContent).toContain('Todo en orden');
+    expect(cards[1].textContent).toContain('✔ Funciona bien');
+    expect(cards[1].textContent).toContain('ℹ Sitio protegido / revisar manual');
+    expect(cards[1].textContent).not.toContain('No se pudo comprobar');
+
+    const filters = root.querySelectorAll<HTMLButtonElement>('.audit-filter');
+    filters[1].click();
+    fixture.detectChanges();
+    expect(root.querySelectorAll('.video-card')).toHaveLength(1);
+    filters[2].click();
+    fixture.detectChanges();
+    expect(root.querySelectorAll('.video-card')).toHaveLength(1);
+    expect(root.querySelector('.video-card')?.textContent).toContain('Unboxing');
     fixture.destroy();
   });
 

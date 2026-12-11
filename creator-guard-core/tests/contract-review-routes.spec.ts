@@ -268,8 +268,9 @@ describe('contract review endpoint', () => {
           'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
           expect.objectContaining({ body: expect.stringContaining('WEB_EMBEDDED_PLAYER') }),
         );
-        const innerTubeReport = db.records.get('users/u1/monitored_sources/manual-batch')!['report'] as { analyzed: number };
+        const innerTubeReport = db.records.get('users/u1/monitored_sources/manual-batch')!['report'] as { analyzed: number; items: { title?: string }[] };
         expect(innerTubeReport.analyzed).toBe(1);
+        expect(innerTubeReport.items[0].title).toBe('T');
         innerTubeUp = false;
         expect((await post('/api/audit/batch', { urls: [video] }, auth)).status).toBe(200);
         expect((db.records.get('users/u1/monitored_sources/manual-batch')!['report'] as { analyzed: number }).analyzed).toBe(1);
