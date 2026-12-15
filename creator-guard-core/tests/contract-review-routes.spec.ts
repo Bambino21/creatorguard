@@ -306,17 +306,21 @@ describe('contract review endpoint', () => {
         db.records.set('_cron_leases/mass-audits', { owner: 'other', expiresAt: Timestamp.fromMillis(Date.now() + 60_000) });
         expect((await post('/api/cron/run', {}, { 'x-cron-secret': 'a'.repeat(32) })).status).toBe(409);
         db.records.delete('_cron_leases/mass-audits');
+        const waitForCronDone = async () => {
+          await vi.waitFor(() => {
+            expect(db.records.has('_cron_leases/mass-audits')).toBe(false);
+          });
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        };
         const cron = await post('/api/cron/run', {}, { 'x-cron-secret': 'a'.repeat(32) });
         expect(cron.status).toBe(200);
         const cronText = await cron.text();
         expect(Buffer.byteLength(cronText, 'utf8')).toBeLessThan(200);
         expect(JSON.parse(cronText)).toMatchObject({
           ok: true,
-          contractsProcessed: 3,
-          sourcesProcessed: 1,
-          emailsSent: 4,
-          errorsCount: 0,
+          status: 'started',
         });
+        await waitForCronDone();
         const alerts = [...db.records.entries()].filter(([key]) => key.startsWith('users/u1/alerts/'));
         expect(alerts).toHaveLength(4);
         expect(alerts.map(([, data]) => data['emailStatus'])).toEqual(['sent', 'sent', 'sent', 'sent']);
@@ -327,18 +331,22 @@ describe('contract review endpoint', () => {
         ]));
         expect(mocks.email).toHaveBeenCalledTimes(4);
         expect((await post('/api/cron/run', {}, { 'x-cron-secret': 'a'.repeat(32) })).status).toBe(200);
+        await waitForCronDone();
         expect([...db.records.keys()].filter((key) => key.startsWith('users/u1/alerts/'))).toHaveLength(4);
         expect(mocks.email).toHaveBeenCalledTimes(4);
         db.records.delete(alerts[0][0]);
         expect((await post('/api/cron/run', {}, { 'x-cron-secret': 'a'.repeat(32) })).status).toBe(200);
+        await waitForCronDone();
         expect([...db.records.keys()].filter((key) => key.startsWith('users/u1/alerts/'))).toHaveLength(3);
         db.records.set('users/u1/alerts/pending', { mensaje: 'Recordatorio', emailStatus: 'pending' });
         mocks.email.mockRejectedValueOnce(new Error('provider unavailable'));
         const cronWithError = await post('/api/cron/run', {}, { 'x-cron-secret': 'a'.repeat(32) });
         expect(cronWithError.status).toBe(200);
-        expect(await cronWithError.json()).toMatchObject({ ok: false, errorsCount: 1 });
+        expect(await cronWithError.json()).toMatchObject({ ok: true, status: 'started' });
+        await waitForCronDone();
         expect(db.records.get('users/u1/alerts/pending')?.['emailStatus']).toBe('pending');
         expect((await post('/api/cron/run', {}, { 'x-cron-secret': 'a'.repeat(32) })).status).toBe(200);
+        await waitForCronDone();
         expect(db.records.get('users/u1/alerts/pending')?.['emailStatus']).toBe('sent');
         const health = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/health`);
         expect(health.status).toBe(200);

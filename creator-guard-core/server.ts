@@ -523,9 +523,6 @@ app.post('/api/cron/run', async (req, res) => {
   auditRunning = true;
   const owner = randomUUID();
   let acquired = false;
-  let heartbeatError: unknown;
-  let heartbeat: Promise<void> | undefined;
-  let timer: ReturnType<typeof setInterval> | undefined;
   try {
     acquired = await firestore.runTransaction(async (transaction) => {
       const current = await transaction.get(cronLease);
@@ -534,41 +531,51 @@ app.post('/api/cron/run', async (req, res) => {
       transaction.set(cronLease, { owner, expiresAt: Timestamp.fromMillis(Date.now() + 60 * 60_000) });
       return true;
     });
-    if (!acquired) { res.status(409).json({ error: 'Ya hay un proceso programado en curso.' }); return; }
-    timer = setInterval(() => {
-      if (heartbeat) return;
-      heartbeat = firestore.runTransaction(async (transaction) => {
-        await assertCronLease(transaction, owner);
-        transaction.update(cronLease, { expiresAt: Timestamp.fromMillis(Date.now() + 60 * 60_000) });
-      }).catch((error: unknown) => {
-        heartbeatError = error;
-        console.error('No se pudo renovar el bloqueo del proceso programado:', error);
-      }).finally(() => { heartbeat = undefined; });
-    }, 60_000);
-    timer.unref();
-    const now = new Date();
-    const contracts = await runContractReminders(now, owner);
-    const sources = await runWeeklySources(now, owner);
-    const emails = await sendPendingEmails(owner);
-    if (heartbeat) await heartbeat;
-    if (heartbeatError) throw heartbeatError;
-    const errors = contracts.errors + sources.errors + emails.errors;
-    const errorsCount = Array.isArray(errors) ? errors.length : Number(errors) || 0;
-    res.status(200).json({
-      ok: errorsCount === 0,
-      contractsProcessed: contracts.count,
-      sourcesProcessed: sources.count,
-      emailsSent: emails.sent,
-      errorsCount,
-      timestamp: new Date().toISOString(),
-    });
+    if (!acquired) {
+      auditRunning = false;
+      res.status(409).json({ error: 'Ya hay un proceso programado en curso.' });
+      return;
+    }
   } catch (error: unknown) {
-    console.error('Falló el proceso programado:', error);
-    res.status(500).json({ error: 'No se completó el proceso programado; vuelve a intentarlo.' });
-  } finally {
-    if (timer) clearInterval(timer);
-    if (heartbeat) await heartbeat;
-    if (acquired) {
+    auditRunning = false;
+    console.error('[CRON ERROR] No se pudo iniciar el proceso programado:', error);
+    res.status(500).json({ error: 'No se pudo iniciar el proceso programado; vuelve a intentarlo.' });
+    return;
+  }
+
+  res.status(200).json({
+    ok: true,
+    status: 'started',
+    timestamp: new Date().toISOString(),
+  });
+
+  void (async () => {
+    let heartbeatError: unknown;
+    let heartbeat: Promise<void> | undefined;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    try {
+      timer = setInterval(() => {
+        if (heartbeat) return;
+        heartbeat = firestore.runTransaction(async (transaction) => {
+          await assertCronLease(transaction, owner);
+          transaction.update(cronLease, { expiresAt: Timestamp.fromMillis(Date.now() + 60 * 60_000) });
+        }).catch((error: unknown) => {
+          heartbeatError = error;
+          console.error('No se pudo renovar el bloqueo del proceso programado:', error);
+        }).finally(() => { heartbeat = undefined; });
+      }, 60_000);
+      timer.unref();
+      const now = new Date();
+      await runContractReminders(now, owner);
+      await runWeeklySources(now, owner);
+      await sendPendingEmails(owner);
+      if (heartbeat) await heartbeat;
+      if (heartbeatError) throw heartbeatError;
+    } catch (err: unknown) {
+      console.error('[CRON ERROR]', err);
+    } finally {
+      if (timer) clearInterval(timer);
+      if (heartbeat) await heartbeat;
       try {
         await firestore.runTransaction(async (transaction) => {
           const current = await transaction.get(cronLease);
@@ -577,9 +584,9 @@ app.post('/api/cron/run', async (req, res) => {
       } catch (error: unknown) {
         console.error('No se pudo liberar el bloqueo del proceso programado:', error);
       }
+      auditRunning = false;
     }
-    auditRunning = false;
-  }
+  })();
 });
 app.use(
   '/api/stripe',
