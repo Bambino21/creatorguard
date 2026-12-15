@@ -209,7 +209,89 @@
 .pill-broken { background: #fee2e2; color: #991b1b; }
 .pill-unknown { background: #e2e8f0; color: #475569; }
 
+.saved-monitor-sources {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid #dbe3ef;
+  border-radius: 12px;
+  background: #f8fafc;
+}
+
+.saved-monitor-sources h5 {
+  margin: 0;
+  color: #1e293b;
+  font-size: 0.95rem;
+}
+
+.saved-monitor-empty {
+  margin: 0;
+  color: #64748b;
+  font-size: 0.85rem;
+}
+
+.saved-monitor-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.saved-monitor-info {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.saved-monitor-info strong {
+  color: #334155;
+  font-size: 0.85rem;
+}
+
+.saved-monitor-info span {
+  overflow: hidden;
+  color: #64748b;
+  font-size: 0.78rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.saved-monitor-actions {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+.saved-monitor-actions button {
+  padding: 7px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.saved-monitor-view {
+  border: 1px solid #4338ca;
+  background: #4338ca;
+  color: #fff;
+}
+
+.saved-monitor-remove {
+  border: 1px solid #fecaca;
+  background: #fff;
+  color: #991b1b;
+}
+
 @media (max-width: 720px) {
+  .saved-monitor-row { align-items: stretch; flex-direction: column; }
+  .saved-monitor-actions { width: 100%; }
+  .saved-monitor-actions button { flex: 1; }
   .audit-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .video-card-header { flex-direction: column; }
 }

@@ -23,6 +23,7 @@ yarn-error.log
 *serviceAccount*.json
 *service-account*.json
 *credentials*.json
+/CV_Roberto_Abraham_Mendez_Torres.html
 
 # IDEs and editors
 .idea/

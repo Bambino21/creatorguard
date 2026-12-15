@@ -1252,6 +1252,9 @@
       <p class="eyebrow">Planes Vidoo</p>
       <h3 id="premium-title">Elige el plan para ti</h3>
       <p>Gratis: $0 MXN. Creador: $99 MXN al mes. Pro: $249 MXN al mes. Confirma el precio y las condiciones en la página de pago.</p>
+      <p *ngIf="isStartingCheckout" class="subscription-status" role="status" aria-live="polite">
+        Conectando con pago seguro... El servidor puede tardar entre 15 y 30 segundos si estaba en reposo.
+      </p>
       <p *ngIf="subscriptionError" class="subscription-error" role="alert">
         {{ subscriptionError }}
       </p>
@@ -1259,13 +1262,29 @@
     <button
       class="plan-alert-button"
       type="button"
-      [disabled]="isSubscribing"
+      [disabled]="isStartingCheckout"
+      [attr.aria-busy]="isStartingCheckout && startingCheckoutPlan === 'creator'"
       (click)="initiateSubscription('creator')"
     >
-      {{ isSubscribing ? 'Conectando con Stripe…' : 'Elegir Creador · $99/mes' }}
+      {{
+        isStartingCheckout && startingCheckoutPlan === 'creator'
+          ? 'Conectando con pago seguro...'
+          : 'Elegir Creador · $99/mes'
+      }}
     </button>
-    <button class="plan-alert-button" type="button" [disabled]="isSubscribing"
-      (click)="initiateSubscription('pro')">Elegir Pro · $249/mes</button>
+    <button
+      class="plan-alert-button"
+      type="button"
+      [disabled]="isStartingCheckout"
+      [attr.aria-busy]="isStartingCheckout && startingCheckoutPlan === 'pro'"
+      (click)="initiateSubscription('pro')"
+    >
+      {{
+        isStartingCheckout && startingCheckoutPlan === 'pro'
+          ? 'Conectando con pago seguro...'
+          : 'Elegir Pro · $249/mes'
+      }}
+    </button>
   </section>
 
   <section
@@ -1295,6 +1314,20 @@
     </div>
     <div class="color-guide mass-audit" aria-labelledby="mass-audit-title">
       <h4 id="mass-audit-title">Revisa varios enlaces</h4>
+      <section class="saved-monitor-sources" aria-labelledby="saved-monitor-sources-title">
+        <h5 id="saved-monitor-sources-title">Mis canales y páginas guardadas</h5>
+        <p *ngIf="!monitoredSources.length" class="saved-monitor-empty">Aún no tienes canales o páginas guardadas.</p>
+        <div *ngFor="let source of monitoredSources" class="saved-monitor-row">
+          <div class="saved-monitor-info">
+            <strong>{{ nombreFuenteGuardada(source) }}</strong>
+            <span>{{ source.urls[0] }}</span>
+          </div>
+          <div class="saved-monitor-actions">
+            <button type="button" class="saved-monitor-view" (click)="verReporteGuardado(source)">Ver reporte</button>
+            <button type="button" class="saved-monitor-remove" [attr.aria-label]="'Quitar ' + nombreFuenteGuardada(source)" (click)="quitarFuenteGuardada(source)">Quitar</button>
+          </div>
+        </div>
+      </section>
       <div class="mass-audit-tabs" role="group" aria-label="Elige qué quieres revisar">
         <button type="button" class="mass-audit-tab" [attr.aria-pressed]="massAuditKind === 'channel'"
           [disabled]="massAuditRunning" (click)="massAuditKind = 'channel'">Canal de YouTube (hasta 50 videos)</button>
@@ -1349,9 +1382,18 @@
           {{ isDownloadingReport ? 'Preparando reporte…' : '📄 Descargar Reporte Ejecutivo en PDF' }}
         </button>
         <button *ngIf="!showPremiumFeatures" type="button" class="audit-pdf-button audit-pdf-locked"
-          [disabled]="isSubscribing" (click)="initiateSubscription('creator')">
-          🔒 Descargar Reporte Ejecutivo en PDF · Disponible en Plan Creador y Pro
+          [disabled]="isStartingCheckout"
+          [attr.aria-busy]="isStartingCheckout && startingCheckoutPlan === 'creator'"
+          (click)="initiateSubscription('creator')">
+          {{
+            isStartingCheckout && startingCheckoutPlan === 'creator'
+              ? 'Conectando con pago seguro...'
+              : '🔒 Descargar Reporte Ejecutivo en PDF · Disponible en Plan Creador y Pro'
+          }}
         </button>
+        <p *ngIf="!showPremiumFeatures && subscriptionError" class="subscription-error" role="alert">
+          {{ subscriptionError }}
+        </p>
         <div class="audit-filters" role="group" aria-label="Filtrar resultados">
           <button type="button" class="audit-filter" [attr.aria-pressed]="massAuditFilter === 'all'"
             (click)="massAuditFilter = 'all'">Todos ({{ contarResultadosAuditoria('all') }})</button>

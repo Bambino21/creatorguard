@@ -349,3 +349,14 @@
 }
 
 .contracts-panel .contract-review-error { color: #9f1239; }
+
+.premium-upsell .plan-alert-button {
+  flex-shrink: 0;
+}
+
+.premium-upsell .subscription-status {
+  margin-top: 8px;
+  color: #4338ca;
+  font-size: 13px;
+  font-weight: 600;
+}

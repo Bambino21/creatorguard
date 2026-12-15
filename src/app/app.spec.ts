@@ -2592,4 +2592,90 @@ describe('App', () => {
     fixture.destroy();
   });
 
+  it('starts checkout from plan buttons when admin simulates the free view and shows loading/error states', async () => {
+    authState.user = {
+      uid: 'admin-1',
+      displayName: 'Abraham',
+      email: 'abrahamtorresv14@gmail.com',
+      photoURL: null,
+      getIdToken: vi.fn().mockResolvedValue('admin-id-token'),
+    };
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+
+    const previewToggle = fixture.nativeElement.querySelector(
+      '.preview-mode-toggle',
+    ) as HTMLButtonElement;
+    previewToggle.click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.displayedPlan).toBe('free');
+
+    let resolveFetch!: (value: unknown) => void;
+    const fetchMock = vi.fn().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const buttons = Array.from(
+      fixture.nativeElement.querySelectorAll('.premium-upsell .plan-alert-button'),
+    ) as HTMLButtonElement[];
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0].textContent).toContain('Elegir Creador');
+    expect(buttons[1].textContent).toContain('Elegir Pro');
+
+    buttons[1].click();
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.isStartingCheckout).toBe(true);
+    expect(fixture.componentInstance.isSubscribing).toBe(true);
+    expect(buttons[0].disabled).toBe(true);
+    expect(buttons[1].disabled).toBe(true);
+    expect(buttons[1].textContent).toContain('Conectando con pago seguro...');
+
+    resolveFetch({
+      ok: false,
+      status: 503,
+      headers: new Headers({ 'Content-Type': 'text/plain' }),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/stripe/create-checkout-session',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ plan: 'pro' }),
+      }),
+    );
+    expect(fixture.componentInstance.isStartingCheckout).toBe(false);
+    expect(fixture.componentInstance.isSubscribing).toBe(false);
+    expect(fixture.componentInstance.subscriptionError).toContain('servidor de pagos');
+
+    const networkFetchMock = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+    vi.stubGlobal('fetch', networkFetchMock);
+    buttons[0].click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    expect(networkFetchMock).toHaveBeenCalledWith(
+      '/api/stripe/create-checkout-session',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ plan: 'creator' }),
+      }),
+    );
+    expect(fixture.componentInstance.subscriptionError).toContain(
+      'No pudimos conectar con el servidor de pagos.',
+    );
+
+    errorSpy.mockRestore();
+    vi.unstubAllGlobals();
+    fixture.destroy();
+  });
+
 });
