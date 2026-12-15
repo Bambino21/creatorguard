@@ -553,7 +553,14 @@ app.post('/api/cron/run', async (req, res) => {
     if (heartbeat) await heartbeat;
     if (heartbeatError) throw heartbeatError;
     const errors = contracts.errors + sources.errors + emails.errors;
-    res.status(errors ? 500 : 200).json({ contracts, sources, emails });
+    res.status(errors ? 500 : 200).json({
+      ok: errors === 0,
+      contractsProcessed: contracts.count,
+      sourcesProcessed: sources.count,
+      emailsSent: emails.sent,
+      errors,
+      timestamp: new Date().toISOString(),
+    });
   } catch (error: unknown) {
     console.error('Falló el proceso programado:', error);
     res.status(500).json({ error: 'No se completó el proceso programado; vuelve a intentarlo.' });
