@@ -334,10 +334,15 @@ describe('contract review endpoint', () => {
         expect([...db.records.keys()].filter((key) => key.startsWith('users/u1/alerts/'))).toHaveLength(3);
         db.records.set('users/u1/alerts/pending', { mensaje: 'Recordatorio', emailStatus: 'pending' });
         mocks.email.mockRejectedValueOnce(new Error('provider unavailable'));
-        expect((await post('/api/cron/run', {}, { 'x-cron-secret': 'a'.repeat(32) })).status).toBe(500);
+        const cronWithError = await post('/api/cron/run', {}, { 'x-cron-secret': 'a'.repeat(32) });
+        expect(cronWithError.status).toBe(200);
+        expect(await cronWithError.json()).toMatchObject({ ok: false, errorsCount: 1 });
         expect(db.records.get('users/u1/alerts/pending')?.['emailStatus']).toBe('pending');
         expect((await post('/api/cron/run', {}, { 'x-cron-secret': 'a'.repeat(32) })).status).toBe(200);
         expect(db.records.get('users/u1/alerts/pending')?.['emailStatus']).toBe('sent');
+        const health = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/health`);
+        expect(health.status).toBe(200);
+        expect(await health.json()).toEqual({ ok: true });
         db.records.set('users/u1', { subscriptionStatus: 'active', plan: 'pro' });
         expect((await post('/api/audit/channel', {
           url: 'https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv', automatic: true,

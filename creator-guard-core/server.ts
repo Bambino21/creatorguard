@@ -554,7 +554,7 @@ app.post('/api/cron/run', async (req, res) => {
     if (heartbeatError) throw heartbeatError;
     const errors = contracts.errors + sources.errors + emails.errors;
     const errorsCount = Array.isArray(errors) ? errors.length : Number(errors) || 0;
-    res.status(errorsCount ? 500 : 200).json({
+    res.status(200).json({
       ok: errorsCount === 0,
       contractsProcessed: contracts.count,
       sourcesProcessed: sources.count,
@@ -795,6 +795,10 @@ app.use(
 
 app.get('/health', (_req, res) => {
   res.status(200).json({ status: 'ok' });
+});
+
+app.get('/api/health', (_req, res) => {
+  res.status(200).json({ ok: true });
 });
 
 const port = Number(process.env.PORT ?? 3000);
