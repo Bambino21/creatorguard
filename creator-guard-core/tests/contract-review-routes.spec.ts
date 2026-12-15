@@ -309,13 +309,13 @@ describe('contract review endpoint', () => {
         const cron = await post('/api/cron/run', {}, { 'x-cron-secret': 'a'.repeat(32) });
         expect(cron.status).toBe(200);
         const cronText = await cron.text();
-        expect(Buffer.byteLength(cronText, 'utf8')).toBeLessThan(500);
+        expect(Buffer.byteLength(cronText, 'utf8')).toBeLessThan(200);
         expect(JSON.parse(cronText)).toMatchObject({
           ok: true,
           contractsProcessed: 3,
           sourcesProcessed: 1,
           emailsSent: 4,
-          errors: 0,
+          errorsCount: 0,
         });
         const alerts = [...db.records.entries()].filter(([key]) => key.startsWith('users/u1/alerts/'));
         expect(alerts).toHaveLength(4);

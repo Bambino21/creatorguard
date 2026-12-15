@@ -553,12 +553,13 @@ app.post('/api/cron/run', async (req, res) => {
     if (heartbeat) await heartbeat;
     if (heartbeatError) throw heartbeatError;
     const errors = contracts.errors + sources.errors + emails.errors;
-    res.status(errors ? 500 : 200).json({
-      ok: errors === 0,
+    const errorsCount = Array.isArray(errors) ? errors.length : Number(errors) || 0;
+    res.status(errorsCount ? 500 : 200).json({
+      ok: errorsCount === 0,
       contractsProcessed: contracts.count,
       sourcesProcessed: sources.count,
       emailsSent: emails.sent,
-      errors,
+      errorsCount,
       timestamp: new Date().toISOString(),
     });
   } catch (error: unknown) {
