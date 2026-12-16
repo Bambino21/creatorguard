@@ -59,7 +59,7 @@ export function createPdfReportRouter(
         .set({
           'Cache-Control': 'no-store',
           'Content-Type': 'application/pdf',
-          'Content-Disposition': 'attachment; filename="CreatorGuard-Reporte.pdf"',
+          'Content-Disposition': 'attachment; filename="Vidoo-Reporte.pdf"',
         })
         .send(report);
     } catch (error: unknown) {

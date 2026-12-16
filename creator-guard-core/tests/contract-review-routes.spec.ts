@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('firebase-admin/app', async (original) => ({
   ...(await original<typeof import('firebase-admin/app')>()),
-  getApps: () => [{ name: 'creatorGuardApi' }],
+  getApps: () => [{ name: 'VidooApi' }],
 }));
 vi.mock('firebase-admin/auth', () => ({
   getAuth: () => ({ verifyIdToken: mocks.verify, getUser: mocks.getUser }),

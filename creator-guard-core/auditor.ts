@@ -50,8 +50,8 @@ import { fetchYouTubeVideoDetails } from './youtube-data-api';
 import { enqueueDueLinkAudits } from './link-audit-scheduler';
 
 const adminApp =
-  getApps().find((app) => app.name === 'creatorGuardBot') ??
-  initializeApp(getFirebaseAdminConfiguration(), 'creatorGuardBot');
+  getApps().find((app) => app.name === 'VidooBot') ??
+  initializeApp(getFirebaseAdminConfiguration(), 'VidooBot');
 const db = getFirestore(adminApp);
 StripePaymentService.configureFirestore(db);
 NotificationService.configureFirestore(db);

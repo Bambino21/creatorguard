@@ -12,7 +12,7 @@ WORKDIR /app
 ENV NODE_ENV=production \
     HEADLESS=true \
     PORT=8080 \
-    FIREBASE_PROJECT_ID=creatorguard-2f508
+    FIREBASE_PROJECT_ID=Vidoo-2f508
 
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev

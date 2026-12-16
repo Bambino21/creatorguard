@@ -5,8 +5,8 @@ import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 const STRIPE_API_URL = 'https://api.stripe.com/v1/checkout/sessions';
 const STRIPE_SIGNATURE_TOLERANCE_SECONDS = 300;
 const STRIPE_REQUEST_TIMEOUT_MS = 10_000;
-const DEFAULT_CHECKOUT_SUCCESS_URL = 'https://creatorguard-2f508.web.app/?payment=success';
-const DEFAULT_CHECKOUT_CANCEL_URL = 'https://creatorguard-2f508.web.app/?payment=cancel';
+const DEFAULT_CHECKOUT_SUCCESS_URL = 'https://Vidoo-2f508.web.app/?payment=success';
+const DEFAULT_CHECKOUT_CANCEL_URL = 'https://Vidoo-2f508.web.app/?payment=cancel';
 
 export interface CheckoutSessionResult {
   id: string;

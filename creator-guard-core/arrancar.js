@@ -88,6 +88,6 @@ async function arrancarContinuamente() {
 }
 
 arrancarContinuamente().catch((error) => {
-  console.error('Error inesperado en el lanzador de CreatorGuard:', error);
+  console.error('Error inesperado en el lanzador de Vidoo:', error);
   process.exitCode = 1;
 });

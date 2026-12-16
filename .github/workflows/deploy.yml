@@ -87,6 +87,6 @@ jobs:
       - name: Deploy to Firebase Hosting
         uses: FirebaseExtended/action-hosting-deploy@v0
         with:
-          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CREATORGUARD_2F508 }}
-          projectId: creatorguard-2f508
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_Vidoo_2F508 }}
+          projectId: Vidoo-2f508
           channelId: live

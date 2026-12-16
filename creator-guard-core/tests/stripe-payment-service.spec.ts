@@ -204,8 +204,8 @@ describe('StripePaymentService', () => {
     );
 
     const body = new URLSearchParams(fetchMock.mock.calls[0]?.[1]?.body as string);
-    expect(body.get('success_url')).toBe('https://creatorguard-2f508.web.app/?payment=success');
-    expect(body.get('cancel_url')).toBe('https://creatorguard-2f508.web.app/?payment=cancel');
+    expect(body.get('success_url')).toBe('https://Vidoo-2f508.web.app/?payment=success');
+    expect(body.get('cancel_url')).toBe('https://Vidoo-2f508.web.app/?payment=cancel');
   });
 
   it('creates a test-mode Checkout session in production when configured with a test key', async () => {

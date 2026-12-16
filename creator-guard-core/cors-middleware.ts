@@ -1,12 +1,12 @@
 import type { RequestHandler } from 'express';
 
 const DEFAULT_CORS_ORIGINS = [
-  'https://creatorguard-2f508.web.app',
-  'https://creatorguard-2f508.firebaseapp.com',
+  'https://Vidoo-2f508.web.app',
+  'https://Vidoo-2f508.firebaseapp.com',
   'http://localhost:4201',
 ];
 
-export const creatorGuardCors: RequestHandler = (req, res, next) => {
+export const VidooCors: RequestHandler = (req, res, next) => {
   const configuredOrigins = (process.env.CORS_ORIGIN ?? '')
     .split(',')
     .map((origin) => origin.trim())

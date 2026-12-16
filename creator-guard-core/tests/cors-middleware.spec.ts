@@ -1,7 +1,7 @@
 import express from 'express';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { creatorGuardCors } from '../cors-middleware';
+import { VidooCors } from '../cors-middleware';
 
 const servers: Array<ReturnType<ReturnType<typeof express>['listen']>> = [];
 
@@ -10,7 +10,7 @@ async function request(
   origin?: string,
 ): Promise<Response> {
   const app = express();
-  app.use(creatorGuardCors);
+  app.use(VidooCors);
   app.get('/health', (_req, res) => res.status(200).json({ status: 'ok' }));
   const server = app.listen(0, '127.0.0.1');
   servers.push(server);
@@ -37,10 +37,10 @@ afterEach(async () => {
   );
 });
 
-describe('CreatorGuard CORS middleware', () => {
+describe('Vidoo CORS middleware', () => {
   it.each([
-    'https://creatorguard-2f508.web.app',
-    'https://creatorguard-2f508.firebaseapp.com',
+    'https://Vidoo-2f508.web.app',
+    'https://Vidoo-2f508.firebaseapp.com',
     'http://localhost:4201',
   ])('allows the configured frontend origin %s', async (origin) => {
     const response = await request('GET', origin);
@@ -58,7 +58,7 @@ describe('CreatorGuard CORS middleware', () => {
   });
 
   it('handles allowed preflight requests with Stripe webhook headers', async () => {
-    const response = await request('OPTIONS', 'https://creatorguard-2f508.web.app');
+    const response = await request('OPTIONS', 'https://Vidoo-2f508.web.app');
 
     expect(response.status).toBe(204);
     expect(response.headers.get('access-control-allow-headers')).toContain('Stripe-Signature');

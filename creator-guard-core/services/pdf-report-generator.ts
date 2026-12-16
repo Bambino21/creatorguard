@@ -413,7 +413,7 @@ export async function generateCreatorPDFReport(
       (contract) => contract['enlaceSigueActivo'] === true,
     );
     const lines: ReportLine[] = [
-      { text: 'CREATORGUARD - REPORTE EJECUTIVO DE AUDITORÍA', size: 16, bold: true },
+      { text: 'Vidoo - REPORTE EJECUTIVO DE AUDITORÍA', size: 16, bold: true },
       { text: `Generado: ${new Date().toLocaleString('es-MX')}`, size: 9, color: '0.35 0.39 0.45' },
       { text: `Creador: ${userId}`, size: 9, color: '0.35 0.39 0.45' },
       { text: '', size: 5 },
@@ -481,7 +481,7 @@ export async function generateCreatorPDFReport(
 
     return buildPdf(lines);
   } catch (error: unknown) {
-    console.error('No se pudo generar el reporte PDF de CreatorGuard:', error);
+    console.error('No se pudo generar el reporte PDF de Vidoo:', error);
     return null;
   }
 }

@@ -536,8 +536,8 @@ describe('App', () => {
   });
 
   it('uses the Firebase authentication domain in both environments', () => {
-    expect(environment.firebaseConfig.authDomain).toBe('creatorguard-2f508.firebaseapp.com');
-    expect(productionEnvironment.firebaseConfig.authDomain).toBe('creatorguard-2f508.firebaseapp.com');
+    expect(environment.firebaseConfig.authDomain).toBe('Vidoo-2f508.firebaseapp.com');
+    expect(productionEnvironment.firebaseConfig.authDomain).toBe('Vidoo-2f508.firebaseapp.com');
   });
 
   it('unifies video analysis and keeps the price form unavailable in both plan views', () => {

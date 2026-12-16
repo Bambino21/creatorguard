@@ -7,13 +7,13 @@ describe('parseFirebaseServiceAccountJson', () => {
       parseFirebaseServiceAccountJson(
         JSON.stringify({
           type: 'service_account',
-          project_id: 'creatorguard-2f508',
+          project_id: 'Vidoo-2f508',
           client_email: 'firebase-admin@example.iam.gserviceaccount.com',
           private_key: 'test-private-key',
         }),
       ),
     ).toEqual({
-      projectId: 'creatorguard-2f508',
+      projectId: 'Vidoo-2f508',
       clientEmail: 'firebase-admin@example.iam.gserviceaccount.com',
       privateKey: 'test-private-key',
     });
@@ -23,13 +23,13 @@ describe('parseFirebaseServiceAccountJson', () => {
     expect(
       parseFirebaseServiceAccountJson(
         JSON.stringify({
-          projectId: 'creatorguard-2f508',
+          projectId: 'Vidoo-2f508',
           clientEmail: 'firebase-admin@example.iam.gserviceaccount.com',
           privateKey: 'test-private-key',
         }),
       ),
     ).toEqual({
-      projectId: 'creatorguard-2f508',
+      projectId: 'Vidoo-2f508',
       clientEmail: 'firebase-admin@example.iam.gserviceaccount.com',
       privateKey: 'test-private-key',
     });
@@ -42,7 +42,7 @@ describe('parseFirebaseServiceAccountJson', () => {
     expect(() => parseFirebaseServiceAccountJson('[]')).toThrow(
       'FIREBASE_SERVICE_ACCOUNT_JSON must be a JSON object.',
     );
-    expect(() => parseFirebaseServiceAccountJson('{"project_id":"creatorguard-2f508"}')).toThrow(
+    expect(() => parseFirebaseServiceAccountJson('{"project_id":"Vidoo-2f508"}')).toThrow(
       'FIREBASE_SERVICE_ACCOUNT_JSON must include project_id, client_email, and private_key.',
     );
   });

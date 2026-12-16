@@ -856,7 +856,7 @@ export class App implements OnInit, OnDestroy {
       const downloadUrl = URL.createObjectURL(report);
       const downloadLink = document.createElement('a');
       downloadLink.href = downloadUrl;
-      downloadLink.download = `CreatorGuard-Reporte-${new Date().toISOString().slice(0, 10)}.pdf`;
+      downloadLink.download = `Vidoo-Reporte-${new Date().toISOString().slice(0, 10)}.pdf`;
       try {
         document.body.appendChild(downloadLink);
         downloadLink.click();

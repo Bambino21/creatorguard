@@ -1,8 +1,8 @@
-# CreatorGuard
+# Vidoo
 
-CreatorGuard es una aplicación para creadores de contenido que reúne herramientas de auditoría de enlaces, monitoreo de precios, seguimiento de acuerdos con marcas y análisis de divulgaciones comerciales.
+Vidoo es una aplicación para creadores de contenido que reúne herramientas de auditoría de enlaces, monitoreo de precios, seguimiento de acuerdos con marcas y análisis de divulgaciones comerciales.
 
-**Demo:** [creatorguard-2f508.web.app](https://creatorguard-2f508.web.app)
+**Demo:** [Vidoo-2f508.web.app](https://Vidoo-2f508.web.app)
 
 ## Funcionalidades
 
@@ -41,8 +41,8 @@ El cliente usa Firebase para autenticación y datos en tiempo real; la API verif
 1. Clona el repositorio e instala las dependencias de ambos proyectos:
 
    ```bash
-   git clone https://github.com/Bambino21/creatorguard.git
-   cd creatorguard
+   git clone https://github.com/Bambino21/Vidoo.git
+   cd Vidoo
    npm ci
    npm --prefix creator-guard-core ci
    ```

@@ -29,7 +29,7 @@ describe('generateCreatorPDFReport', () => {
     expect(report).toBeInstanceOf(Buffer);
     const pdf = report?.toString('latin1') ?? '';
     expect(pdf.startsWith('%PDF-1.4')).toBe(true);
-    expect(pdf).toContain(pdfTextHex('CREATORGUARD - REPORTE EJECUTIVO DE AUDITORÍA'));
+    expect(pdf).toContain(pdfTextHex('Vidoo - REPORTE EJECUTIVO DE AUDITORÍA'));
     expect(pdf).toContain(pdfTextHex('Total de enlaces rotos: 1'));
     expect(pdf).toContain(pdfTextHex('Total de infracciones legales: 1'));
     expect(pdf).toContain(pdfTextHex('Total de alertas de precio: 1'));
