@@ -18,7 +18,7 @@ export function createPdfReportRouter(
 ): Router {
   const router = Router();
 
-  router.get('/', async (req, res) => {
+  router.route('/').get(async (req, res) => {
     const bearerToken = req.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
     if (!bearerToken) {
       res.status(401).json({ error: 'Se requiere autenticación para descargar el reporte.' });
@@ -65,6 +65,56 @@ export function createPdfReportRouter(
     } catch (error: unknown) {
       console.error(`No se pudo generar el reporte PDF para ${authenticatedUser.uid}:`, error);
       res.status(500).json({ error: 'No se pudo generar el reporte PDF.' });
+    }
+  });
+
+  router.route('/').post(async (req, res) => {
+    const bearerToken = req.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
+    if (!bearerToken) {
+      res.status(401).json({ error: 'Se requiere autenticación para descargar el reporte.' });
+      return;
+    }
+
+    let authenticatedUser: AuthenticatedUser;
+    try {
+      authenticatedUser = await verifyIdToken(bearerToken);
+    } catch (error: unknown) {
+      res.status(401).json({ error: 'La sesión de usuario no es válida.' });
+      return;
+    }
+
+    const body = req.body && typeof req.body === 'object'
+      ? req.body as Record<string, unknown>
+      : {};
+    const videos = Array.isArray(body['videos'])
+      ? body['videos'].filter((video): video is Record<string, unknown> =>
+          video !== null && typeof video === 'object')
+      : [];
+
+    try {
+      const profile = await loadUserProfile(authenticatedUser.uid);
+      if (profile?.['isPremium'] !== true) {
+        res.status(403).json({ error: 'Se requiere una suscripción Premium activa.' });
+        return;
+      }
+      const { scans, brandDealAlerts, contracts } = await loadCreatorReportData(authenticatedUser.uid);
+      const report = await generateCreatorPDFReport(
+        authenticatedUser.uid,
+        scans,
+        brandDealAlerts,
+        contracts,
+        videos,
+      );
+      if (!report) throw new Error('El generador no pudo crear el reporte PDF.');
+
+      res.status(200).set({
+        'Cache-Control': 'no-store',
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': 'attachment; filename="Reporte-Vidoo.pdf"',
+      }).send(report);
+    } catch (error: unknown) {
+      console.error(`No se pudo generar el reporte PDF acumulado para ${authenticatedUser.uid}:`, error);
+      res.status(500).json({ error: 'No se pudo generar el reporte PDF acumulado.' });
     }
   });
 

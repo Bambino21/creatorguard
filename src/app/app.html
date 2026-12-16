@@ -1354,6 +1354,13 @@
       <p *ngIf="massAuditRunning" class="mass-audit-status" role="status">Estamos revisando tus enlaces. Esto puede tardar unos minutos.</p>
       <progress *ngIf="massAuditRunning" class="mass-audit-progress" aria-label="Revisión en curso"></progress>
       <button type="button" class="mass-audit-submit" [disabled]="massAuditRunning" (click)="runMassAudit()">Analizar enlaces</button>
+      <button *ngIf="massAuditKind === 'channel' && massNextPageToken"
+        type="button"
+        class="mass-audit-submit"
+        [disabled]="!puedeAuditarMasVideosAntiguos || massAuditRunning"
+        (click)="auditarSiguientes50Videos()">
+        {{ puedeAuditarMasVideosAntiguos ? 'Auditar siguientes 50 videos más antiguos' : 'Llegaste al límite mensual de videos' }}
+      </button>
       <section *ngIf="massAuditReport as report" class="mass-audit-report" aria-label="Resumen de la revisión">
         <h4>Resumen de tu revisión</h4>
         <div class="audit-metrics">

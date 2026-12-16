@@ -1,5 +1,54 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fetchYouTubeDescriptionsBatch, fetchYouTubeVideoDetails } from '../youtube-data-api';
+import {
+  fetchYouTubeChannelVideosPage,
+  fetchYouTubeDescriptionsBatch,
+  fetchYouTubeVideoDetails,
+} from '../youtube-data-api';
+
+describe('YouTube channel uploads pagination', () => {
+  it('requests 50 playlist items and returns pageToken and channelId', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        items: [{ contentDetails: { relatedPlaylists: { uploads: 'UU-channel' } } }],
+      }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        nextPageToken: 'older-videos-token',
+        items: Array.from({ length: 50 }, (_, index) => ({
+          snippet: {
+            resourceId: { videoId: `video-${index}` },
+            title: `Video ${index}`,
+            description: `Descripción ${index}`,
+          },
+        })),
+      }), { status: 200 }));
+
+    const result = await fetchYouTubeChannelVideosPage(
+      'UCabcdefghijklmnopqrstuv',
+      'test-key',
+      undefined,
+      fetcher,
+    );
+
+    expect(result.videos).toHaveLength(50);
+    expect(result.nextPageToken).toBe('older-videos-token');
+    expect(result.channelId).toBe('UCabcdefghijklmnopqrstuv');
+    const playlistUrl = fetcher.mock.calls[1][0] as URL;
+    expect(playlistUrl.searchParams.get('playlistId')).toBe('UU-channel');
+    expect(playlistUrl.searchParams.get('maxResults')).toBe('50');
+  });
+
+  it('passes an optional pageToken to playlistItems', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        items: [{ contentDetails: { relatedPlaylists: { uploads: 'UU-channel' } } }],
+      }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ items: [], nextPageToken: null }), { status: 200 }));
+
+    await fetchYouTubeChannelVideosPage('UCabcdefghijklmnopqrstuv', 'test-key', 'next-token', fetcher);
+    const playlistUrl = fetcher.mock.calls[1][0] as URL;
+    expect(playlistUrl.searchParams.get('pageToken')).toBe('next-token');
+  });
+});
 
 describe('YouTube Data API v3 batch', () => {
   it('requests up to 50 ids per call and maps descriptions by id', async () => {

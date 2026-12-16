@@ -237,6 +237,9 @@ interface MonitoredSource {
   urls: string[];
   automatic: boolean;
   report: MassAuditReport;
+  nextPageToken: string | null;
+  auditedVideoIds: string[];
+  channelId: string | null;
   updatedAt: Timestamp;
 }
 
@@ -297,6 +300,10 @@ export class App implements OnInit, OnDestroy {
   massAuditReport: MassAuditReport | null = null;
   massAuditFilter: MassAuditFilter = 'all';
   monitoredSources: MonitoredSource[] = [];
+  massNextPageToken: string | null = null;
+  massAuditedVideoIds: string[] = [];
+  massChannelId: string | null = null;
+  massActiveSourceId: string | null = null;
   private hasLoadedLatestMonitoredSource = false;
 
   videosEntrada: { url: string }[] = [{ url: '' }];
@@ -523,6 +530,72 @@ export class App implements OnInit, OnDestroy {
     }
   }
 
+  get limiteMensualVideosVidoo(): number {
+    return this.subscribedPlan === 'pro' ? 150 : 50;
+  }
+
+  get puedeAuditarMasVideosAntiguos(): boolean {
+    return this.massAuditKind === 'channel' &&
+      !!this.massNextPageToken &&
+      this.massAuditedVideoIds.length < this.limiteMensualVideosVidoo;
+  }
+
+  async auditarSiguientes50Videos(): Promise<void> {
+    const user = this.usuarioActual;
+    if (!user || this.massAuditRunning || !this.puedeAuditarMasVideosAntiguos ||
+        !this.massNextPageToken) return;
+    this.massAuditRunning = true;
+    this.massAuditError = '';
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(`${this.apiBaseUrl}/api/audit/channel`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url: this.massAuditInput.trim(),
+          pageToken: this.massNextPageToken,
+          automatic: this.massAuditAutomatic,
+        }),
+      });
+      if (!response.ok) throw new Error(await getApiResponseError(response));
+      const result: unknown = await response.json();
+      if (!result || typeof result !== 'object' || !('report' in result) ||
+          !isMassAuditReport(result.report)) {
+        throw new Error('El servidor devolvió un resultado incompleto.');
+      }
+      if (this.usuarioActual?.uid !== user.uid) return;
+      if (this.massAuditReport) {
+        const existingItems = this.massAuditReport.items;
+        const merged = new Map<string, MassAuditItem>();
+        for (const item of [...existingItems, ...result.report.items]) merged.set(item.url, item);
+        const items = [...merged.values()];
+        this.massAuditReport = {
+          items,
+          analyzed: items.filter((item) => item.error === null).length,
+          healthy: items.flatMap((item) => item.links).filter((link) => link.status === 'ok').length,
+          broken: items.flatMap((item) => item.links).filter((link) => link.status === 'roto' || link.status === 'agotado').length,
+          withoutDisclosure: items.filter((item) => item.legalRisk === true).length,
+        };
+      } else {
+        this.massAuditReport = result.report;
+      }
+      this.massNextPageToken =
+        'nextPageToken' in result && typeof result.nextPageToken === 'string'
+          ? result.nextPageToken
+          : null;
+      this.massAuditedVideoIds =
+        'auditedVideoIds' in result && Array.isArray(result.auditedVideoIds)
+          ? result.auditedVideoIds.filter((id): id is string => typeof id === 'string')
+          : this.massAuditedVideoIds;
+    } catch (error: unknown) {
+      console.error('No se pudo auditar el siguiente lote de videos:', error);
+      this.massAuditError = getMassAuditErrorMessage(error);
+    } finally {
+      this.massAuditRunning = false;
+      this.changeDetector.markForCheck();
+    }
+  }
+
   async runMassAudit(): Promise<void> {
     const user = this.usuarioActual;
     if (!user || this.massAuditRunning) return;
@@ -556,7 +629,23 @@ export class App implements OnInit, OnDestroy {
           !isMassAuditReport(result.report)) {
         throw new Error('El servidor devolvió un resultado incompleto.');
       }
-      if (this.usuarioActual?.uid === user.uid) this.massAuditReport = result.report;
+      if (this.usuarioActual?.uid === user.uid) {
+        this.massAuditReport = result.report;
+        this.massNextPageToken =
+          'nextPageToken' in result && typeof result.nextPageToken === 'string'
+            ? result.nextPageToken
+            : null;
+        this.massAuditedVideoIds =
+          'auditedVideoIds' in result && Array.isArray(result.auditedVideoIds)
+            ? result.auditedVideoIds.filter((id): id is string => typeof id === 'string')
+            : [];
+        this.massActiveSourceId =
+          'sourceId' in result && typeof result.sourceId === 'string' ? result.sourceId : null;
+        this.massChannelId =
+          'channelId' in result.report && typeof result.report.channelId === 'string'
+            ? result.report.channelId
+            : null;
+      }
     } catch (error: unknown) {
       console.error('No se pudo completar la revisión:', error);
       if (this.usuarioActual?.uid === user.uid) {
@@ -573,6 +662,10 @@ export class App implements OnInit, OnDestroy {
     this.massAuditInput = source.urls.join('\n');
     this.massAuditAutomatic = source.automatic;
     this.massAuditReport = source.report;
+    this.massNextPageToken = source.nextPageToken;
+    this.massAuditedVideoIds = source.auditedVideoIds;
+    this.massChannelId = source.channelId;
+    this.massActiveSourceId = source.id;
     this.massAuditFilter = 'all';
     this.massAuditError = '';
     this.hasLoadedLatestMonitoredSource = true;
@@ -827,7 +920,11 @@ export class App implements OnInit, OnDestroy {
     try {
       const idToken = await user.getIdToken();
       const response = await fetch(`${this.apiBaseUrl}/api/reports/pdf`, {
-        headers: { Authorization: `Bearer ${idToken}` },
+        method: 'POST',
+        headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          videos: this.massAuditReport?.items ?? [],
+        }),
       });
       if (!response.ok) {
         let responseError = `HTTP ${response.status}`;
@@ -856,7 +953,7 @@ export class App implements OnInit, OnDestroy {
       const downloadUrl = URL.createObjectURL(report);
       const downloadLink = document.createElement('a');
       downloadLink.href = downloadUrl;
-      downloadLink.download = `Vidoo-Reporte-${new Date().toISOString().slice(0, 10)}.pdf`;
+      downloadLink.download = 'Reporte-Vidoo.pdf';
       try {
         document.body.appendChild(downloadLink);
         downloadLink.click();
@@ -928,6 +1025,11 @@ export class App implements OnInit, OnDestroy {
           urls,
           automatic: data['automatic'] === true,
           report,
+          nextPageToken: typeof data['nextPageToken'] === 'string' ? data['nextPageToken'] : null,
+          auditedVideoIds: Array.isArray(data['auditedVideoIds'])
+            ? data['auditedVideoIds'].filter((id): id is string => typeof id === 'string')
+            : [],
+          channelId: typeof data['channelId'] === 'string' ? data['channelId'] : null,
           updatedAt: data['updatedAt'],
         }];
       });
@@ -1993,7 +2095,7 @@ export class App implements OnInit, OnDestroy {
           'El servidor de pagos tardó demasiado en responder (puede estar despertando). Inténtalo de nuevo en unos segundos.';
       } else if (isNetworkFailure) {
         this.subscriptionError =
-          `No pudimos conectar con el servidor de pagos (${this.apiBaseUrl}/api/stripe/create-checkout-session). Verifica CORS, el estado del servidor API o tu conexión e inténtalo de nuevo.`;
+          `No pudimos conectar con el servidor de pagos. Detalle: ${this.apiBaseUrl}/api/stripe/create-checkout-session. Verifica CORS, el estado del servidor API o tu conexión e inténtalo de nuevo.`;
       } else {
         this.subscriptionError =
           error instanceof Error && error.message

@@ -6,6 +6,28 @@ function pdfTextHex(text: string): string {
 }
 
 describe('generateCreatorPDFReport', () => {
+  it('includes accumulated audited videos in a Vidoo PDF', async () => {
+    const videos = Array.from({ length: 75 }, (_, index) => ({
+      url: `https://www.youtube.com/watch?v=video-${index}`,
+      title: `Video acumulado ${index + 1}`,
+      legalRisk: false,
+      error: null,
+      links: [],
+    }));
+    const report = await generateCreatorPDFReport(
+      'creator-1',
+      [],
+      [],
+      [],
+      videos,
+    );
+
+    expect(report).not.toBeNull();
+    const pdf = report!.toString('latin1');
+    expect(pdf).toContain(pdfTextHex('Vidoo'));
+    expect(pdf).toContain(pdfTextHex('Videos auditados acumulados: 75'));
+    expect(pdf).toContain(pdfTextHex('Video acumulado 75'));
+  });
   it('creates a PDF with the summary and only the requested creator findings', async () => {
     const report = await generateCreatorPDFReport('creator-1', [
       {

@@ -13,7 +13,7 @@ export interface PlanLimits {
 export const PLAN_LIMITS: Readonly<Record<Plan, Readonly<PlanLimits>>> = {
   free: {
     videosPerReview: 3,
-    monitoredVideos: 0,
+    monitoredVideos: 50,
     monitoredSources: 0,
     activeContracts: 3,
     bulkImport: false,

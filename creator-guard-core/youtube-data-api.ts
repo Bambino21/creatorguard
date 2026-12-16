@@ -17,6 +17,87 @@ interface YouTubeDataApiResponse {
 
 export const YOUTUBE_API_BATCH_SIZE = 50;
 
+export interface YouTubeChannelVideosPage {
+  videos: Array<{ id: string; title: string; description: string }>;
+  nextPageToken: string | null;
+  channelId: string;
+}
+
+export async function fetchYouTubeChannelVideosPage(
+  channelId: string,
+  apiKey: string,
+  pageToken?: string,
+  fetcher: typeof fetch = fetch,
+): Promise<YouTubeChannelVideosPage> {
+  const normalizedChannelId = channelId.trim();
+  if (!normalizedChannelId) throw new Error('Se requiere el ID del canal de YouTube.');
+
+  const channelEndpoint = new URL('https://www.googleapis.com/youtube/v3/channels');
+  channelEndpoint.searchParams.set('part', 'contentDetails');
+  channelEndpoint.searchParams.set('id', normalizedChannelId);
+  channelEndpoint.searchParams.set('key', apiKey);
+  const channelResponse = await fetcher(channelEndpoint, {
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!channelResponse.ok) {
+    throw new Error(`YouTube Data API respondió con HTTP ${channelResponse.status}.`);
+  }
+  const channelPayload: unknown = await channelResponse.json();
+  const channel = (
+    channelPayload as {
+      items?: Array<{ contentDetails?: { relatedPlaylists?: { uploads?: unknown } } }>;
+    } | null
+  )?.items?.[0];
+  const uploadsPlaylistId =
+    typeof channel?.contentDetails?.relatedPlaylists?.uploads === 'string'
+      ? channel.contentDetails.relatedPlaylists.uploads
+      : '';
+  if (!uploadsPlaylistId) {
+    throw new Error('YouTube Data API no encontró la playlist de videos del canal.');
+  }
+
+  const playlistEndpoint = new URL('https://www.googleapis.com/youtube/v3/playlistItems');
+  playlistEndpoint.searchParams.set('part', 'snippet');
+  playlistEndpoint.searchParams.set('playlistId', uploadsPlaylistId);
+  playlistEndpoint.searchParams.set('maxResults', '50');
+  if (pageToken?.trim()) playlistEndpoint.searchParams.set('pageToken', pageToken.trim());
+  playlistEndpoint.searchParams.set('key', apiKey);
+  const playlistResponse = await fetcher(playlistEndpoint, {
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!playlistResponse.ok) {
+    throw new Error(`YouTube Data API respondió con HTTP ${playlistResponse.status}.`);
+  }
+  const playlistPayload: unknown = await playlistResponse.json();
+  const playlistData = playlistPayload as {
+    nextPageToken?: unknown;
+    items?: Array<{
+      snippet?: {
+        resourceId?: { videoId?: unknown };
+        title?: unknown;
+        description?: unknown;
+      };
+    }>;
+  } | null;
+  const videos = (Array.isArray(playlistData?.items) ? playlistData.items : []).flatMap((item) => {
+    const id = item.snippet?.resourceId?.videoId;
+    if (typeof id !== 'string') return [];
+    return [{
+      id,
+      title: typeof item.snippet?.title === 'string' ? item.snippet.title : '',
+      description: typeof item.snippet?.description === 'string' ? item.snippet.description : '',
+    }];
+  });
+  return {
+    videos,
+    nextPageToken:
+      typeof playlistData?.nextPageToken === 'string' ? playlistData.nextPageToken : null,
+    channelId: normalizedChannelId,
+  };
+}
+
 /**
  * Reads titles and descriptions in groups of up to 50 IDs (1 quota unit per group).
  * A failed group is skipped so those videos can use the free fallback.

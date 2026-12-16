@@ -1162,7 +1162,9 @@ describe('App', () => {
     try {
       await fixture.componentInstance.descargarReportePDF();
       expect(fetchMock).toHaveBeenCalledWith('/api/reports/pdf', {
-        headers: { Authorization: 'Bearer test-id-token' },
+        method: 'POST',
+        headers: { Authorization: 'Bearer test-id-token', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ videos: [] }),
       });
       expect(createObjectURLMock).toHaveBeenCalledWith(
         expect.objectContaining({ type: 'application/pdf' }),

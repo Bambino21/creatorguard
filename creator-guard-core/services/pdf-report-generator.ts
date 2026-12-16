@@ -387,6 +387,7 @@ export async function generateCreatorPDFReport(
   scansHistory: any[],
   brandDealAlerts: Record<string, unknown>[] = [],
   contracts: Record<string, unknown>[] = [],
+  auditedVideos: Record<string, unknown>[] = [],
 ): Promise<Buffer | null> {
   try {
     if (!userId.trim()) {
@@ -427,7 +428,21 @@ export async function generateCreatorPDFReport(
         text: `Contratos vencidos con enlace o mención activa: ${activeExpiredContracts.length}`,
         bold: true,
       },
+      { text: `Videos auditados acumulados: ${auditedVideos.length}`, bold: true },
       { text: `Escaneos incluidos: ${scans.length}`, size: 9 },
+      { text: '', size: 5 },
+      { text: 'VIDEOS AUDITADOS ACUMULADOS', size: 13, bold: true, color: '0.12 0.32 0.55' },
+      ...(auditedVideos.length === 0
+        ? [{ text: 'Aún no hay videos acumulados en esta revisión.', size: 9 } as ReportLine]
+        : auditedVideos.flatMap((video, index) => {
+            const url = typeof video['url'] === 'string' ? video['url'] : '';
+            const title = typeof video['title'] === 'string' ? video['title'] : '';
+            const label = `${index + 1}. ${title || 'Video auditado'}`;
+            return [
+              { text: label, size: 9, bold: true } as ReportLine,
+              ...wrapText(url, 88).map((text) => ({ text, size: 8 } as ReportLine)),
+            ];
+          })),
       { text: '', size: 5 },
       {
         text: 'HALLAZGOS DETALLADOS (más recientes primero)',

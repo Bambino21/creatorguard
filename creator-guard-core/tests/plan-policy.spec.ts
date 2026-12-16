@@ -4,7 +4,7 @@ import { PLAN_LIMITS, resolvePlan } from '../plan-policy';
 describe('plan policy', () => {
   it('sets limits for reviews, monitored content, sources and active contracts', () => {
     expect(PLAN_LIMITS.free).toMatchObject({
-      videosPerReview: 3, monitoredVideos: 0, monitoredSources: 0, activeContracts: 3,
+      videosPerReview: 3, monitoredVideos: 50, monitoredSources: 0, activeContracts: 3,
       bulkImport: false, automaticMonitoring: false, pdfReports: false,
     });
     expect(PLAN_LIMITS.creator).toMatchObject({

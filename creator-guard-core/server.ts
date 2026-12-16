@@ -19,11 +19,11 @@ import { queueContractReview } from './brand-deal-tracker';
 import { createContractReviewRouter } from './contract-review-routes';
 import { PLAN_LIMITS, resolvePlan } from './plan-policy';
 import { processInBatches } from './bounded-batch';
-import { fetchYouTubeDescriptionsBatch } from './youtube-data-api';
+import { fetchYouTubeChannelVideosPage, fetchYouTubeDescriptionsBatch } from './youtube-data-api';
 import { buildInnerTubePlayerBody, extractChannelVideoIds, extractFeedVideoIds, extractInnerTubeVideoDetails, extractYouTubeChannelId, extractYouTubeDescription, INNERTUBE_HEADERS, INNERTUBE_PLAYER_URL } from './mass-audit-extraction';
 import { extractHttpLinks, extractVideoDescriptionFromHtml, getVideoPlatform } from './video-platform';
 import { assessLegalDisclosure } from './disclosures';
-import { fetchPublicPage, MAX_HTTP_RESPONSE_BYTES } from './safe-http';
+import { fetchPublicPage } from './safe-http';
 import { getContractReminder } from './contract-reminder-schedule';
 import { sendNotificationEmail } from './services/email-notification-service';
 import { parsePublicHttpUrl } from './url-validation';
@@ -43,13 +43,13 @@ app.use(
   ['/api/stripe/webhook', '/webhook'],
   express.raw({ type: 'application/json', limit: '1mb' }),
 );
-app.use(express.json({ limit: '32kb' }));
+app.use(express.json({ limit: '2mb' }));
 
 type AuditKind = 'channel' | 'link-in-bio' | 'batch';
-type AuditInput = { kind: AuditKind; urls: string[]; automatic: boolean };
+type AuditInput = { kind: AuditKind; urls: string[]; automatic: boolean; pageToken?: string };
 type LinkResult = { url: string; status: 'ok' | 'roto' | 'agotado' | 'desconocido' };
 type AuditItem = { url: string; title?: string; links: LinkResult[]; legalRisk: boolean | null; error: string | null };
-type AuditReport = { items: AuditItem[]; analyzed: number; healthy: number; broken: number; withoutDisclosure: number };
+type AuditReport = { items: AuditItem[]; analyzed: number; healthy: number; broken: number; withoutDisclosure: number; nextPageToken?: string | null; channelId?: string };
 const MAX_LINKS_PER_PAGE = 50;
 let auditRunning = false;
 
@@ -81,7 +81,16 @@ function parseAuditInput(kind: AuditKind, body: unknown): AuditInput {
   if (data['automatic'] !== undefined && typeof data['automatic'] !== 'boolean') {
     throw new Error('La opción de vigilancia no es válida.');
   }
-  return { kind, urls: normalized, automatic: data['automatic'] === true };
+  if (data['pageToken'] !== undefined &&
+      (typeof data['pageToken'] !== 'string' || !data['pageToken'].trim())) {
+    throw new Error('El token de paginación no es válido.');
+  }
+  return {
+    kind,
+    urls: normalized,
+    automatic: data['automatic'] === true,
+    ...(typeof data['pageToken'] === 'string' ? { pageToken: data['pageToken'].trim() } : {}),
+  };
 }
 
 async function checkedPage(url: string): Promise<string> {
@@ -94,7 +103,7 @@ async function checkedPage(url: string): Promise<string> {
 
 async function checkLink(url: string): Promise<LinkResult> {
   try {
-    const response = await fetchPublicPage(url, { maxBytes: MAX_HTTP_RESPONSE_BYTES });
+    const response = await fetchPublicPage(url, { maxBytes: 25 * 1024 * 1024 });
     if (response.status === 404 || response.status === 410) return { url, status: 'roto' };
     if (response.status < 200 || response.status >= 300) return { url, status: 'desconocido' };
     const html = response.body.toString('utf8');
@@ -184,7 +193,35 @@ async function scanVideo(url: string, preloaded?: Map<string, { title: string; d
   }
 }
 
-async function scanSource(input: AuditInput, maxItems: number): Promise<AuditReport> {
+function isMassAuditReportData(value: unknown): value is AuditReport {
+  if (!value || typeof value !== 'object') return false;
+  const report = value as Record<string, unknown>;
+  return Array.isArray(report['items']) &&
+    report['items'].every((item) => item && typeof item === 'object' &&
+      typeof (item as Record<string, unknown>)['url'] === 'string');
+}
+
+function mergeAuditItems(previous: AuditItem[], current: AuditItem[]): AuditItem[] {
+  const merged = new Map<string, AuditItem>();
+  for (const item of [...previous, ...current]) merged.set(item.url, item);
+  return [...merged.values()];
+}
+
+function summarizeAuditItems(items: AuditItem[]): AuditReport {
+  return {
+    items,
+    analyzed: items.filter((item) => item.error === null).length,
+    healthy: items.flatMap((item) => item.links).filter((link) => link.status === 'ok').length,
+    broken: items.flatMap((item) => item.links).filter((link) => link.status === 'roto' || link.status === 'agotado').length,
+    withoutDisclosure: items.filter((item) => item.legalRisk === true).length,
+  };
+}
+
+async function scanSource(
+  input: AuditInput,
+  maxItems: number,
+  auditedVideoIds: string[] = [],
+): Promise<AuditReport> {
   let items: AuditItem[];
   if (input.kind === 'link-in-bio') {
     const html = await checkedPage(input.urls[0]);
@@ -209,10 +246,44 @@ async function scanSource(input: AuditInput, maxItems: number): Promise<AuditRep
       const channelUrl = new URL(input.urls[0]);
       const directId = /^\/channel\/(UC[\w-]{22})\/?$/.exec(channelUrl.pathname)?.[1];
       const id = directId ?? extractYouTubeChannelId(await checkedPage(input.urls[0]));
+      if (!id) throw new Error('No se pudo identificar el canal de YouTube.');
+      const apiKey = process.env['YOUTUBE_API_KEY']?.trim();
+      if (apiKey) {
+        const page = await fetchYouTubeChannelVideosPage(id, apiKey, input.pageToken);
+        const audited = new Set(auditedVideoIds);
+        const remaining = Math.max(0, maxItems - audited.size);
+        const ids = page.videos
+          .map((video) => video.id)
+          .filter((videoId) => !audited.has(videoId))
+          .slice(0, remaining);
+        if (!ids.length) {
+          return {
+            items: [],
+            analyzed: 0,
+            healthy: 0,
+            broken: 0,
+            withoutDisclosure: 0,
+            nextPageToken: remaining > 0 ? page.nextPageToken : null,
+            channelId: page.channelId,
+          };
+        }
+        urls = ids.map((videoId) => `https://www.youtube.com/watch?v=${videoId}`);
+        const preloaded = await fetchYouTubeDescriptionsBatch(ids, apiKey);
+        items = await processInBatches(urls, (url) => scanVideo(url, preloaded));
+        const report = summarizeAuditItems(items);
+        return {
+          ...report,
+          nextPageToken: remaining > 0 ? page.nextPageToken : null,
+          channelId: page.channelId,
+        };
+      }
       const feed = await checkedPage(`https://www.youtube.com/feeds/videos.xml?channel_id=${id}`);
       const channelPage = await checkedPage(`https://www.youtube.com/channel/${id}/videos`);
-      const ids = [...new Set([...extractFeedVideoIds(feed), ...extractChannelVideoIds(channelPage)])].slice(0, 50);
-      if (!ids.length) throw new Error('No se encontraron videos públicos en el canal.');
+      const ids = [...new Set([
+        ...extractFeedVideoIds(feed),
+        ...extractChannelVideoIds(channelPage),
+      ])].filter((videoId) => !auditedVideoIds.includes(videoId)).slice(0, Math.max(0, maxItems - auditedVideoIds.length));
+      if (!ids.length) throw new Error('No se encontraron videos públicos nuevos en el canal.');
       urls = ids.map((videoId) => `https://www.youtube.com/watch?v=${videoId}`);
     }
     if (urls.length > maxItems) {
@@ -259,19 +330,59 @@ for (const kind of ['channel', 'link-in-bio', 'batch'] as const) {
       if (input.automatic && !limits.automaticMonitoring) {
         res.status(403).json({ error: 'Tu plan no incluye vigilancia automática.' }); return;
       }
-      const maxItems = plan === 'free' ? limits.videosPerReview : limits.monitoredVideos;
+      const maxItems = input.kind === 'channel'
+        ? (plan === 'free' ? 50 : limits.monitoredVideos)
+        : (plan === 'free' ? limits.videosPerReview : limits.monitoredVideos);
       if (input.kind === 'batch' && input.urls.length > maxItems) {
         res.status(403).json({ error: `Tu plan permite revisar hasta ${maxItems} videos.` }); return;
       }
-      const report = await scanSource(input, maxItems);
       const sourceId = input.automatic ? hash(JSON.stringify([kind, input.urls])) : `manual-${kind}`;
       const sourceRef = userRef.collection('monitored_sources').doc(sourceId);
+      const existingSource = await sourceRef.get();
+      const existingData = existingSource.exists ? existingSource.data() ?? {} : {};
+      const existingAuditedVideoIds = Array.isArray(existingData['auditedVideoIds'])
+        ? existingData['auditedVideoIds'].filter((id): id is string => typeof id === 'string')
+        : [];
+      const auditedMonth = typeof existingData['auditedMonth'] === 'string'
+        ? existingData['auditedMonth']
+        : '';
+      const currentMonth = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Mexico_City',
+        year: 'numeric',
+        month: '2-digit',
+      }).format(new Date()).slice(0, 7);
+      const monthAuditedIds = auditedMonth === currentMonth ? existingAuditedVideoIds : [];
+      const report = await scanSource(input, maxItems, monthAuditedIds);
+      const newAuditedVideoIds = kind === 'channel'
+        ? report.items.flatMap((item) => {
+            const videoId = getYouTubeVideoId(item.url);
+            return videoId ? [videoId] : [];
+          })
+        : [];
+      const auditedVideoIds = [...new Set([...monthAuditedIds, ...newAuditedVideoIds])]
+        .slice(0, maxItems);
+      const remainingLimit = kind === 'channel' ? Math.max(0, maxItems - auditedVideoIds.length) : maxItems;
+      const nextPageToken = kind === 'channel' && remainingLimit > 0
+        ? report.nextPageToken ?? null
+        : null;
+      const accumulatedItems = kind === 'channel' && isMassAuditReportData(existingData['report'])
+        ? mergeAuditItems(existingData['report'].items, report.items)
+        : report.items;
+      const accumulatedReport: AuditReport = {
+        ...report,
+        items: accumulatedItems,
+        analyzed: accumulatedItems.filter((item) => item.error === null).length,
+        healthy: accumulatedItems.flatMap((item) => item.links).filter((link) => link.status === 'ok').length,
+        broken: accumulatedItems.flatMap((item) => item.links).filter((link) => link.status === 'roto' || link.status === 'agotado').length,
+        withoutDisclosure: accumulatedItems.filter((item) => item.legalRisk === true).length,
+        nextPageToken,
+      };
       await firestore.runTransaction(async (transaction) => {
         const currentProfile = await transaction.get(userRef);
         const currentPlan = resolvePlan(currentProfile.data() ?? null, { email: identity.email, emailVerified: identity.email_verified });
         const currentLimits = PLAN_LIMITS[currentPlan];
         const currentMax = currentPlan === 'free' ? currentLimits.videosPerReview : currentLimits.monitoredVideos;
-        if (report.items.length > currentMax || (input.automatic && !currentLimits.automaticMonitoring)) {
+        if (accumulatedReport.items.length > currentMax || (input.automatic && !currentLimits.automaticMonitoring)) {
           throw new Error('El plan cambió durante la revisión; vuelve a intentarlo.');
         }
         if (input.automatic) {
@@ -282,9 +393,19 @@ for (const kind of ['channel', 'link-in-bio', 'batch'] as const) {
             throw new Error('La vigilancia supera el límite de fuentes o enlaces de tu plan.');
           }
         }
-        transaction.set(sourceRef, { ...input, itemCount: report.items.length, report, updatedAt: Timestamp.now(), nextScanAt: Timestamp.fromMillis(Date.now() + 7 * 86400_000) });
+        transaction.set(sourceRef, {
+          ...input,
+          itemCount: accumulatedReport.items.length,
+          report: accumulatedReport,
+          nextPageToken,
+          auditedVideoIds,
+          auditedMonth: currentMonth,
+          channelId: report.channelId ?? null,
+          updatedAt: Timestamp.now(),
+          nextScanAt: Timestamp.fromMillis(Date.now() + 7 * 86400_000),
+        });
       });
-      res.status(200).json({ sourceId, report });
+      res.status(200).json({ sourceId, report: accumulatedReport, nextPageToken, auditedVideoIds });
     } catch (error: unknown) {
       console.error('No se pudo completar la revisión:', error);
       res.status(422).json({ error: error instanceof Error ? error.message : 'No se pudo completar la revisión.' });
@@ -414,7 +535,10 @@ async function runWeeklySources(now: Date, owner: string): Promise<{ count: numb
       const kind = data['kind'];
       if (kind !== 'channel' && kind !== 'link-in-bio' && kind !== 'batch') throw new Error('Tipo de fuente guardada inválido.');
       const input = parseAuditInput(kind, { ...(kind === 'batch' ? { urls: data['urls'] } : { url: data['urls']?.[0] }), automatic: true });
-      const report = await scanSource(input, limits.monitoredVideos);
+      const existingAuditedIds = Array.isArray(data['auditedVideoIds'])
+        ? data['auditedVideoIds'].filter((id): id is string => typeof id === 'string')
+        : [];
+      const report = await scanSource(input, limits.monitoredVideos, existingAuditedIds);
       if (report.items.some((item) => item.error || item.links.some((link) => link.status === 'desconocido'))) {
         throw new Error(`La revisión de la fuente ${doc.id} quedó incompleta.`);
       }
@@ -441,6 +565,13 @@ async function runWeeklySources(now: Date, owner: string): Promise<{ count: numb
         transaction.update(doc.ref, {
           report, itemCount: report.items.length, updatedAt: Timestamp.fromDate(now),
           nextScanAt: Timestamp.fromMillis(now.getTime() + 7 * 86400_000),
+          auditedVideoIds: [...new Set([
+            ...existingAuditedIds,
+            ...report.items.flatMap((item) => {
+              const videoId = getYouTubeVideoId(item.url);
+              return videoId ? [videoId] : [];
+            }),
+          ])].slice(0, limits.monitoredVideos),
         });
         if (newIssues.length) transaction.create(alertRef, {
           userId, mensaje: `Encontramos ${newIssues.length} enlace(s) o aviso(s) que necesitan tu atención.`,
