@@ -10,6 +10,8 @@ type Resolver = (hostname: string) => Promise<LookupAddress[]>;
 type Transport = (options: RequestOptions, callback: (response: IncomingMessage) => void) =>
   ReturnType<typeof httpRequest>;
 
+export const MAX_HTTP_RESPONSE_BYTES = 25 * 1024 * 1024;
+
 export interface SafeHttpResponse {
   status: number;
   headers: IncomingMessage['headers'];
@@ -32,7 +34,7 @@ export async function fetchPublicPage(
   } = {},
 ): Promise<SafeHttpResponse> {
   const timeoutMs = options.timeoutMs ?? 8_000;
-  const maxBytes = options.maxBytes ?? 2 * 1024 * 1024;
+  const maxBytes = options.maxBytes ?? MAX_HTTP_RESPONSE_BYTES;
   const maxRedirects = options.maxRedirects ?? 5;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 ||
       !Number.isSafeInteger(maxBytes) || maxBytes < 1 ||

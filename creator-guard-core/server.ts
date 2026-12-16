@@ -23,7 +23,7 @@ import { fetchYouTubeDescriptionsBatch } from './youtube-data-api';
 import { buildInnerTubePlayerBody, extractChannelVideoIds, extractFeedVideoIds, extractInnerTubeVideoDetails, extractYouTubeChannelId, extractYouTubeDescription, INNERTUBE_HEADERS, INNERTUBE_PLAYER_URL } from './mass-audit-extraction';
 import { extractHttpLinks, extractVideoDescriptionFromHtml, getVideoPlatform } from './video-platform';
 import { assessLegalDisclosure } from './disclosures';
-import { fetchPublicPage } from './safe-http';
+import { fetchPublicPage, MAX_HTTP_RESPONSE_BYTES } from './safe-http';
 import { getContractReminder } from './contract-reminder-schedule';
 import { sendNotificationEmail } from './services/email-notification-service';
 import { parsePublicHttpUrl } from './url-validation';
@@ -94,7 +94,7 @@ async function checkedPage(url: string): Promise<string> {
 
 async function checkLink(url: string): Promise<LinkResult> {
   try {
-    const response = await fetchPublicPage(url, { maxBytes: 1024 * 1024 });
+    const response = await fetchPublicPage(url, { maxBytes: MAX_HTTP_RESPONSE_BYTES });
     if (response.status === 404 || response.status === 410) return { url, status: 'roto' };
     if (response.status < 200 || response.status >= 300) return { url, status: 'desconocido' };
     const html = response.body.toString('utf8');
