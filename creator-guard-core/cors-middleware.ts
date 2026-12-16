@@ -1,8 +1,10 @@
 import type { RequestHandler } from 'express';
 
 const DEFAULT_CORS_ORIGINS = [
-  'https://Vidoo-2f508.web.app',
-  'https://Vidoo-2f508.firebaseapp.com',
+  'https://creatorguard-2f508.web.app',
+  'https://creatorguard-2f508.firebaseapp.com',
+  'https://vidoo-mx.web.app',
+  'https://vidoo-mx.firebaseapp.com',
   'http://localhost:4201',
 ];
 

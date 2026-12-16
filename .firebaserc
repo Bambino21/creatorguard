@@ -1,5 +1,17 @@
 {
   "projects": {
-    "default": "Vidoo-2f508"
+    "default": "creatorguard-2f508"
+  },
+  "targets": {
+    "creatorguard-2f508": {
+      "hosting": {
+        "creatorguard": [
+          "creatorguard-2f508"
+        ],
+        "vidoo": [
+          "vidoo-mx"
+        ]
+      }
+    }
   }
 }

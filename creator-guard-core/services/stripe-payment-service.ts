@@ -5,8 +5,8 @@ import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 const STRIPE_API_URL = 'https://api.stripe.com/v1/checkout/sessions';
 const STRIPE_SIGNATURE_TOLERANCE_SECONDS = 300;
 const STRIPE_REQUEST_TIMEOUT_MS = 10_000;
-const DEFAULT_CHECKOUT_SUCCESS_URL = 'https://Vidoo-2f508.web.app/?payment=success';
-const DEFAULT_CHECKOUT_CANCEL_URL = 'https://Vidoo-2f508.web.app/?payment=cancel';
+const DEFAULT_CHECKOUT_SUCCESS_URL = 'https://creatorguard-2f508.web.app/?payment=success';
+const DEFAULT_CHECKOUT_CANCEL_URL = 'https://creatorguard-2f508.web.app/?payment=cancel';
 
 export interface CheckoutSessionResult {
   id: string;
@@ -184,7 +184,7 @@ export class StripePaymentService {
   static async createCheckoutSession(
     userId: string,
     priceId: string,
-    _requestOrigin?: string,
+    requestOrigin?: string,
     plan: 'creator' | 'pro' = 'creator',
   ): Promise<CheckoutSessionResult | null> {
     try {
@@ -212,13 +212,14 @@ export class StripePaymentService {
         throw new Error('Stripe configuration error: STRIPE_SECRET_KEY is missing or invalid.');
       }
 
+      const originUrl = requestOrigin?.trim().replace(/\/+$/, '');
       const successUrl = getCheckoutRedirectUrl(
         getTrimmedEnv('STRIPE_SUCCESS_URL'),
-        DEFAULT_CHECKOUT_SUCCESS_URL,
+        originUrl ? `${originUrl}/?payment=success` : DEFAULT_CHECKOUT_SUCCESS_URL,
       );
       const cancelUrl = getCheckoutRedirectUrl(
         getTrimmedEnv('STRIPE_CANCEL_URL'),
-        DEFAULT_CHECKOUT_CANCEL_URL,
+        originUrl ? `${originUrl}/?payment=cancel` : DEFAULT_CHECKOUT_CANCEL_URL,
       );
       const checkoutPriceId = await resolveCheckoutPriceId(priceId, secretKey);
       const form = new URLSearchParams({

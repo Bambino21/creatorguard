@@ -1993,7 +1993,7 @@ export class App implements OnInit, OnDestroy {
           'El servidor de pagos tardó demasiado en responder (puede estar despertando). Inténtalo de nuevo en unos segundos.';
       } else if (isNetworkFailure) {
         this.subscriptionError =
-          'No pudimos conectar con el servidor de pagos. Verifica tu conexión o espera unos segundos mientras el servidor se activa e inténtalo de nuevo.';
+          `No pudimos conectar con el servidor de pagos (${this.apiBaseUrl}/api/stripe/create-checkout-session). Verifica CORS, el estado del servidor API o tu conexión e inténtalo de nuevo.`;
       } else {
         this.subscriptionError =
           error instanceof Error && error.message

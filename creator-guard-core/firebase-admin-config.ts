@@ -42,7 +42,7 @@ export interface FirebaseAdminConfiguration {
 }
 
 export function getFirebaseAdminConfiguration(
-  fallbackProjectId = 'Vidoo-2f508',
+  fallbackProjectId = 'creatorguard-2f508',
 ): FirebaseAdminConfiguration {
   const projectId = process.env.FIREBASE_PROJECT_ID || fallbackProjectId;
   const serviceAccountJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
@@ -56,7 +56,7 @@ export function getFirebaseAdminConfiguration(
 
   const serviceAccountPath =
     process.env.FIREBASE_SERVICE_ACCOUNT_PATH ??
-    path.resolve(process.cwd(), 'Vidoo-2f508-firebase-adminsdk-fbsvc-51bdaa5fa7.json');
+    path.resolve(process.cwd(), 'creatorguard-2f508-firebase-adminsdk-fbsvc-51bdaa5fa7.json');
   return {
     credential: existsSync(serviceAccountPath) ? cert(serviceAccountPath) : applicationDefault(),
     projectId,
