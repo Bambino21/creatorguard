@@ -47,12 +47,6 @@ function getErrorDetails(error: unknown): string {
 }
 
 async function getApiResponseError(response: Response): Promise<string> {
-  if (response.status === 404) {
-    return 'Esta página no existe o el enlace está caído.';
-  }
-  if (response.status === 403 || response.status === 429) {
-    return 'Este sitio bloquea revisiones automáticas; revísalo manual.';
-  }
   let message = `HTTP ${response.status}`;
   if (response.headers.get('content-type')?.includes('application/json')) {
     const body: unknown = await response.json();
@@ -64,6 +58,12 @@ async function getApiResponseError(response: Response): Promise<string> {
     ) {
       message = body.error;
     }
+  }
+  if (response.status === 404 && message === `HTTP ${response.status}`) {
+    return 'HTTP 404: Esta página no existe o el enlace está caído.';
+  }
+  if ((response.status === 403 || response.status === 429) && message === `HTTP ${response.status}`) {
+    return `HTTP ${response.status}: Este sitio bloquea revisiones automáticas; revísalo manual.`;
   }
   return message;
 }
@@ -77,7 +77,7 @@ function getMassAuditErrorMessage(error: unknown): string {
     return 'Este sitio bloquea revisiones automáticas; revísalo manual.';
   }
   if (/page\.screenshot|timeout|tardó demasiado/i.test(message)) {
-    return 'La página tardó demasiado en responder.';
+    return 'La plataforma tardó demasiado en responder; intenta revisar este video de nuevo en unos segundos.';
   }
   return message && message !== 'Failed to fetch'
     ? message
@@ -251,6 +251,7 @@ interface MassAuditReport {
   items: {
     url: string;
     title?: string;
+    publishedAt?: string;
     legalRisk: boolean | null;
     error: string | null;
     links: { url: string; status: 'ok' | 'roto' | 'agotado' | 'desconocido' }[];
@@ -270,6 +271,7 @@ function isMassAuditReport(value: unknown): value is MassAuditReport {
     const data = item as Record<string, unknown>;
     return typeof data['url'] === 'string' &&
       (data['title'] === undefined || typeof data['title'] === 'string') &&
+      (data['publishedAt'] === undefined || typeof data['publishedAt'] === 'string') &&
       (data['error'] === null || typeof data['error'] === 'string') &&
       (data['legalRisk'] === null || typeof data['legalRisk'] === 'boolean') &&
       Array.isArray(data['links']) && data['links'].every((link: unknown) => {
@@ -304,6 +306,8 @@ export class App implements OnInit, OnDestroy {
   massAuditedVideoIds: string[] = [];
   massChannelId: string | null = null;
   massActiveSourceId: string | null = null;
+  readonly pageSize = 50;
+  currentPage = 1;
   private hasLoadedLatestMonitoredSource = false;
 
   videosEntrada: { url: string }[] = [{ url: '' }];
@@ -624,6 +628,7 @@ export class App implements OnInit, OnDestroy {
     this.massAuditError = '';
     this.massAuditReport = null;
     this.massAuditFilter = 'all';
+    this.currentPage = 1;
     try {
       const token = await user.getIdToken();
       const response = await fetch(`${this.apiBaseUrl}/api/audit/${kind}`, {
@@ -675,6 +680,7 @@ export class App implements OnInit, OnDestroy {
     this.massChannelId = source.channelId;
     this.massActiveSourceId = source.id;
     this.massAuditFilter = 'all';
+    this.currentPage = 1;
     this.massAuditError = '';
     this.hasLoadedLatestMonitoredSource = true;
     this.changeDetector.markForCheck();
@@ -714,6 +720,74 @@ export class App implements OnInit, OnDestroy {
     if (this.massAuditFilter === 'all') return items;
     const wanted = this.massAuditFilter === 'problems' ? 'problema' : 'ok';
     return items.filter((item) => this.estadoVideoAuditoria(item) === wanted);
+  }
+
+  get videosAuditoriaPagina(): MassAuditItem[] {
+    const items = this.resultadosAuditoriaFiltrados;
+    const start = (this.currentPage - 1) * this.pageSize;
+    return items.slice(start, start + this.pageSize);
+  }
+
+  get startIndexAuditoria(): number {
+    const total = this.resultadosAuditoriaFiltrados.length;
+    return total === 0 ? 0 : (this.currentPage - 1) * this.pageSize + 1;
+  }
+
+  get endIndexAuditoria(): number {
+    return Math.min(this.currentPage * this.pageSize, this.resultadosAuditoriaFiltrados.length);
+  }
+
+  get totalPaginasAuditoria(): number {
+    return Math.max(1, Math.ceil(this.resultadosAuditoriaFiltrados.length / this.pageSize));
+  }
+
+  get rangoFechasAuditoria(): string {
+    const videos = this.videosAuditoriaPagina;
+    const dates = videos
+      .map((video) => video.publishedAt ? new Date(video.publishedAt) : null)
+      .filter((date): date is Date => date !== null && !Number.isNaN(date.getTime()))
+      .sort((a, b) => b.getTime() - a.getTime());
+    if (!dates.length) return '';
+    const format = (date: Date) => new Intl.DateTimeFormat('es-MX', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    }).format(date);
+    return dates.length === 1
+      ? format(dates[0])
+      : `${format(dates[dates.length - 1])} – ${format(dates[0])}`;
+  }
+
+  establecerFiltroAuditoria(filter: MassAuditFilter): void {
+    this.massAuditFilter = filter;
+    this.currentPage = 1;
+  }
+
+  anteriorPaginaAuditoria(): void {
+    if (this.currentPage > 1) this.currentPage -= 1;
+  }
+
+  async siguientePaginaAuditoria(): Promise<void> {
+    const isLastDownloadedPage = this.endIndexAuditoria === this.resultadosAuditoriaFiltrados.length;
+    if (this.currentPage < this.totalPaginasAuditoria) {
+      this.currentPage += 1;
+      return;
+    }
+    if (isLastDownloadedPage && this.massNextPageToken && this.puedeAuditarMasVideosAntiguos) {
+      await this.auditarSiguientes50Videos();
+      this.currentPage = this.totalPaginasAuditoria;
+    }
+  }
+
+  formatoFechaVideo(publishedAt?: string): string {
+    if (!publishedAt) return 'Fecha no disponible';
+    const date = new Date(publishedAt);
+    if (Number.isNaN(date.getTime())) return 'Fecha no disponible';
+    return new Intl.DateTimeFormat('es-MX', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    }).format(date);
   }
 
   contarResultadosAuditoria(filter: MassAuditFilter): number {

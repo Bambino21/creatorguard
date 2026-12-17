@@ -1403,21 +1403,31 @@
         </p>
         <div class="audit-filters" role="group" aria-label="Filtrar resultados">
           <button type="button" class="audit-filter" [attr.aria-pressed]="massAuditFilter === 'all'"
-            (click)="massAuditFilter = 'all'">Todos ({{ contarResultadosAuditoria('all') }})</button>
+            (click)="establecerFiltroAuditoria('all')">Todos ({{ contarResultadosAuditoria('all') }})</button>
           <button type="button" class="audit-filter" [attr.aria-pressed]="massAuditFilter === 'problems'"
-            (click)="massAuditFilter = 'problems'">Solo con problemas (🔴) ({{ contarResultadosAuditoria('problems') }})</button>
+            (click)="establecerFiltroAuditoria('problems')">Solo con problemas (🔴) ({{ contarResultadosAuditoria('problems') }})</button>
           <button type="button" class="audit-filter" [attr.aria-pressed]="massAuditFilter === 'ok'"
-            (click)="massAuditFilter = 'ok'">Todo en orden (🟢) ({{ contarResultadosAuditoria('ok') }})</button>
+            (click)="establecerFiltroAuditoria('ok')">Todo en orden (🟢) ({{ contarResultadosAuditoria('ok') }})</button>
         </div>
+        <nav *ngIf="resultadosAuditoriaFiltrados.length" class="audit-pagination" aria-label="Paginación de videos auditados">
+          <span>Mostrando {{ startIndexAuditoria }}–{{ endIndexAuditoria }} de {{ resultadosAuditoriaFiltrados.length }} videos</span>
+          <span *ngIf="rangoFechasAuditoria">{{ rangoFechasAuditoria }}</span>
+          <div>
+            <button type="button" [disabled]="currentPage === 1" (click)="anteriorPaginaAuditoria()">&lt; Anterior</button>
+            <button type="button" [disabled]="massAuditRunning || (!puedeAuditarMasVideosAntiguos && currentPage >= totalPaginasAuditoria)"
+              (click)="siguientePaginaAuditoria()">Siguiente &gt;</button>
+          </div>
+        </nav>
         <p *ngIf="copyDisclosureMessage" class="audit-copy-message" role="status">{{ copyDisclosureMessage }}</p>
         <p *ngIf="!resultadosAuditoriaFiltrados.length" class="audit-empty">No hay videos en este filtro.</p>
-        <article *ngFor="let item of resultadosAuditoriaFiltrados" class="mass-audit-result video-card"
+        <article *ngFor="let item of videosAuditoriaPagina" class="mass-audit-result video-card"
           [class.video-card-problem]="estadoVideoAuditoria(item) === 'problema'"
           [class.video-card-ok]="estadoVideoAuditoria(item) === 'ok'">
           <header class="video-card-header">
             <div class="video-card-title">
               <h5>{{ item.title || enlaceCorto(item.url) }}</h5>
               <a class="video-card-url" [href]="item.url" target="_blank" rel="noopener noreferrer">{{ enlaceCorto(item.url) }}</a>
+              <time *ngIf="item.publishedAt" [attr.datetime]="item.publishedAt">{{ formatoFechaVideo(item.publishedAt) }}</time>
             </div>
             <span class="video-badge"
               [class.badge-status-ok]="estadoVideoAuditoria(item) === 'ok'"
@@ -1445,6 +1455,15 @@
             </li>
           </ul>
         </article>
+        <nav *ngIf="resultadosAuditoriaFiltrados.length" class="audit-pagination" aria-label="Paginación inferior de videos auditados">
+          <span>Mostrando {{ startIndexAuditoria }}–{{ endIndexAuditoria }} de {{ resultadosAuditoriaFiltrados.length }} videos</span>
+          <span *ngIf="rangoFechasAuditoria">{{ rangoFechasAuditoria }}</span>
+          <div>
+            <button type="button" [disabled]="currentPage === 1" (click)="anteriorPaginaAuditoria()">&lt; Anterior</button>
+            <button type="button" [disabled]="massAuditRunning || (!puedeAuditarMasVideosAntiguos && currentPage >= totalPaginasAuditoria)"
+              (click)="siguientePaginaAuditoria()">Siguiente &gt;</button>
+          </div>
+        </nav>
       </section>
     </div>
     <div class="audit-actions">

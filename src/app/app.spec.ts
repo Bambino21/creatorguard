@@ -2363,19 +2363,22 @@ describe('App', () => {
     previewToggle.click();
     fixture.detectChanges();
 
-    expect(fixture.componentInstance.previewPremiumOverride).toBe(false);
+    expect(fixture.componentInstance.previewPremiumOverride).toBe(true);
     expect(fixture.componentInstance.isSubscribed).toBe(false);
     expect(fixture.componentInstance.hasPremiumAccess).toBe(true);
-    expect(fixture.nativeElement.querySelector('.premium-upsell')).not.toBeNull();
+    expect(fixture.componentInstance.displayedPlan).toBe('creator');
+    expect(fixture.nativeElement.querySelector('.premium-upsell')).toBeNull();
 
     previewToggle.click();
     fixture.detectChanges();
     expect(fixture.componentInstance.previewPremiumOverride).toBe(true);
-    expect(fixture.componentInstance.displayedPlan).toBe('creator');
+    expect(fixture.componentInstance.displayedPlan).toBe('pro');
     expect(fixture.nativeElement.querySelector('.premium-upsell')).toBeNull();
     expect((fixture.nativeElement.querySelector('.report-button') as HTMLButtonElement).disabled).toBe(false);
     previewToggle.click();
-    expect(fixture.componentInstance.displayedPlan).toBe('pro');
+    fixture.detectChanges();
+    expect(fixture.componentInstance.displayedPlan).toBe('free');
+    expect(fixture.componentInstance.previewPremiumOverride).toBe(false);
     fixture.destroy();
   });
 
@@ -2401,6 +2404,37 @@ describe('App', () => {
     expect(consoleError).toHaveBeenCalled();
     fixture.destroy();
     consoleError.mockRestore();
+  });
+
+  it('paginates filtered YouTube audit videos in groups of 50', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const app = fixture.componentInstance;
+    app.massAuditReport = {
+      analyzed: 51,
+      healthy: 51,
+      broken: 0,
+      withoutDisclosure: 0,
+      items: Array.from({ length: 51 }, (_, index) => ({
+        url: `https://www.youtube.com/watch?v=${String(index).padStart(11, '0')}`,
+        title: `Video ${index + 1}`,
+        publishedAt: `2026-12-${String((index % 28) + 1).padStart(2, '0')}T12:00:00.000Z`,
+        legalRisk: false,
+        error: null,
+        links: [],
+      })),
+    };
+
+    expect(app.pageSize).toBe(50);
+    expect(app.startIndexAuditoria).toBe(1);
+    expect(app.endIndexAuditoria).toBe(50);
+    expect(app.videosAuditoriaPagina).toHaveLength(50);
+    app.siguientePaginaAuditoria();
+    expect(app.currentPage).toBe(2);
+    expect(app.startIndexAuditoria).toBe(51);
+    expect(app.endIndexAuditoria).toBe(51);
+    expect(app.videosAuditoriaPagina).toHaveLength(1);
+    fixture.destroy();
   });
 
   it('hides and prevents plan simulation for ordinary users, even after an admin session', () => {
@@ -2625,6 +2659,8 @@ describe('App', () => {
     const previewToggle = fixture.nativeElement.querySelector(
       '.preview-mode-toggle',
     ) as HTMLButtonElement;
+    previewToggle.click();
+    previewToggle.click();
     previewToggle.click();
     fixture.detectChanges();
     expect(fixture.componentInstance.displayedPlan).toBe('free');

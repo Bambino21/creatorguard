@@ -39,8 +39,9 @@ afterEach(async () => {
 
 describe('Vidoo CORS middleware', () => {
   it.each([
-    'https://Vidoo-2f508.web.app',
-    'https://Vidoo-2f508.firebaseapp.com',
+    'https://creatorguard-2f508.web.app',
+    'https://creatorguard-2f508.firebaseapp.com',
+    'https://vidoo-mx.web.app',
     'http://localhost:4201',
   ])('allows the configured frontend origin %s', async (origin) => {
     const response = await request('GET', origin);
@@ -58,7 +59,7 @@ describe('Vidoo CORS middleware', () => {
   });
 
   it('handles allowed preflight requests with Stripe webhook headers', async () => {
-    const response = await request('OPTIONS', 'https://Vidoo-2f508.web.app');
+    const response = await request('OPTIONS', 'https://vidoo-mx.web.app');
 
     expect(response.status).toBe(204);
     expect(response.headers.get('access-control-allow-headers')).toContain('Stripe-Signature');

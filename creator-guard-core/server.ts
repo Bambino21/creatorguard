@@ -48,7 +48,7 @@ app.use(express.json({ limit: '2mb' }));
 type AuditKind = 'channel' | 'link-in-bio' | 'batch';
 type AuditInput = { kind: AuditKind; urls: string[]; automatic: boolean; pageToken?: string };
 type LinkResult = { url: string; status: 'ok' | 'roto' | 'agotado' | 'desconocido' };
-type AuditItem = { url: string; title?: string; links: LinkResult[]; legalRisk: boolean | null; error: string | null };
+type AuditItem = { url: string; title?: string; publishedAt?: string; links: LinkResult[]; legalRisk: boolean | null; error: string | null };
 type AuditReport = { items: AuditItem[]; analyzed: number; healthy: number; broken: number; withoutDisclosure: number; nextPageToken?: string | null; channelId?: string };
 const MAX_LINKS_PER_PAGE = 50;
 let auditRunning = false;
@@ -270,6 +270,15 @@ async function scanSource(
         urls = ids.map((videoId) => `https://www.youtube.com/watch?v=${videoId}`);
         const preloaded = await fetchYouTubeDescriptionsBatch(ids, apiKey);
         items = await processInBatches(urls, (url) => scanVideo(url, preloaded));
+        const publicationDates = new Map(
+          page.videos.flatMap((video) =>
+            video.publishedAt ? [[video.id, video.publishedAt] as const] : []),
+        );
+        items = items.map((item) => {
+          const videoId = getYouTubeVideoId(item.url);
+          const publishedAt = videoId ? publicationDates.get(videoId) : undefined;
+          return publishedAt ? { ...item, publishedAt } : item;
+        });
         const report = summarizeAuditItems(items);
         return {
           ...report,

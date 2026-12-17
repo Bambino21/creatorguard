@@ -18,7 +18,7 @@ interface YouTubeDataApiResponse {
 export const YOUTUBE_API_BATCH_SIZE = 50;
 
 export interface YouTubeChannelVideosPage {
-  videos: Array<{ id: string; title: string; description: string }>;
+  videos: Array<{ id: string; title: string; description: string; publishedAt?: string }>;
   nextPageToken: string | null;
   channelId: string;
 }
@@ -78,6 +78,7 @@ export async function fetchYouTubeChannelVideosPage(
         resourceId?: { videoId?: unknown };
         title?: unknown;
         description?: unknown;
+        publishedAt?: unknown;
       };
     }>;
   } | null;
@@ -88,6 +89,9 @@ export async function fetchYouTubeChannelVideosPage(
       id,
       title: typeof item.snippet?.title === 'string' ? item.snippet.title : '',
       description: typeof item.snippet?.description === 'string' ? item.snippet.description : '',
+      ...(typeof item.snippet?.publishedAt === 'string'
+        ? { publishedAt: item.snippet.publishedAt }
+        : {}),
     }];
   });
   return {
