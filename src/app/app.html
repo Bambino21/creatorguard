@@ -1359,7 +1359,7 @@
         class="mass-audit-submit"
         [disabled]="!puedeAuditarMasVideosAntiguos || massAuditRunning"
         (click)="auditarSiguientes50Videos()">
-        {{ puedeAuditarMasVideosAntiguos ? 'Auditar siguientes 50 videos más antiguos' : 'Llegaste al límite mensual de videos' }}
+        {{ puedeAuditarMasVideosAntiguos ? 'Auditar siguientes 50 videos más antiguos' : textoLimitePaginacionVidoo }}
       </button>
       <section *ngIf="massAuditReport as report" class="mass-audit-report" aria-label="Resumen de la revisión">
         <h4>Resumen de tu revisión</h4>

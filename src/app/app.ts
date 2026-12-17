@@ -480,7 +480,7 @@ export class App implements OnInit, OnDestroy {
 
   get displayedPlan(): SubscriptionPlan {
     return (this.isAdminUser ? this.previewPlan : null) ??
-      (this.isAdminUser ? 'pro' : this.subscribedPlan);
+      (this.isAdminUser ? 'free' : this.subscribedPlan);
   }
 
   get limiteContratosActivos(): number {
@@ -531,7 +531,15 @@ export class App implements OnInit, OnDestroy {
   }
 
   get limiteMensualVideosVidoo(): number {
-    return this.subscribedPlan === 'pro' ? 150 : 50;
+    if (this.isAdminUser) return Number.POSITIVE_INFINITY;
+    if (this.displayedPlan === 'pro') return 150;
+    return 50;
+  }
+
+  get textoLimitePaginacionVidoo(): string {
+    if (this.isAdminUser) return 'Modo Admin: límite ilimitado';
+    if (this.displayedPlan === 'pro') return 'Llegaste al límite mensual de 150 videos';
+    return 'Límite de 50 videos alcanzado · Pasa a Pro para auditar 50 más';
   }
 
   get puedeAuditarMasVideosAntiguos(): boolean {
@@ -728,8 +736,17 @@ export class App implements OnInit, OnDestroy {
 
   togglePremiumPreview(): void {
     if (!this.isAdminUser) return;
-    this.previewPlan = this.displayedPlan === 'pro' ? 'free' :
-      this.displayedPlan === 'free' ? 'creator' : 'pro';
+    switch (this.displayedPlan) {
+      case 'free':
+        this.previewPlan = 'creator';
+        break;
+      case 'creator':
+        this.previewPlan = 'pro';
+        break;
+      case 'pro':
+        this.previewPlan = 'free';
+        break;
+    }
     this.previewPremiumOverride = this.previewPlan !== 'free';
     this.priceWatchSimulationMessage = '';
     if (!this.showPremiumFeatures) {

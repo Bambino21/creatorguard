@@ -2417,6 +2417,23 @@ describe('App', () => {
     fixture.destroy();
   });
 
+  it('cycles the admin preview through free, creator, and pro', () => {
+    authState.user = { ...authState.user, email: 'abrahamtorresv14@gmail.com' };
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const app = fixture.componentInstance;
+
+    expect(app.displayedPlan).toBe('free');
+    app.togglePremiumPreview();
+    expect(app.displayedPlan).toBe('creator');
+    app.togglePremiumPreview();
+    expect(app.displayedPlan).toBe('pro');
+    expect(app.limiteMensualVideosVidoo).toBe(Number.POSITIVE_INFINITY);
+    app.togglePremiumPreview();
+    expect(app.displayedPlan).toBe('free');
+    fixture.destroy();
+  });
+
   it('resets the admin preview when the authenticated account changes', () => {
     authState.user = { ...authState.user, email: 'abrahamtorresv14@gmail.com' };
     const fixture = TestBed.createComponent(App);
