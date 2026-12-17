@@ -805,6 +805,10 @@ export class App implements OnInit, OnDestroy {
     if (this.massBatchUrls.length < 25) this.massBatchUrls.push('');
   }
 
+  trackMassBatchIndex(index: number): number {
+    return index;
+  }
+
   quitarCasillaBatch(index: number): void {
     if (this.massBatchUrls.length <= 1) {
       this.massBatchUrls[0] = '';

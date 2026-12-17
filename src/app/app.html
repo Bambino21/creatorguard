@@ -1356,7 +1356,7 @@
       </p>
       <ng-container *ngIf="massAuditKind === 'batch'">
         <div class="mass-audit-url-fields" role="group" aria-label="Enlaces individuales de videos">
-          <label *ngFor="let url of massBatchUrls; let i = index" class="mass-audit-label">
+          <label *ngFor="let url of massBatchUrls; let i = index; trackBy: trackMassBatchIndex" class="mass-audit-label">
             Enlace del video {{ i + 1 }}
             <input type="url" [name]="'massBatchUrl' + i" [(ngModel)]="massBatchUrls[i]"
               [disabled]="massAuditRunning" placeholder="https://..." />
