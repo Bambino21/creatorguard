@@ -308,6 +308,7 @@ export class App implements OnInit, OnDestroy {
   massActiveSourceId: string | null = null;
   fuentesEnEliminacion = new Set<string>();
   limpiandoFuentes = false;
+  massBatchUrls: string[] = ['', '', '', '', ''];
   readonly pageSize = 50;
   currentPage = 1;
   private hasLoadedLatestMonitoredSource = false;
@@ -536,6 +537,15 @@ export class App implements OnInit, OnDestroy {
     }
   }
 
+  resetGlobalCounters(): void {
+    this.brokenLinksCount = 0;
+    this.legalInfractionsCount = 0;
+    this.priceAlertsCount = 0;
+    this.riesgoMulta = 0;
+    this.enlacesCorrectos = 0;
+    this.patrociniosVencen = 0;
+  }
+
   get limiteMensualVideosVidoo(): number {
     if (this.isAdminUser) return Number.POSITIVE_INFINITY;
     if (this.displayedPlan === 'pro') return 150;
@@ -613,7 +623,9 @@ export class App implements OnInit, OnDestroy {
   async runMassAudit(): Promise<void> {
     const user = this.usuarioActual;
     if (!user || this.massAuditRunning) return;
-    const input = this.massAuditInput.trim();
+    const input = this.massAuditKind === 'batch'
+      ? this.massBatchUrls.map((url) => url.trim()).filter(Boolean).join('\n')
+      : this.massAuditInput.trim();
     if (!input) {
       this.massAuditError = 'Pega al menos un enlace para empezar.';
       return;
@@ -629,6 +641,7 @@ export class App implements OnInit, OnDestroy {
     this.massAuditRunning = true;
     this.massAuditError = '';
     this.massAuditReport = null;
+    this.resetGlobalCounters();
     this.massAuditFilter = 'all';
     this.currentPage = 1;
     try {
@@ -675,6 +688,10 @@ export class App implements OnInit, OnDestroy {
   verReporteGuardado(source: MonitoredSource): void {
     this.massAuditKind = source.kind;
     this.massAuditInput = source.urls.join('\n');
+    if (source.kind === 'batch') {
+      this.massBatchUrls = [...source.urls.slice(0, 25)];
+      while (this.massBatchUrls.length < 5) this.massBatchUrls.push('');
+    }
     this.massAuditAutomatic = source.automatic;
     this.massAuditReport = source.report;
     this.massNextPageToken = source.nextPageToken;
@@ -718,6 +735,7 @@ export class App implements OnInit, OnDestroy {
         this.massActiveSourceId = null;
       }
       this.monitoredSources = this.monitoredSources.filter((item) => item.id !== source.id);
+      if (!this.monitoredSources.length) this.resetGlobalCounters();
       this.massAuditError = '';
     } catch (error: unknown) {
       console.error('No se pudo quitar la fuente guardada:', error);
@@ -742,6 +760,7 @@ export class App implements OnInit, OnDestroy {
       });
       if (!response.ok) throw new Error(await getApiResponseError(response));
       this.monitoredSources = [];
+      this.resetGlobalCounters();
       this.massAuditReport = null;
       this.massAuditInput = '';
       this.massNextPageToken = null;
@@ -780,6 +799,22 @@ export class App implements OnInit, OnDestroy {
   get startIndexAuditoria(): number {
     const total = this.resultadosAuditoriaFiltrados.length;
     return total === 0 ? 0 : (this.currentPage - 1) * this.pageSize + 1;
+  }
+
+  agregarCasillaBatch(): void {
+    if (this.massBatchUrls.length < 25) this.massBatchUrls.push('');
+  }
+
+  quitarCasillaBatch(index: number): void {
+    if (this.massBatchUrls.length <= 1) {
+      this.massBatchUrls[0] = '';
+      return;
+    }
+    this.massBatchUrls.splice(index, 1);
+  }
+
+  get isLinkEnBioAuditoria(): boolean {
+    return this.massAuditKind === 'link-in-bio';
   }
 
   get endIndexAuditoria(): number {

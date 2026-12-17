@@ -238,13 +238,48 @@ export function extractVideoDescriptionFromHtml(
   if (platform === 'youtube') {
     return extractYouTubeDescription(html);
   }
-  return (
-    getMetaContent(html, [
-      'og:description',
-      'description',
-      'twitter:description',
-    ]) ?? getJsonLdDescription(html)
-  );
+  return [
+    getMetaContent(html, ['og:description']),
+    getMetaContent(html, ['twitter:description']),
+    getMetaContent(html, ['description']),
+    getJsonLdDescription(html),
+  ].find((description): description is string => typeof description === 'string') ?? null;
+}
+
+export function extractSocialVideoMetadata(
+  html: string,
+  platform: VideoPlatform,
+): { title: string; description: string | null } {
+  const title = getMetaContent(html, [
+    'og:title',
+    'twitter:title',
+    'title',
+  ]) ?? /<title[^>]*>([^<]*)<\/title>/i.exec(html)?.[1]?.trim() ?? '';
+  const description = extractVideoDescriptionFromHtml(platform, html);
+  return { title, description };
+}
+
+export function mergeOEmbedMetadata(
+  title: string,
+  description: string | null,
+  payload: unknown,
+): { title: string; description: string | null } {
+  if (payload === null || typeof payload !== 'object') return { title, description };
+  const record = payload as Record<string, unknown>;
+  const oEmbedTitle = typeof record['title'] === 'string' ? record['title'].trim() : '';
+  const oEmbedDescription = typeof record['description'] === 'string'
+    ? record['description'].trim()
+    : '';
+  const html = typeof record['html'] === 'string' ? record['html'] : '';
+  const combinedDescription = [description, oEmbedDescription, html]
+    .filter((value, index, values): value is string =>
+      typeof value === 'string' && value.trim().length > 0 &&
+      values.indexOf(value) === index)
+    .join('\n');
+  return {
+    title: title || oEmbedTitle,
+    description: combinedDescription || null,
+  };
 }
 
 export function extractHttpLinks(text: string): string[] {

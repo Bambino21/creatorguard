@@ -21,7 +21,13 @@ import { PLAN_LIMITS, resolvePlan } from './plan-policy';
 import { processInBatches } from './bounded-batch';
 import { fetchYouTubeChannelVideosPage, fetchYouTubeDescriptionsBatch } from './youtube-data-api';
 import { buildInnerTubePlayerBody, extractChannelVideoIds, extractFeedVideoIds, extractInnerTubeVideoDetails, extractYouTubeChannelId, extractYouTubeDescription, INNERTUBE_HEADERS, INNERTUBE_PLAYER_URL } from './mass-audit-extraction';
-import { extractHttpLinks, extractVideoDescriptionFromHtml, getVideoPlatform } from './video-platform';
+import {
+  extractHttpLinks,
+  extractSocialVideoMetadata,
+  mergeOEmbedMetadata,
+  getVideoPlatform,
+  type VideoPlatform,
+} from './video-platform';
 import { assessLegalDisclosure } from './disclosures';
 import { fetchPublicPage } from './safe-http';
 import { getContractReminder } from './contract-reminder-schedule';
@@ -155,6 +161,53 @@ async function fetchYouTubeDescription(
   return { title: extractHtmlTitle(html), description: extractYouTubeDescription(html) };
 }
 
+async function fetchSocialVideoMetadata(
+  url: string,
+  platform: Exclude<VideoPlatform, 'youtube'>,
+): Promise<{ title: string; description: string | null }> {
+  const browserHeaders = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept-Language': 'es-MX,es;q=0.9,en;q=0.8',
+  };
+  const htmlResponse = await fetchPublicPage(url, { headers: browserHeaders, timeoutMs: 12_000 });
+  if (htmlResponse.status < 200 || htmlResponse.status >= 300) {
+    throw new Error(`La plataforma respondió con HTTP ${htmlResponse.status}.`);
+  }
+  let metadata = extractSocialVideoMetadata(htmlResponse.body.toString('utf8'), platform);
+
+  const hostname = new URL(url).hostname.toLowerCase();
+  let oEmbedUrl: URL | null = null;
+  if (platform === 'tiktok') {
+    oEmbedUrl = new URL('https://www.tiktok.com/oembed');
+  } else if (platform === 'instagram') {
+    oEmbedUrl = new URL('https://api.instagram.com/oembed');
+  } else if (platform === 'facebook') {
+    oEmbedUrl = new URL('https://www.facebook.com/plugins/post/oembed.json/');
+  } else if (platform === 'snapchat') {
+    oEmbedUrl = new URL('https://www.snapchat.com/oembed');
+  }
+  if (oEmbedUrl && (hostname || platform)) {
+    oEmbedUrl.searchParams.set('url', url);
+    try {
+      const oEmbedResponse = await fetchPublicPage(oEmbedUrl.toString(), {
+        headers: { ...browserHeaders, Accept: 'application/json, text/javascript, */*;q=0.01' },
+        timeoutMs: 8_000,
+      });
+      if (oEmbedResponse.status >= 200 && oEmbedResponse.status < 300) {
+        metadata = mergeOEmbedMetadata(
+          metadata.title,
+          metadata.description,
+          JSON.parse(oEmbedResponse.body.toString('utf8')),
+        );
+      }
+    } catch (error: unknown) {
+      console.warn(`El oEmbed público de ${platform} no respondió; se conserva la lectura del HTML.`, error);
+    }
+  }
+  return metadata;
+}
+
 function getYouTubeVideoId(url: string): string | null {
   try {
     const parsed = new URL(url);
@@ -177,9 +230,7 @@ async function scanVideo(url: string, preloaded?: Map<string, { title: string; d
     if (platform === 'youtube') {
       ({ title, description } = await fetchYouTubeDescription(url, preloaded));
     } else {
-      const html = await checkedPage(url);
-      title = extractHtmlTitle(html);
-      description = extractVideoDescriptionFromHtml(platform, html);
+      ({ title, description } = await fetchSocialVideoMetadata(url, platform));
     }
     if (description === null) throw new Error('No se encontró la descripción del video.');
     const links = extractHttpLinks(description);

@@ -1,12 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import {
   extractHttpLinks,
+  extractSocialVideoMetadata,
   extractVideoDescriptionFromHtml,
   getVideoPlatform,
   type VideoPlatform,
 } from '../video-platform';
 
 const publicDescription = 'Revisa la información del producto en https://tienda.example/producto';
+
+describe('social metadata cascade', () => {
+  it('reads og title and description plus JSON-LD for social videos', () => {
+    const metadata = extractSocialVideoMetadata(
+      '<meta property="og:title" content="Review con #publicidad">' +
+      '<meta property="og:description" content="Compra aquí https://shop.example/item #ad">' +
+      '<script type="application/ld+json">{"description":"Fallback https://fallback.example"}</script>',
+      'tiktok',
+    );
+    expect(metadata.title).toBe('Review con #publicidad');
+    expect(metadata.description).toContain('#ad');
+    expect(extractHttpLinks(metadata.description ?? '')).toContain('https://shop.example/item');
+  });
+});
 
 describe('video platform URL detection', () => {
   it.each([

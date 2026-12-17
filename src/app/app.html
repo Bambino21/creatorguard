@@ -1352,12 +1352,25 @@
       <p id="mass-audit-help" class="mass-audit-help">
         <ng-container *ngIf="massAuditKind === 'channel'">Pega el enlace público de tu canal de YouTube para revisar sus videos recientes.</ng-container>
         <ng-container *ngIf="massAuditKind === 'link-in-bio'">Pega el enlace público de tu página de enlaces o perfil para revisar sus enlaces.</ng-container>
-        <ng-container *ngIf="massAuditKind === 'batch'">Pega los enlaces de tus videos separados por espacios, comas o saltos de línea.</ng-container>
+        <ng-container *ngIf="massAuditKind === 'batch'">Agrega hasta 25 enlaces; usa una casilla por video.</ng-container>
       </p>
-      <label class="mass-audit-label" for="mass-audit-input">{{ massAuditKind === 'batch' ? 'Pega los enlaces de tus videos' : 'Pega el enlace de tu página o canal' }}</label>
+      <ng-container *ngIf="massAuditKind === 'batch'">
+        <div class="mass-audit-url-fields" role="group" aria-label="Enlaces individuales de videos">
+          <label *ngFor="let url of massBatchUrls; let i = index" class="mass-audit-label">
+            Enlace del video {{ i + 1 }}
+            <input type="url" [name]="'massBatchUrl' + i" [(ngModel)]="massBatchUrls[i]"
+              [disabled]="massAuditRunning" placeholder="https://..." />
+          </label>
+        </div>
+        <button type="button" class="mass-audit-submit" [disabled]="massAuditRunning || massBatchUrls.length >= 25"
+          (click)="agregarCasillaBatch()">+ Agregar otro enlace</button>
+      </ng-container>
+      <ng-container *ngIf="massAuditKind !== 'batch'">
+      <label class="mass-audit-label" for="mass-audit-input">Pega el enlace de tu página o canal</label>
       <textarea id="mass-audit-input" name="massAuditInput" [(ngModel)]="massAuditInput"
         class="mass-audit-textarea" aria-describedby="mass-audit-help"
         [disabled]="massAuditRunning" rows="4" placeholder="https://..."></textarea>
+      </ng-container>
       <label *ngIf="showPremiumFeatures" class="mass-audit-monitor">
         <input type="checkbox" name="massAuditAutomatic" [(ngModel)]="massAuditAutomatic"
           [disabled]="massAuditRunning || !hasPremiumAccess" />
@@ -1379,7 +1392,7 @@
         <div class="audit-metrics">
           <div class="audit-metric metric-neutral">
             <strong>{{ report.analyzed }}</strong>
-            <span>Videos analizados</span>
+            <span>{{ isLinkEnBioAuditoria ? 'Enlaces analizados' : 'Videos analizados' }}</span>
           </div>
           <div class="audit-metric metric-ok">
             <strong>{{ report.healthy }}</strong>
@@ -1423,7 +1436,7 @@
             (click)="establecerFiltroAuditoria('ok')">Todo en orden (🟢) ({{ contarResultadosAuditoria('ok') }})</button>
         </div>
         <nav *ngIf="resultadosAuditoriaFiltrados.length" class="audit-pagination" aria-label="Paginación de videos auditados">
-          <span>Mostrando {{ startIndexAuditoria }}–{{ endIndexAuditoria }} de {{ resultadosAuditoriaFiltrados.length }} videos</span>
+          <span>Mostrando {{ startIndexAuditoria }}–{{ endIndexAuditoria }} de {{ resultadosAuditoriaFiltrados.length }} {{ isLinkEnBioAuditoria ? 'enlaces' : 'videos' }}</span>
           <span *ngIf="rangoFechasAuditoria">{{ rangoFechasAuditoria }}</span>
           <div>
             <button type="button" [disabled]="currentPage === 1" (click)="anteriorPaginaAuditoria()">&lt; Anterior</button>
@@ -1469,7 +1482,7 @@
           </ul>
         </article>
         <nav *ngIf="resultadosAuditoriaFiltrados.length" class="audit-pagination" aria-label="Paginación inferior de videos auditados">
-          <span>Mostrando {{ startIndexAuditoria }}–{{ endIndexAuditoria }} de {{ resultadosAuditoriaFiltrados.length }} videos</span>
+          <span>Mostrando {{ startIndexAuditoria }}–{{ endIndexAuditoria }} de {{ resultadosAuditoriaFiltrados.length }} {{ isLinkEnBioAuditoria ? 'enlaces' : 'videos' }}</span>
           <span *ngIf="rangoFechasAuditoria">{{ rangoFechasAuditoria }}</span>
           <div>
             <button type="button" [disabled]="currentPage === 1" (click)="anteriorPaginaAuditoria()">&lt; Anterior</button>
