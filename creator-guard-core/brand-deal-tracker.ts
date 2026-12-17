@@ -160,16 +160,21 @@ export async function completeContractReview(
     const expired = endDate.getTime() <= Date.now();
     const brand = typeof contract['brandName'] === 'string' ? contract['brandName'] : 'la marca';
     const message = expired
-      ? found ? `Contrato vencido con ${brand}: la marca o su enlace sigue en tu video.` : ''
+      ? found
+        ? `Contrato vencido con ${brand}: la marca o su enlace sigue en tu video.`
+        : `Contrato vencido con ${brand}: no detectamos el nombre de la marca por texto. Verifica si el enlace sigue activo.`
       : !found ? `Contrato vigente con ${brand}: no se detectó la marca ni su enlace en el video.`
         : broken ? `Contrato vigente con ${brand}: se detectó un enlace de la marca roto o agotado.` : '';
     transaction.update(contractRef, {
-      status: expired ? (found ? 'expired' : 'completed') : 'active',
+      status: expired ? 'expired' : 'active',
       enlaceSigueActivo: found,
+      brandTextDetected: found,
+      brandVerificationNote: expired && !found
+        ? 'No detectamos el nombre de la marca por texto · Verifica si el enlace sigue activo.'
+        : '',
       videoUrl: input.videoUrl,
       ultimaRevisionContrato: Timestamp.now(),
       alertSent: Boolean(message),
-      ...(expired && !found ? { completedAt: Timestamp.now() } : {}),
     });
     if (message) transaction.create(alertRef, {
       userId: input.userId, tipo: expired ? 'contract_expiration_critical' : 'contract_active_risk',
@@ -512,7 +517,7 @@ export async function completeExpiredContractReview(
     linkIsActive ? 'Contrato vencido: enlace activo detectado' : 'Contrato de marca vencido',
     linkIsActive
       ? `Contrato vencido — el contrato con ${brandName} venció el ${endDate?.toISOString() ?? 'una fecha anterior'}, y la auditoría reciente confirmó que el enlace o mención sigue publicado en el video ${input.videoUrl}. Estás regalando publicidad.`
-      : `El contrato con ${brandName} venció el ${endDate?.toISOString() ?? 'una fecha anterior'}. La auditoría reciente confirmó que ya no se detecta la mención ni el enlace en ${input.videoUrl}.`,
+      : `El contrato con ${brandName} venció el ${endDate?.toISOString() ?? 'una fecha anterior'}. No detectamos el nombre de la marca por texto · Verifica si el enlace sigue activo en ${input.videoUrl}.`,
     {
       tipo: linkIsActive ? 'contract_expiration_critical' : 'contract_expiration',
       ...(linkIsActive ? { url: input.videoUrl } : {}),
@@ -522,6 +527,10 @@ export async function completeExpiredContractReview(
     status: 'expired',
     alertSent: true,
     enlaceSigueActivo: linkIsActive,
+    brandTextDetected: linkIsActive,
+    brandVerificationNote: linkIsActive
+      ? ''
+      : 'No detectamos el nombre de la marca por texto · Verifica si el enlace sigue activo.',
     videoUrl: typeof contract['videoUrl'] === 'string'
       ? contract['videoUrl']
       : linkIsActive ? input.videoUrl : null,

@@ -174,7 +174,7 @@ describe('periodic contract reviews', () => {
     }
   });
 
-  it('keeps expired contracts red if present and finishes them only after a successful absent result', async () => {
+  it('keeps expired contracts red when the brand text is not detected and never completes them automatically', async () => {
     const contract = { ...initial(), status: 'expired', revisionMonitorId: 'new-monitor',
       endDate: new Date(Date.now() - 1000) };
     const found = setup(contract);
@@ -194,7 +194,10 @@ describe('periodic contract reviews', () => {
       description: 'Otra descripción', videoUrl, auditedLinks: [],
     });
     expect(missing.updates).toHaveBeenCalledWith(missing.contractRef, expect.objectContaining({
-      status: 'completed', enlaceSigueActivo: false,
+      status: 'expired',
+      enlaceSigueActivo: false,
+      brandTextDetected: false,
+      brandVerificationNote: 'No detectamos el nombre de la marca por texto · Verifica si el enlace sigue activo.',
     }));
     const failed = setup(contract);
     await expect(completeContractReview(failed.db as never, {
@@ -532,7 +535,7 @@ describe('completeExpiredContractReview', () => {
     expect(alertAddMock).toHaveBeenCalledWith(
       expect.objectContaining({
         tipo: 'contract_expiration',
-        mensaje: expect.stringContaining('ya no se detecta'),
+        mensaje: expect.stringContaining('Verifica si el enlace sigue activo'),
       }),
     );
     expect(alertAddMock).not.toHaveBeenCalledWith(
@@ -542,6 +545,8 @@ describe('completeExpiredContractReview', () => {
       expect.objectContaining({
         status: 'expired',
         enlaceSigueActivo: false,
+        brandTextDetected: false,
+        brandVerificationNote: 'No detectamos el nombre de la marca por texto · Verifica si el enlace sigue activo.',
         videoUrl: null,
       }),
     );

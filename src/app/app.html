@@ -1067,7 +1067,7 @@
       <div class="color-guide-grid">
         <p class="color-guide-safe"><strong>🟢 Verde · Contrato vigente:</strong> El acuerdo sigue activo. Mantén el enlace según lo acordado.</p>
         <p class="color-guide-danger"><strong>🔴 Rojo · Contrato vencido:</strong> Revisa tu video; si el enlace sigue publicado, bórralo y presiona «Ya quité el link de mi video».</p>
-        <p class="color-guide-done"><strong>🔵 Azul · Seguimiento finalizado:</strong> Confirmaste que quitaste el enlace o la revisión no detectó la marca.</p>
+        <p class="color-guide-done"><strong>🔵 Azul · Seguimiento finalizado:</strong> Solo cambia a Azul cuando confirmes explícitamente que quitaste el enlace.</p>
       </div>
     </div>
     <div class="contract-form">
@@ -1195,7 +1195,7 @@
             <ng-container *ngIf="estadoContrato(contrato) === 'vigente'">🟢 Contrato vigente (aún dentro de fecha)</ng-container>
             <ng-container *ngIf="estadoContrato(contrato) === 'vencido'">
               <ng-container *ngIf="contrato.enlaceSigueActivo; else contractNeedsReview">🔴 Contrato vencido: quita el enlace de tu video para no regalar publicidad gratis</ng-container>
-              <ng-template #contractNeedsReview>🔴 Contrato vencido: revisa si el enlace sigue publicado</ng-template>
+              <ng-template #contractNeedsReview>🔴 Contrato vencido · No detectamos el nombre de la marca por texto · Verifica si el enlace sigue activo</ng-template>
             </ng-container>
             <ng-container *ngIf="estadoContrato(contrato) === 'cumplido'">✓ Seguimiento finalizado</ng-container>
           </span>
