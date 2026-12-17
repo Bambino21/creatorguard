@@ -75,6 +75,7 @@ describe('contract review endpoint', () => {
         collection(name: string) { return db.collection(`${path}/${name}`); },
         async get() { return db.snapshot(path); },
         async update(data: TestRecord) { db.records.set(path, { ...db.records.get(path), ...data }); },
+        async delete() { db.records.delete(path); },
       };
     }
 
@@ -92,6 +93,11 @@ describe('contract review endpoint', () => {
       const db = this;
       return {
         doc(id?: string) { return db.doc(`${path}/${id ?? `generated-${++db.nextId}`}`); },
+        async listDocuments() {
+          return [...db.records.keys()]
+            .filter((key) => key.startsWith(`${path}/`) && key.split('/').length === path.split('/').length + 1)
+            .map((key) => db.doc(key));
+        },
         async get() {
           const docs = [...db.records.keys()].filter((key) =>
             key.startsWith(`${path}/`) && key.split('/').length === path.split('/').length + 1)
@@ -106,6 +112,15 @@ describe('contract review endpoint', () => {
             return { docs, size: docs.length };
           } };
         },
+      };
+    }
+
+    batch() {
+      const db = this;
+      const deletes: Array<{ path: string }> = [];
+      return {
+        delete(ref: { path: string }) { deletes.push(ref); return this; },
+        async commit() { for (const ref of deletes) db.records.delete(ref.path); },
       };
     }
 
@@ -251,6 +266,18 @@ describe('contract review endpoint', () => {
       const auth = { Authorization: 'Bearer valid' };
       const video = 'https://www.youtube.com/watch?v=abcdefghijk';
       try {
+        db.records.set('users/u1/monitored_sources/manual-delete', {
+          kind: 'channel',
+          urls: ['https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv'],
+          automatic: false,
+        });
+        const deleted = await fetch(`${base}/api/sources/manual-delete`, {
+          method: 'DELETE',
+          headers: auth,
+        });
+        expect(deleted.status).toBe(200);
+        expect(db.records.has('users/u1/monitored_sources/manual-delete')).toBe(false);
+
         expect((await post('/api/audit/batch', { urls: [video] })).status).toBe(401);
         expect((await post('/api/audit/batch', { urls: Array.from({ length: 4 }, (_, n) =>
           `https://www.youtube.com/watch?v=abcdefghij${n}`) }, auth)).status).toBe(403);
@@ -276,6 +303,14 @@ describe('contract review endpoint', () => {
         expect((db.records.get('users/u1/monitored_sources/manual-batch')!['report'] as { analyzed: number }).analyzed).toBe(1);
         innerTubeUp = true;
         expect(db.records.has('users/u1/monitored_sources/manual-batch')).toBe(true);
+        db.records.set('users/u1/monitored_sources/source-a', { kind: 'batch', urls: [video], automatic: false });
+        db.records.set('users/u1/monitored_sources/source-b', { kind: 'batch', urls: [video], automatic: false });
+        const deletedAll = await fetch(`${base}/api/sources`, {
+          method: 'DELETE',
+          headers: auth,
+        });
+        expect(deletedAll.status).toBe(200);
+        expect([...db.records.keys()].some((key) => key.startsWith('users/u1/monitored_sources/'))).toBe(false);
 
         db.records.set('users/u1', { subscriptionStatus: 'active', plan: 'creator' });
         const manyVideos = Array.from({ length: 151 }, (_, n) =>

@@ -2437,6 +2437,71 @@ describe('App', () => {
     fixture.destroy();
   });
 
+  it('removes one monitored source through the authenticated API', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const app = fixture.componentInstance;
+    const source = {
+      id: 'manual-channel',
+      kind: 'channel' as const,
+      urls: ['https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv'],
+      automatic: false,
+      report: { analyzed: 1, healthy: 1, broken: 0, withoutDisclosure: 0, items: [] },
+      nextPageToken: null,
+      auditedVideoIds: [],
+      channelId: 'UCabcdefghijklmnopqrstuv',
+      updatedAt: Timestamp.now(),
+    };
+    app.monitoredSources = [source];
+    app.massAuditReport = source.report;
+    app.massAuditInput = source.urls.join('\n');
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await app.quitarFuenteGuardada(source);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/sources/manual-channel',
+      expect.objectContaining({
+        method: 'DELETE',
+        headers: { Authorization: 'Bearer test-id-token' },
+      }),
+    );
+    expect(app.monitoredSources).toHaveLength(0);
+    expect(app.massAuditReport).toBeNull();
+    fixture.destroy();
+  });
+
+  it('clears all monitored sources after confirmation', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const app = fixture.componentInstance;
+    app.monitoredSources = [{
+      id: 'source-a',
+      kind: 'batch',
+      urls: ['https://www.youtube.com/watch?v=abcdefghijk'],
+      automatic: false,
+      report: { analyzed: 1, healthy: 1, broken: 0, withoutDisclosure: 0, items: [] },
+      nextPageToken: null,
+      auditedVideoIds: [],
+      channelId: null,
+      updatedAt: Timestamp.now(),
+    }];
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await app.quitarTodasFuentesGuardadas();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/sources',
+      expect.objectContaining({ method: 'DELETE' }),
+    );
+    expect(app.monitoredSources).toHaveLength(0);
+    expect(app.massAuditReport).toBeNull();
+    fixture.destroy();
+  });
+
   it('hides and prevents plan simulation for ordinary users, even after an admin session', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();

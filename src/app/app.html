@@ -1317,6 +1317,13 @@
       <section class="saved-monitor-sources" aria-labelledby="saved-monitor-sources-title">
         <h5 id="saved-monitor-sources-title">Mis canales y páginas guardadas</h5>
         <p *ngIf="!monitoredSources.length" class="saved-monitor-empty">Aún no tienes canales o páginas guardadas.</p>
+        <button *ngIf="monitoredSources.length"
+          type="button"
+          class="saved-monitor-remove"
+          [disabled]="limpiandoFuentes || fuentesEnEliminacion.size > 0"
+          (click)="quitarTodasFuentesGuardadas()">
+          {{ limpiandoFuentes ? 'Quitando todas…' : 'Quitar todas' }}
+        </button>
         <div *ngFor="let source of monitoredSources" class="saved-monitor-row">
           <div class="saved-monitor-info">
             <strong>{{ nombreFuenteGuardada(source) }}</strong>
@@ -1324,7 +1331,13 @@
           </div>
           <div class="saved-monitor-actions">
             <button type="button" class="saved-monitor-view" (click)="verReporteGuardado(source)">Ver reporte</button>
-            <button type="button" class="saved-monitor-remove" [attr.aria-label]="'Quitar ' + nombreFuenteGuardada(source)" (click)="quitarFuenteGuardada(source)">Quitar</button>
+            <button type="button"
+              class="saved-monitor-remove"
+              [disabled]="fuentesEnEliminacion.has(source.id) || limpiandoFuentes"
+              [attr.aria-label]="'Quitar ' + nombreFuenteGuardada(source)"
+              (click)="quitarFuenteGuardada(source)">
+              {{ fuentesEnEliminacion.has(source.id) ? 'Quitando…' : 'Quitar' }}
+            </button>
           </div>
         </div>
       </section>

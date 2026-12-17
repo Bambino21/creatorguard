@@ -914,6 +914,59 @@ app.use(
     },
   ),
 );
+app.delete('/api/sources/:id', async (req, res) => {
+  const token = req.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
+  if (!token) {
+    res.status(401).json({ error: 'Inicia sesión para quitar la fuente guardada.' });
+    return;
+  }
+  let userId: string;
+  try {
+    userId = (await adminAuth.verifyIdToken(token)).uid;
+  } catch {
+    res.status(401).json({ error: 'La sesión no es válida.' });
+    return;
+  }
+  const sourceId = req.params.id?.trim();
+  if (!sourceId || sourceId.length > 512 || sourceId.includes('/')) {
+    res.status(400).json({ error: 'El identificador de la fuente no es válido.' });
+    return;
+  }
+  try {
+    await firestore.collection('users').doc(userId).collection('monitored_sources').doc(sourceId).delete();
+    res.status(200).json({ ok: true, deletedId: sourceId });
+  } catch (error: unknown) {
+    console.error(`No se pudo eliminar la fuente ${sourceId} del usuario ${userId}:`, error);
+    res.status(500).json({ error: 'No se pudo quitar la fuente guardada.' });
+  }
+});
+
+app.delete('/api/sources', async (req, res) => {
+  const token = req.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
+  if (!token) {
+    res.status(401).json({ error: 'Inicia sesión para quitar las fuentes guardadas.' });
+    return;
+  }
+  let userId: string;
+  try {
+    userId = (await adminAuth.verifyIdToken(token)).uid;
+  } catch {
+    res.status(401).json({ error: 'La sesión no es válida.' });
+    return;
+  }
+  try {
+    const sources = await firestore.collection('users').doc(userId).collection('monitored_sources').listDocuments();
+    for (let index = 0; index < sources.length; index += 500) {
+      const batch = firestore.batch();
+      for (const source of sources.slice(index, index + 500)) batch.delete(source);
+      await batch.commit();
+    }
+    res.status(200).json({ ok: true, deletedCount: sources.length });
+  } catch (error: unknown) {
+    console.error(`No se pudieron eliminar las fuentes del usuario ${userId}:`, error);
+    res.status(500).json({ error: 'No se pudieron quitar todas las fuentes guardadas.' });
+  }
+});
 app.use(
   '/api/reports/pdf',
   createPdfReportRouter(

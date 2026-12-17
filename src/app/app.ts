@@ -306,6 +306,8 @@ export class App implements OnInit, OnDestroy {
   massAuditedVideoIds: string[] = [];
   massChannelId: string | null = null;
   massActiveSourceId: string | null = null;
+  fuentesEnEliminacion = new Set<string>();
+  limpiandoFuentes = false;
   readonly pageSize = 50;
   currentPage = 1;
   private hasLoadedLatestMonitoredSource = false;
@@ -694,17 +696,64 @@ export class App implements OnInit, OnDestroy {
 
   async quitarFuenteGuardada(source: MonitoredSource): Promise<void> {
     const user = this.usuarioActual;
-    if (!user) return;
+    if (!user || this.fuentesEnEliminacion.has(source.id)) return;
+    this.fuentesEnEliminacion.add(source.id);
+    this.massAuditError = '';
     try {
-      await deleteDoc(doc(this.db, 'users', user.uid, 'monitored_sources', source.id));
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `${this.apiBaseUrl}/api/sources/${encodeURIComponent(source.id)}`,
+        {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
+      if (!response.ok) throw new Error(await getApiResponseError(response));
       if (this.massAuditInput === source.urls.join('\n') && this.massAuditReport === source.report) {
         this.massAuditReport = null;
         this.massAuditInput = '';
+        this.massNextPageToken = null;
+        this.massAuditedVideoIds = [];
+        this.massChannelId = null;
+        this.massActiveSourceId = null;
       }
-      this.changeDetector.markForCheck();
+      this.monitoredSources = this.monitoredSources.filter((item) => item.id !== source.id);
+      this.massAuditError = '';
     } catch (error: unknown) {
       console.error('No se pudo quitar la fuente guardada:', error);
-      this.massAuditError = 'No se pudo quitar la fuente guardada.';
+      this.massAuditError = `No se pudo quitar la fuente guardada: ${getErrorDetails(error)}`;
+    } finally {
+      this.fuentesEnEliminacion.delete(source.id);
+      this.changeDetector.markForCheck();
+    }
+  }
+
+  async quitarTodasFuentesGuardadas(): Promise<void> {
+    const user = this.usuarioActual;
+    if (!user || this.limpiandoFuentes || !this.monitoredSources.length) return;
+    if (!window.confirm('¿Quieres quitar todas tus fuentes guardadas?')) return;
+    this.limpiandoFuentes = true;
+    this.massAuditError = '';
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(`${this.apiBaseUrl}/api/sources`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) throw new Error(await getApiResponseError(response));
+      this.monitoredSources = [];
+      this.massAuditReport = null;
+      this.massAuditInput = '';
+      this.massNextPageToken = null;
+      this.massAuditedVideoIds = [];
+      this.massChannelId = null;
+      this.massActiveSourceId = null;
+      this.massAuditError = '';
+    } catch (error: unknown) {
+      console.error('No se pudieron quitar todas las fuentes guardadas:', error);
+      this.massAuditError = `No se pudieron quitar todas las fuentes guardadas: ${getErrorDetails(error)}`;
+    } finally {
+      this.limpiandoFuentes = false;
       this.changeDetector.markForCheck();
     }
   }
