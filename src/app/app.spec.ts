@@ -184,7 +184,13 @@ describe('App', () => {
     fixture.detectChanges();
     const app = fixture.componentInstance;
     app.massAuditKind = 'batch';
-    app.massAuditInput = 'https://youtu.be/abcdefghijk, https://youtu.be/01234567890';
+    app.massBatchUrls = [
+      'https://youtu.be/abcdefghijk',
+      'https://youtu.be/01234567890',
+      '',
+      '',
+      '',
+    ];
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -254,8 +260,8 @@ describe('App', () => {
     tabs[2].click();
     fixture.detectChanges();
     expect(tabs[2].getAttribute('aria-pressed')).toBe('true');
-    expect(root.querySelector('#mass-audit-help')?.textContent).toContain('separados por espacios');
-    expect(root.querySelector('#mass-audit-input')?.getAttribute('aria-describedby')).toBe('mass-audit-help');
+    expect(root.querySelector('#mass-audit-help')?.textContent).toContain('casilla por video');
+    expect(root.querySelectorAll('.mass-audit-url-fields input[type="url"]').length).toBe(5);
     fixture.destroy();
   });
 
@@ -2499,6 +2505,40 @@ describe('App', () => {
     );
     expect(app.monitoredSources).toHaveLength(0);
     expect(app.massAuditReport).toBeNull();
+    fixture.destroy();
+  });
+
+  it('shows useful social statuses and can accept a manual description', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const app = fixture.componentInstance;
+    const deleted = {
+      url: 'https://www.tiktok.com/@creator/video/123',
+      status: 'not_found' as const,
+      legalRisk: null,
+      error: 'Video o publicación eliminada (404)',
+      links: [],
+    };
+    const protectedItem = {
+      ...deleted,
+      status: 'protected_active' as const,
+      error: 'Enlace activo protegido',
+    };
+
+    expect(app.textoEstadoSocial(deleted)).toBe(
+      'Video o publicación eliminada (404) · Ya no está disponible',
+    );
+    expect(app.textoEstadoSocial(protectedItem)).toBe(
+      'Enlace de publicación activo · La red social oculta la descripción sin sesión',
+    );
+    app.abrirDescripcionManual(protectedItem);
+    app.manualDescriptionText =
+      'Patrocinado por https://shop.example/item #publicidad';
+    void app.revisarDescripcionManual(protectedItem);
+    expect(protectedItem.status).toBeUndefined();
+    expect(protectedItem.links).toEqual([
+      { url: 'https://shop.example/item', status: 'desconocido' },
+    ]);
     fixture.destroy();
   });
 

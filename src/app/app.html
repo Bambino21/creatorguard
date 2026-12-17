@@ -1459,12 +1459,27 @@
               [class.badge-status-ok]="estadoVideoAuditoria(item) === 'ok'"
               [class.badge-status-problem]="estadoVideoAuditoria(item) === 'problema'"
               [class.badge-status-pending]="estadoVideoAuditoria(item) === 'pendiente'">
-              {{ estadoVideoAuditoria(item) === 'ok' ? 'Todo en orden' : estadoVideoAuditoria(item) === 'problema' ? 'Requiere atención' : 'Revisar manualmente' }}
+              {{ item.status === 'not_found' ? 'Eliminada' : item.status === 'protected_active' ? 'Protegida' : estadoVideoAuditoria(item) === 'ok' ? 'Todo en orden' : estadoVideoAuditoria(item) === 'problema' ? 'Requiere atención' : 'Revisar manualmente' }}
             </span>
           </header>
           <a *ngIf="enlaceYouTubeStudio(item.url) as studioUrl" class="video-studio-button"
             [href]="studioUrl" target="_blank" rel="noopener noreferrer">Editar en YouTube Studio</a>
-          <p *ngIf="item.error" class="video-note">La plataforma no nos dejó leer este video ahora. Revísalo manualmente o inténtalo de nuevo en unos minutos.</p>
+          <p *ngIf="textoEstadoSocial(item)" class="video-note">{{ textoEstadoSocial(item) }}</p>
+          <button *ngIf="item.status === 'protected_active'"
+            type="button"
+            class="video-studio-button"
+            (click)="abrirDescripcionManual(item)">
+            Pegar descripción para revisar enlaces
+          </button>
+          <div *ngIf="item.status === 'protected_active' && manualDescriptionUrl === item.url" class="video-manual-description">
+            <textarea [(ngModel)]="manualDescriptionText"
+              name="manualDescriptionText"
+              rows="4"
+              placeholder="Pega aquí la descripción pública de la publicación"></textarea>
+            <button type="button" class="video-studio-button" (click)="revisarDescripcionManual(item)">
+              Revisar descripción pegada
+            </button>
+          </div>
           <div *ngIf="item.legalRisk === true" class="video-legal-alert" role="alert">
             <span>⚠️ Falta aviso de publicidad en la descripción</span>
             <button type="button" (click)="copiarPublicidad()">Copiar #publicidad</button>

@@ -266,6 +266,15 @@ describe('contract review endpoint', () => {
       const auth = { Authorization: 'Bearer valid' };
       const video = 'https://www.youtube.com/watch?v=abcdefghijk';
       try {
+        const deletedSocial = 'https://www.tiktok.com/@creator/video/123';
+        const deletedResponse = await post('/api/audit/batch', { urls: [deletedSocial] }, auth);
+        expect(deletedResponse.status).toBe(200);
+        const deletedBody = await deletedResponse.json();
+        expect(deletedBody.report.items[0]).toMatchObject({
+          status: 'not_found',
+          legalRisk: null,
+          links: [],
+        });
         db.records.set('users/u1/monitored_sources/manual-delete', {
           kind: 'channel',
           urls: ['https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv'],

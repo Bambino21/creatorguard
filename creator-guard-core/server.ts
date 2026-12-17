@@ -54,7 +54,15 @@ app.use(express.json({ limit: '2mb' }));
 type AuditKind = 'channel' | 'link-in-bio' | 'batch';
 type AuditInput = { kind: AuditKind; urls: string[]; automatic: boolean; pageToken?: string };
 type LinkResult = { url: string; status: 'ok' | 'roto' | 'agotado' | 'desconocido' };
-type AuditItem = { url: string; title?: string; publishedAt?: string; links: LinkResult[]; legalRisk: boolean | null; error: string | null };
+type AuditItem = {
+  url: string;
+  title?: string;
+  publishedAt?: string;
+  status?: 'not_found' | 'protected_active';
+  links: LinkResult[];
+  legalRisk: boolean | null;
+  error: string | null;
+};
 type AuditReport = { items: AuditItem[]; analyzed: number; healthy: number; broken: number; withoutDisclosure: number; nextPageToken?: string | null; channelId?: string };
 const MAX_LINKS_PER_PAGE = 50;
 let auditRunning = false;
@@ -164,15 +172,45 @@ async function fetchYouTubeDescription(
 async function fetchSocialVideoMetadata(
   url: string,
   platform: Exclude<VideoPlatform, 'youtube'>,
-): Promise<{ title: string; description: string | null }> {
+): Promise<{ title: string; description: string | null; status?: 'not_found' | 'protected_active' }> {
   const browserHeaders = {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
     Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
     'Accept-Language': 'es-MX,es;q=0.9,en;q=0.8',
   };
-  const htmlResponse = await fetchPublicPage(url, { headers: browserHeaders, timeoutMs: 12_000 });
-  if (htmlResponse.status < 200 || htmlResponse.status >= 300) {
-    throw new Error(`La plataforma respondió con HTTP ${htmlResponse.status}.`);
+  let htmlResponse: Awaited<ReturnType<typeof fetchPublicPage>>;
+  try {
+    htmlResponse = await fetchPublicPage(url, { headers: browserHeaders, timeoutMs: 12_000 });
+  } catch (error: unknown) {
+    throw error;
+  }
+  if (htmlResponse.status === 404 || htmlResponse.status === 410) {
+    return { title: '', description: null, status: 'not_found' };
+  }
+  if (htmlResponse.status !== 200) {
+    if ([403, 429].includes(htmlResponse.status)) {
+      const scraperKey = process.env['SCRAPER_API_KEY']?.trim();
+      if (scraperKey) {
+        try {
+          const proxyUrl = `https://api.scraperapi.com/?api_key=${encodeURIComponent(scraperKey)}&url=${encodeURIComponent(url)}&country_code=mx`;
+          const proxyResponse = await fetchPublicPage(proxyUrl, {
+            headers: browserHeaders,
+            timeoutMs: 60_000,
+          });
+          if (proxyResponse.status === 404 || proxyResponse.status === 410) {
+            return { title: '', description: null, status: 'not_found' };
+          }
+          if (proxyResponse.status >= 200 && proxyResponse.status < 300) {
+            htmlResponse = proxyResponse;
+          }
+        } catch (proxyError: unknown) {
+          console.warn(`SCRAPER_API_KEY no pudo leer ${platform}:`, proxyError);
+        }
+      }
+    }
+    if (htmlResponse.status < 200 || htmlResponse.status >= 300) {
+      throw new Error(`La plataforma respondió con HTTP ${htmlResponse.status}.`);
+    }
   }
   let metadata = extractSocialVideoMetadata(htmlResponse.body.toString('utf8'), platform);
 
@@ -205,6 +243,13 @@ async function fetchSocialVideoMetadata(
       console.warn(`El oEmbed público de ${platform} no respondió; se conserva la lectura del HTML.`, error);
     }
   }
+  if (!metadata.description?.trim()) {
+    return {
+      ...metadata,
+      description: null,
+      status: 'protected_active',
+    };
+  }
   return metadata;
 }
 
@@ -230,7 +275,21 @@ async function scanVideo(url: string, preloaded?: Map<string, { title: string; d
     if (platform === 'youtube') {
       ({ title, description } = await fetchYouTubeDescription(url, preloaded));
     } else {
-      ({ title, description } = await fetchSocialVideoMetadata(url, platform));
+      const social = await fetchSocialVideoMetadata(url, platform);
+      title = social.title;
+      description = social.description;
+      if (social.status) {
+        return {
+          url,
+          ...(title ? { title } : {}),
+          status: social.status,
+          links: [],
+          legalRisk: null,
+          error: social.status === 'not_found'
+            ? 'Video o publicación eliminada (404)'
+            : 'Enlace de publicación activo · La red social oculta la descripción sin sesión',
+        };
+      }
     }
     if (description === null) throw new Error('No se encontró la descripción del video.');
     const links = extractHttpLinks(description);

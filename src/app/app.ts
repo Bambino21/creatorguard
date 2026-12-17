@@ -252,6 +252,7 @@ interface MassAuditReport {
     url: string;
     title?: string;
     publishedAt?: string;
+    status?: 'not_found' | 'protected_active';
     legalRisk: boolean | null;
     error: string | null;
     links: { url: string; status: 'ok' | 'roto' | 'agotado' | 'desconocido' }[];
@@ -272,6 +273,9 @@ function isMassAuditReport(value: unknown): value is MassAuditReport {
     return typeof data['url'] === 'string' &&
       (data['title'] === undefined || typeof data['title'] === 'string') &&
       (data['publishedAt'] === undefined || typeof data['publishedAt'] === 'string') &&
+      (data['status'] === undefined ||
+        data['status'] === 'not_found' ||
+        data['status'] === 'protected_active') &&
       (data['error'] === null || typeof data['error'] === 'string') &&
       (data['legalRisk'] === null || typeof data['legalRisk'] === 'boolean') &&
       Array.isArray(data['links']) && data['links'].every((link: unknown) => {
@@ -309,6 +313,8 @@ export class App implements OnInit, OnDestroy {
   fuentesEnEliminacion = new Set<string>();
   limpiandoFuentes = false;
   massBatchUrls: string[] = ['', '', '', '', ''];
+  manualDescriptionUrl: string | null = null;
+  manualDescriptionText = '';
   readonly pageSize = 50;
   currentPage = 1;
   private hasLoadedLatestMonitoredSource = false;
@@ -778,6 +784,8 @@ export class App implements OnInit, OnDestroy {
   }
 
   estadoVideoAuditoria(item: MassAuditItem): 'ok' | 'problema' | 'pendiente' {
+    if (item.status === 'not_found') return 'problema';
+    if (item.status === 'protected_active') return 'pendiente';
     if (item.error) return 'pendiente';
     const brokenLink = item.links.some((link) => link.status === 'roto' || link.status === 'agotado');
     return brokenLink || item.legalRisk === true ? 'problema' : 'ok';
@@ -807,6 +815,40 @@ export class App implements OnInit, OnDestroy {
 
   trackMassBatchIndex(index: number): number {
     return index;
+  }
+
+  textoEstadoSocial(item: MassAuditItem): string {
+    if (item.status === 'not_found') {
+      return 'Video o publicación eliminada (404) · Ya no está disponible';
+    }
+    if (item.status === 'protected_active') {
+      return 'Enlace de publicación activo · La red social oculta la descripción sin sesión';
+    }
+    return '';
+  }
+
+  abrirDescripcionManual(item: MassAuditItem): void {
+    this.manualDescriptionUrl = this.manualDescriptionUrl === item.url ? null : item.url;
+    this.manualDescriptionText = '';
+  }
+
+  async revisarDescripcionManual(item: MassAuditItem): Promise<void> {
+    const description = this.manualDescriptionText.trim();
+    if (!description) {
+      this.massAuditError = 'Pega la descripción antes de revisar.';
+      return;
+    }
+    const links = [...new Set(description.match(/https?:\/\/[^\s<>"'`]+/gi) ?? [])]
+      .map((url) => url.replace(/[.,!?;:)\]}]+$/, ''));
+    const legalRisk = /#(?:publicidad|ad)\b/i.test(description) === false &&
+      /\b(?:patrocinad[oa]|promocionad[oa]|colaboración pagada|affiliate|código promocional)\b/i.test(description);
+    item.status = undefined;
+    item.error = null;
+    item.legalRisk = legalRisk;
+    item.links = links.map((url) => ({ url, status: 'desconocido' }));
+    this.manualDescriptionUrl = null;
+    this.manualDescriptionText = '';
+    this.changeDetector.markForCheck();
   }
 
   quitarCasillaBatch(index: number): void {
